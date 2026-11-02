@@ -11,7 +11,7 @@ using Couchbase.Core.DI;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
-using Couchbase.UnitTests.Helpers;
+using Couchbase.Test.Common.Utils;
 using Couchbase.UnitTests.Utils;
 using Moq;
 using Xunit;
