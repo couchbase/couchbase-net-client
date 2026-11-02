@@ -10,7 +10,7 @@ using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Sharding;
 using Couchbase.Diagnostics;
 using Couchbase.Management.Buckets;
-using Couchbase.UnitTests.Helpers;
+using Couchbase.Test.Common.Utils;
 using Couchbase.UnitTests.Utils;
 using Moq;
 using Xunit;
