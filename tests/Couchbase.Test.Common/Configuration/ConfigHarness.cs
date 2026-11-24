@@ -773,8 +773,16 @@ namespace Couchbase.Test.Common.Configuration
             public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, CancellationToken cancellationToken = default) =>
                 CreateAndConnectAsync(endPoint, null, cancellationToken);
 
-            public async Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
-                CancellationToken cancellationToken = default)
+            public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
+                CancellationToken cancellationToken = default) =>
+                CreateAndConnectCoreAsync(endPoint, nodeAdapter, null, cancellationToken);
+
+            public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
+                string bucketName, CancellationToken cancellationToken = default) =>
+                CreateAndConnectCoreAsync(endPoint, nodeAdapter, bucketName, cancellationToken);
+
+            private async Task<IClusterNode> CreateAndConnectCoreAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
+                string? bucketName, CancellationToken cancellationToken)
             {
                 var host = server.NodeAt(endPoint) ?? endPoint.Host;
                 _attempts.AddOrUpdate(host, 1, static (_, count) => count + 1);
@@ -791,7 +799,9 @@ namespace Couchbase.Test.Common.Configuration
                     throw new InvalidOperationException($"The harness fails node creation for {host}.");
                 }
 
-                var node = await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, cancellationToken).ConfigureAwait(false);
+                var node = bucketName is null
+                    ? await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, cancellationToken).ConfigureAwait(false)
+                    : await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, bucketName, cancellationToken).ConfigureAwait(false);
                 Interlocked.Increment(ref _created);
                 return node;
             }
@@ -855,6 +865,11 @@ namespace Couchbase.Test.Common.Configuration
                 {
                     await ((IConnectionInitializer)node).InitializeConnectionAsync(connection, cancellationToken)
                         .ConfigureAwait(false);
+                    if (node.FixedBucketName is { } bucketName)
+                    {
+                        await ((IConnectionInitializer)node).SelectBucketAsync(connection, bucketName, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
                 }
                 catch
                 {
