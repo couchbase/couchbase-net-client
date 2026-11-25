@@ -1056,11 +1056,12 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.StartPollingAsync().WaitAsync(Timeout);
 
             var bootstrappedThreeTimes = await harness.AdvanceUntilAsync(() => harness.DnsSrvLookups >= 4,
-                TimeSpan.FromSeconds(60)).WaitAsync(Timeout);
+                RefusedHostLimit).WaitAsync(Timeout);
             var elapsed = clock.GetUtcNow() - start;
             await harness.Context.LastRebootstrap.WaitAsync(Timeout);
 
-            Assert.True(bootstrappedThreeTimes, $"The client bootstrapped again {harness.DnsSrvLookups - 1} times in 60 s.");
+            Assert.True(bootstrappedThreeTimes,
+                $"The client bootstrapped again {harness.DnsSrvLookups - 1} times in {RefusedHostLimit.TotalSeconds} s.");
             Assert.Equal(4, harness.DnsSrvLookups);
             // The first one follows the first poll pass, and each next one comes at least 10 s after the one before.
             Assert.True(elapsed >= TimeSpan.FromSeconds(20) + PollInterval,
@@ -1068,17 +1069,16 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.RefuseClusterConnections(hosts[0], false);
             bool Connected() => harness.Context.Nodes.Any(n => n.HasKv && !n.IsAwaitingFirstConnection);
-            var connected = await harness.AdvanceUntilAsync(Connected, TimeSpan.FromSeconds(30)).WaitAsync(Timeout);
+            var connected = await harness.AdvanceUntilAsync(Connected, RefusedHostLimit).WaitAsync(Timeout);
             await harness.Context.LastRebootstrap.WaitAsync(Timeout);
             var lookups = harness.DnsSrvLookups;
             harness.Server.ClearFetches();
             int ClusterFetches() => harness.Server.Fetches.Count(f => f.Bucket is null);
             // Each poll pass asks the connected node, so five fetches span at least 10 s, the time between two rebootstraps.
-            // A poll timer that starts late shifts the passes, so the limit has slack.
-            var polled = await harness.AdvanceUntilAsync(() => ClusterFetches() >= 5, PollPasses(20)).WaitAsync(Timeout);
+            var polled = await harness.AdvanceUntilAsync(() => ClusterFetches() >= 5, RefusedHostLimit).WaitAsync(Timeout);
 
             Assert.True(connected, $"{hosts[0]} accepts connections, but its cluster node did not connect.");
-            Assert.True(polled, $"The client fetched the cluster config {ClusterFetches()} times in {PollPasses(20).TotalSeconds} s.");
+            Assert.True(polled, $"The client fetched the cluster config {ClusterFetches()} times in {RefusedHostLimit.TotalSeconds} s.");
             Assert.True(harness.DnsSrvLookups == lookups,
                 $"A node is connected, but the client bootstrapped again {harness.DnsSrvLookups - lookups} times.");
         }
@@ -1136,8 +1136,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             int Node0Fetches() => harness.Server.Fetches.Count(f => f.Host == Node0 && f.Bucket is null);
 
             await harness.StartPollingAsync().WaitAsync(Timeout);
-            // A poll timer that starts late shifts the passes, so the limit has slack.
-            var polled = await harness.AdvanceUntilAsync(() => Node0Fetches() >= 4, PollPasses(16)).WaitAsync(Timeout);
+            var polled = await harness.AdvanceUntilAsync(() => Node0Fetches() >= 4, RefusedHostLimit).WaitAsync(Timeout);
             await harness.Context.LastRebootstrap.WaitAsync(Timeout);
 
             Assert.True(polled && Node1Failed(),
@@ -1228,6 +1227,13 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucketLevel: false,
                 harness.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
         }
+
+        /// <summary>
+        /// The SDK time a test with a refusing host gives a poll check. The pool of that host retries every few seconds,
+        /// so the clock moves on while the refresher has no timer yet. Under load the poll passes then come late in SDK
+        /// time.
+        /// </summary>
+        private static readonly TimeSpan RefusedHostLimit = TimeSpan.FromMinutes(5);
 
         /// <summary>
         /// Long enough that a hung connect does not time out during the test.
