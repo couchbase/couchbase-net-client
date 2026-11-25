@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Test.Common.Configuration;
@@ -36,7 +37,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
             await harness.DrainAsync();
 
-            var fetch = Assert.Single(harness.Server.Fetches);
+            var fetch = Assert.Single(BucketFetches(harness));
             Assert.Equal(BucketName, fetch.Bucket);
             Assert.Equal(Rev(10), fetch.KnownVersion);
             Assert.Equal(Rev(11), fetch.Served);
@@ -56,7 +57,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.PushBrief(Node0, 0, 50);
             await harness.SettleAsync();
 
-            // The bucket drops these pushes before it wakes its fetch loop.
+            // Each refresher drops these pushes before it wakes its fetch loop.
             Assert.Empty(harness.Server.Fetches);
 
             harness.Server.SetMap(BucketMap(11).VBuckets(1024, replicas: 2));
@@ -64,7 +65,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
             await harness.DrainAsync();
 
-            Assert.Equal(Rev(10), Assert.Single(harness.Server.Fetches).KnownVersion);
+            Assert.Equal(Rev(10), Assert.Single(BucketFetches(harness)).KnownVersion);
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
         }
 
@@ -100,7 +101,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
             await harness.DrainAsync();
 
-            Assert.Single(harness.Server.Fetches);
+            Assert.Single(BucketFetches(harness));
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
         }
 
@@ -118,9 +119,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.AdvanceAsync(TimeSpan.FromMilliseconds(70));
 
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
-            Assert.Equal(4, harness.Server.FetchCount(Node0));
-            Assert.InRange(harness.Server.FetchCount(Node1), 3, 4);
-            Assert.All(harness.Server.Fetches, f => Assert.Equal(Rev(10), f.KnownVersion));
+            Assert.Equal(4, BucketFetches(harness).Count(f => f.Host == Node0));
+            Assert.InRange(BucketFetches(harness).Count(f => f.Host == Node1), 3, 4);
+            Assert.All(BucketFetches(harness), f => Assert.Equal(Rev(10), f.KnownVersion));
         }
 
         [Fact]
@@ -134,20 +135,20 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.PushBrief(Node0, 1, 11);
             await harness.SettleAsync();
-            Assert.Single(harness.Server.Fetches);
+            Assert.Single(BucketFetches(harness));
 
             await harness.AdvanceAsync(TimeSpan.FromMilliseconds(9));
-            Assert.Single(harness.Server.Fetches);
+            Assert.Single(BucketFetches(harness));
             await harness.AdvanceAsync(TimeSpan.FromMilliseconds(1));
-            Assert.Equal(2, harness.Server.Fetches.Count);
+            Assert.Equal(2, BucketFetches(harness).Count);
 
             await harness.AdvanceAsync(TimeSpan.FromMilliseconds(19));
-            Assert.Equal(2, harness.Server.Fetches.Count);
+            Assert.Equal(2, BucketFetches(harness).Count);
             Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
             await harness.AdvanceAsync(TimeSpan.FromMilliseconds(1));
 
-            Assert.Equal([null, null, Rev(11)], harness.Server.Fetches.Select(f => f.Served));
-            Assert.All(harness.Server.Fetches, f => Assert.Equal(Rev(10), f.KnownVersion));
+            Assert.Equal([null, null, Rev(11)], BucketFetches(harness).Select(f => f.Served));
+            Assert.All(BucketFetches(harness), f => Assert.Equal(Rev(10), f.KnownVersion));
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
         }
 
@@ -195,6 +196,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(11), harness.GlobalVersion);
             Assert.Equal(4, harness.NodesCreated);
         }
+
+        // A brief push also reaches the cluster connections of the host, so the cluster refresher can fetch too.
+        private static List<ConfigFetch> BucketFetches(ConfigHarness harness) =>
+            harness.Server.Fetches.Where(f => f.Bucket == BucketName).ToList();
 
         private static ClusterMapBuilder OneNodeBucketMap(ulong rev) =>
             ClusterMapBuilder.Bucket(BucketName).Rev(rev).Nodes(1, n => n.Kv().Query());

@@ -292,23 +292,24 @@ namespace Couchbase.Test.Common.Configuration
         private async Task<CouchbaseBucket> OpenBucketByHandAsync(ClusterMapBuilder bucketMap)
         {
             var endpoint = Context.GlobalConfig.GetBootstrapEndpoints(Options.EnableTls).First();
-            var node = Context.GetUnassignedNode(endpoint);
-            var newNode = node is null;
-            node ??= await _nodeFactory.CreateAndConnectAsync(endpoint).ConfigureAwait(false);
-
-            await node.SelectBucketAsync(bucketMap.Name).ConfigureAwait(false);
-            var config = await node.GetClusterMap().ConfigureAwait(false);
-
-            var bucket = (CouchbaseBucket)Context.ServiceProvider.GetRequiredService<IBucketFactory>()
-                .Create(bucketMap.Name, BucketType.Couchbase, config);
-            node.Owner = bucket;
-            node.NodesAdapter = config.GetNodes().Find(x => HostEndpointWithPort.Create(x, Options) == endpoint)
-                                ?? throw new InvalidOperationException($"The bucket map has no node for {endpoint}.");
-            if (newNode)
+            var node = await _nodeFactory.CreateAndConnectAsync(endpoint, null, bucketMap.Name).ConfigureAwait(false);
+            CouchbaseBucket bucket;
+            try
             {
-                Context.AddNode(node);
+                var config = await node.GetClusterMap().ConfigureAwait(false);
+                node.NodesAdapter = config.GetNodes().Find(x => HostEndpointWithPort.Create(x, Options) == endpoint)
+                                    ?? throw new InvalidOperationException($"The bucket map has no node for {endpoint}.");
+                bucket = (CouchbaseBucket)Context.ServiceProvider.GetRequiredService<IBucketFactory>()
+                    .Create(bucketMap.Name, BucketType.Couchbase, config);
+            }
+            catch
+            {
+                node.Dispose();
+                throw;
             }
 
+            node.Owner = bucket;
+            bucket.Nodes.Add(node);
             await bucket.BootstrapAsync(node).ConfigureAwait(false);
             var bootstrappable = (IBootstrappable)bucket;
             if (!bootstrappable.IsBootstrapped)
@@ -882,6 +883,8 @@ namespace Couchbase.Test.Common.Configuration
             public int PendingSends => 0;
 
             // A refused bucket throws from the select, so the node gets no connection, as with the real pool.
+            // It never tries again, so a node that joins after a refused bucket stays without a connection. Tests of
+            // that retry run in real mode.
             public async Task InitializeAsync(CancellationToken cancellationToken = default)
             {
                 var connection = server.Connect(node.EndPoint);
