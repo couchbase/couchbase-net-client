@@ -191,6 +191,89 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(start.AddSeconds(4), clock.NextDueTime);
         }
 
+        // Stands for SDK code that shows no signal between two sleeps for longer than a settle, for example under load.
+        private sealed class LateSleeper
+        {
+            private readonly TaskCompletionSource<bool> _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<bool> _atGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private volatile bool _done;
+
+            public LateSleeper(TimeProvider clock) => Run = Task.Run(async () =>
+            {
+                await SleepAsync(clock, TimeSpan.FromMilliseconds(10));
+                _atGate.SetResult(true);
+                await _gate.Task;
+                await SleepAsync(clock, TimeSpan.FromMilliseconds(20));
+                _done = true;
+            });
+
+            private static async Task SleepAsync(TimeProvider clock, TimeSpan duration)
+            {
+                var slept = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var timer = clock.CreateTimer(_ => slept.TrySetResult(true), null, duration, System.Threading.Timeout.InfiniteTimeSpan);
+                await slept.Task;
+            }
+
+            public Task Run { get; }
+
+            public Task AtGate => _atGate.Task;
+
+            public bool Done => _done;
+
+            public void Release() => _gate.SetResult(true);
+        }
+
+        [Fact]
+        public async Task AdvanceAsync_MovesPastATimerThatCodeSetsAfterTheSettle()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var clock = (SteppableClock)harness.Clock;
+            var start = clock.GetUtcNow();
+            var firstSleep = clock.WaitForSleepAsync(TimeSpan.FromMilliseconds(10));
+            var sleeper = new LateSleeper(clock);
+            await firstSleep.WaitAsync(ConfigPushTests.Timeout);
+
+            var advancing = harness.AdvanceAsync(TimeSpan.FromSeconds(1));
+            await sleeper.AtGate.WaitAsync(ConfigPushTests.Timeout);
+            await advancing.WaitAsync(ConfigPushTests.Timeout);
+            var secondSleep = clock.WaitForSleepAsync(TimeSpan.FromMilliseconds(20));
+            sleeper.Release();
+            await secondSleep.WaitAsync(ConfigPushTests.Timeout);
+
+            Assert.False(sleeper.Done);
+            Assert.Equal(start.AddSeconds(1).AddMilliseconds(20), clock.NextDueTime);
+        }
+
+        [Fact]
+        public async Task AdvanceUntilAsync_WaitsForATimerThatCodeSetsAfterTheSettle()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var clock = (SteppableClock)harness.Clock;
+            var start = clock.GetUtcNow();
+            var firstSleep = clock.WaitForSleepAsync(TimeSpan.FromMilliseconds(10));
+            var sleeper = new LateSleeper(clock);
+            await firstSleep.WaitAsync(ConfigPushTests.Timeout);
+
+            var advancing = harness.AdvanceUntilAsync(() => sleeper.Done, TimeSpan.FromSeconds(1));
+            await sleeper.AtGate.WaitAsync(ConfigPushTests.Timeout);
+            sleeper.Release();
+
+            Assert.True(await advancing.WaitAsync(ConfigPushTests.Timeout));
+            Assert.Equal(start.AddMilliseconds(30), clock.GetUtcNow());
+            await sleeper.Run.WaitAsync(ConfigPushTests.Timeout);
+        }
+
+        [Fact]
+        public async Task AdvanceUntilAsync_WhenTheConditionNeverHolds_StopsAtTheLimit()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var clock = (SteppableClock)harness.Clock;
+            var start = clock.GetUtcNow();
+
+            Assert.False(await harness.AdvanceUntilAsync(() => false, TimeSpan.FromSeconds(1)).WaitAsync(ConfigPushTests.Timeout));
+            Assert.Equal(start.AddSeconds(1), clock.GetUtcNow());
+        }
+
         // The network chosen at bootstrap must not depend on the order of nodesExt.
         [Theory]
         [InlineData(NetworkResolution.External)]

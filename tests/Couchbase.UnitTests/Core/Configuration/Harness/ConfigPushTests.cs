@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
-using Couchbase.Test.Common.Utils;
 using Couchbase.Test.Common.Configuration;
 using Xunit;
 using static Couchbase.UnitTests.Core.Configuration.Harness.ConfigHandlingBugTests;
@@ -122,16 +121,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             // finds it at once, so only the bucket refresher sleeps for the retry delays below.
             harness.Server.SetMap(GlobalMap(11));
             harness.Server.PushBrief(Node0, 1, 11);
-            // The bucket refresher waits 10, 20 and then 40 ms after each empty pass. A settle can return before a
-            // pass sets its retry timer, so each step waits for that sleep.
-            var clock = (SteppableClock)harness.Clock;
-            for (var retry = 0; retry < 3; retry++)
-            {
-                var delay = ConfigRefresher.GetNullConfigRetryDelay(retry);
-                await clock.WaitForSleepAsync(delay).WaitAsync(Timeout);
-                await harness.AdvanceAsync(delay);
-            }
-            await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
+            // The bucket refresher waits 10, 20 and then 40 ms after each empty pass.
+            await harness.AdvanceUntilAsync(() => harness.HasDispatched(BucketName, Rev(11)), TimeSpan.FromSeconds(1))
+                .WaitAsync(Timeout);
             await harness.DrainAsync();
 
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
@@ -149,19 +141,21 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.ClearFetches();
             harness.Server.SetMapAfter(2, OneNodeBucketMap(11).VBuckets(1024, replicas: 0), Node0);
 
+            // With the cluster map at rev 11 the cluster refresher does not retry, so only bucket timers are due.
+            harness.Server.SetMap(GlobalMap(11));
+            var pushed = harness.Clock.GetUtcNow();
             harness.Server.PushBrief(Node0, 1, 11);
-            await harness.SettleAsync();
-            Assert.Single(BucketFetches(harness));
+            // A limit of zero waits for the first fetch and does not move the clock.
+            Assert.True(await harness.AdvanceUntilAsync(() => BucketFetches(harness).Count == 1, TimeSpan.Zero).WaitAsync(Timeout));
 
-            await harness.AdvanceAsync(TimeSpan.FromMilliseconds(9));
-            Assert.Single(BucketFetches(harness));
-            await harness.AdvanceAsync(TimeSpan.FromMilliseconds(1));
-            Assert.Equal(2, BucketFetches(harness).Count);
-
-            await harness.AdvanceAsync(TimeSpan.FromMilliseconds(19));
-            Assert.Equal(2, BucketFetches(harness).Count);
+            // The clock moves from timer to timer and stops at the first time the condition holds.
+            Assert.True(await harness.AdvanceUntilAsync(() => BucketFetches(harness).Count == 2, TimeSpan.FromSeconds(1)).WaitAsync(Timeout));
+            Assert.Equal(pushed.AddMilliseconds(10), harness.Clock.GetUtcNow());
             Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
-            await harness.AdvanceAsync(TimeSpan.FromMilliseconds(1));
+            Assert.True(await harness.AdvanceUntilAsync(() => BucketFetches(harness).Count == 3, TimeSpan.FromSeconds(1)).WaitAsync(Timeout));
+            Assert.Equal(pushed.AddMilliseconds(30), harness.Clock.GetUtcNow());
+            await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
+            await harness.DrainAsync();
 
             Assert.Equal([null, null, Rev(11)], BucketFetches(harness).Select(f => f.Served));
             Assert.All(BucketFetches(harness), f => Assert.Equal(Rev(10), f.KnownVersion));
