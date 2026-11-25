@@ -8,12 +8,14 @@ using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Connections.Channels;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Sharding;
+using Couchbase.Diagnostics;
 using Couchbase.KeyValue;
 using Couchbase.Management.Buckets;
 using Couchbase.Test.Common.Configuration;
 using Couchbase.Test.Common.Configuration.Model;
 using Couchbase.Test.Common.Configuration.Scenarios;
 using Couchbase.Test.Common.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using static Couchbase.UnitTests.Core.Configuration.Harness.ConfigHarnessTests;
 using static Couchbase.UnitTests.Core.Configuration.Harness.ConfigPushTests;
@@ -1076,6 +1078,44 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.SettleAsync().WaitAsync(Timeout);
 
             AssertConnectionsPerHost(harness, bucketConnections);
+        }
+
+        // NCBC-4423
+        // The cluster connect to node-1 hangs while node-0 connects. RFC 61 makes a cluster level wait cover each
+        // cluster KV connection, so node-1 counts as not Ok until its connection is up.
+        [Fact]
+        public async Task NCBC4423_ClusterWaitWhileTheClusterConnectToOneKvNodeHangs_IsDegradedUntilItConnects()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
+                mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk,
+                prepare: server => server.HangClusterConnections(Node1));
+            var kvOnly = new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue);
+            // The same read as the wait, the pool adds a connection once its setup is done.
+            bool HasConnection(string host) => harness.Context.Nodes
+                .Single(n => n.HasKv && harness.Server.NodeAt(n.EndPoint) == host)
+                .ConnectionPool.GetConnections().Any();
+            Assert.True(await harness.AdvanceUntilAsync(() => HasConnection(Node0), TimeSpan.Zero).WaitAsync(Timeout),
+                $"The cluster node on {Node0} has no connection.");
+
+            var hung = await ClusterWaitPassAsync(harness, kvOnly);
+            harness.Server.Resume(Node1);
+            var connectedInTime = await harness.AdvanceUntilAsync(() => HasConnection(Node1), TimeSpan.Zero).WaitAsync(Timeout);
+            var connected = await ClusterWaitPassAsync(harness, kvOnly);
+
+            Assert.True(hung.Readiness.State == ClusterState.Degraded && hung.KvNodesWithNoConnection == 1,
+                $"The connect to {Node1} hangs and the wait is {hung.Readiness.State}, " +
+                $"{WaitUntilReadyEvaluator.Describe(hung.Report, hung.Expected, hung.KvNodesWithNoConnection)}.");
+            Assert.True(connectedInTime, $"The cluster node on {Node1} has no connection after {nameof(harness.Server.Resume)}.");
+            Assert.True(connected.Readiness.State == ClusterState.Online,
+                $"Every KV node is connected and the wait is {connected.Readiness.State}, " +
+                $"{WaitUntilReadyEvaluator.Describe(connected.Report, connected.Expected, connected.KvNodesWithNoConnection)}.");
+        }
+
+        private static async Task<WaitUntilReadyPass> ClusterWaitPassAsync(ConfigHarness harness, WaitUntilReadyOptions options)
+        {
+            using var cts = new System.Threading.CancellationTokenSource(Timeout);
+            return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucketLevel: false,
+                harness.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
         }
 
         /// <summary>
