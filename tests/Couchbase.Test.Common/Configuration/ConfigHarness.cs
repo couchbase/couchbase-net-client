@@ -1030,6 +1030,7 @@ namespace Couchbase.Test.Common.Configuration
         private sealed class ServerPool(ClusterNode node, FakeClusterServer server) : IConnectionPool, IAsyncDisposable
         {
             private FakeClusterServer.Connection? _connection;
+            private volatile bool _failed;
 
             public HostEndpointWithPort EndPoint => node.EndPoint;
             public int Size => _connection is null ? 0 : 1;
@@ -1037,6 +1038,7 @@ namespace Couchbase.Test.Common.Configuration
             public int MaximumSize => 1;
             public int PendingSends => 0;
             public bool IsAwaitingFirstConnection => _connection is null;
+            public bool HasFailedFirstConnect => _connection is null && _failed;
 
             // A refused bucket throws from the select, so the node gets no connection, as with the real pool.
             // It never tries again, so a node that joins after a refused bucket stays without a connection. Tests of
@@ -1056,6 +1058,7 @@ namespace Couchbase.Test.Common.Configuration
                 }
                 catch
                 {
+                    if (!cancellationToken.IsCancellationRequested) _failed = true;
                     connection.Dispose();
                     throw;
                 }

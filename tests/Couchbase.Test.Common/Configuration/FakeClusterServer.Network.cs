@@ -89,6 +89,16 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
+        /// While on, a connect that a cluster node opens to the host fails like a refused TCP connect. Bucket connections
+        /// and connections through the seed endpoint work, so a bootstrap through the seed endpoint gets its config.
+        /// </summary>
+        public void RefuseClusterConnections(string host, bool refuse)
+        {
+            var state = NetworkHost(host);
+            lock (state.Lock) state.ClusterConnectionsRefused = refuse;
+        }
+
+        /// <summary>
         /// The host stops reading. An SDK write waits once the buffer to the host is full.
         /// </summary>
         public void Stall(string host)
@@ -156,7 +166,7 @@ namespace Couchbase.Test.Common.Configuration
             StreamSession session;
             lock (state.Lock)
             {
-                if (state.Refused || _networkShutDown)
+                if (state.Refused || _networkShutDown || (fromClusterNode && !seed && state.ClusterConnectionsRefused))
                 {
                     Interlocked.Increment(ref state.ConnectionsRefused);
                     throw new SocketException((int)SocketError.ConnectionRefused);
@@ -275,6 +285,8 @@ namespace Couchbase.Test.Common.Configuration
             public bool Refused { get; set; }
 
             public bool ClusterConnectionsHung { get; set; }
+
+            public bool ClusterConnectionsRefused { get; set; }
 
             public bool IsStalled => Volatile.Read(ref _unstalled) is not null;
 
