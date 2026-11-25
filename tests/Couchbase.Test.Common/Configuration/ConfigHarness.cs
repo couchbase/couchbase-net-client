@@ -242,13 +242,17 @@ namespace Couchbase.Test.Common.Configuration
                 }
                 else
                 {
+                    // What BootstrapGlobalAsync does after the CCCP fetch, with the first KV node of the map as the seed.
                     config.SetEffectiveNetworkResolution(options);
+                    var seedAdapter = config.GetClusterNodes().First(n => n.IsKvNode);
+                    var seed = nodeFactory.Create(HostEndpointWithPort.Create(seedAdapter, options), null);
                     context.GlobalConfig = config;
-                    foreach (var adapter in config.GetNodes())
-                    {
-                        context.AddNode(nodeFactory.Create(HostEndpointWithPort.Create(adapter, options), adapter));
-                    }
+                    context.UpdateClusterCapsConfig(config, replace: true);
+                    context.UpdateClusterNodesConfig(config, replace: true);
+                    context.AddBootstrapNodesAsync(seed, CancellationToken.None).GetAwaiter().GetResult();
                     handler.Subscribe(context);
+                    // The other nodes connect in the background. Tests start from a cluster where each is connected.
+                    WaitForClusterConnections(context);
                 }
             }
             catch
@@ -267,6 +271,20 @@ namespace Couchbase.Test.Common.Configuration
                 harness.WaitForClusterRefresherToSleep();
             }
             return harness;
+        }
+
+        private static void WaitForClusterConnections(ClusterContext context)
+        {
+            var elapsed = Stopwatch.StartNew();
+            while (context.Nodes.Any(n => n.HasKv && n.IsAwaitingFirstConnection))
+            {
+                if (elapsed.Elapsed > SettleLimit)
+                {
+                    throw new TimeoutException($"The cluster nodes did not connect in {SettleLimit.TotalSeconds} s.");
+                }
+
+                Thread.Sleep(PollStep);
+            }
         }
 
         /// <summary>
@@ -624,7 +642,8 @@ namespace Couchbase.Test.Common.Configuration
 
         /// <summary>
         /// Makes node creation throw for the endpoints of this node until <see cref="AllowNodeCreation"/> is called.
-        /// An endpoint that matches no node goes by its host.
+        /// An endpoint that matches no node goes by its host. It covers the awaited creations, the seed and bucket nodes.
+        /// A cluster node of a config apply joins at once and connects in the background, so it is never failed here.
         /// </summary>
         public void FailNodeCreation(string host) => _nodeFactory.SetFailing(host, failing: true);
 
@@ -647,7 +666,8 @@ namespace Couchbase.Test.Common.Configuration
         public void ReleaseNodeCreation(string host) => _nodeFactory.Release(host);
 
         /// <summary>
-        /// Node creation attempts for the endpoints of this node, failed ones included. Goes by host like <see cref="FailNodeCreation"/>.
+        /// Awaited node creation attempts for the endpoints of this node, failed ones included. Goes by host like
+        /// <see cref="FailNodeCreation"/>, and counts no cluster node of a config apply.
         /// </summary>
         public int NodeCreationAttempts(string host) => _nodeFactory.Attempts(host);
 
@@ -903,6 +923,15 @@ namespace Couchbase.Test.Common.Configuration
             // mode once each connection is set up. A setup request times out after KvTimeout of real time.
             public IClusterNode Create(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter) =>
                 CreateAndConnectAsync(endPoint, nodeAdapter).GetAwaiter().GetResult();
+
+            // The SDK creates cluster nodes this way, and they connect in the background. Hold, Fail and Attempts apply to
+            // the awaited creations only, which are the seed and the bucket nodes.
+            public IClusterNode CreateClusterNode(HostEndpointWithPort endPoint, NodeAdapter nodeAdapter)
+            {
+                var node = _inner!.CreateClusterNode(endPoint, nodeAdapter);
+                Interlocked.Increment(ref _created);
+                return node;
+            }
 
             public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, CancellationToken cancellationToken = default) =>
                 CreateAndConnectAsync(endPoint, null, cancellationToken);

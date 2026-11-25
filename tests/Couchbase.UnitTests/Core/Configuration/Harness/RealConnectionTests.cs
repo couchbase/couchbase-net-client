@@ -48,8 +48,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(counters.RequestsReceived, counters.RequestsAnswered);
             Assert.True(counters.PartialReadsByServer > 0, $"The node read no partial frame. {counters}");
             Assert.True(counters.PartialReadsBySdk > 0, $"The SDK read no partial frame. {counters}");
-            // The two connections of the cluster node and the two of the bucket node.
-            Assert.Equal([null, null, BucketName, BucketName],
+            // The connection of the cluster node and the two of the bucket node.
+            Assert.Equal([null, BucketName, BucketName],
                 harness.Server.ConnectionsOn(Node0).Select(c => c.Bucket).OrderBy(b => b, StringComparer.Ordinal));
         }
 
@@ -174,21 +174,21 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var bucket = await harness.OpenBucketAsync(BucketMap());
             await WaitForFullPoolsAsync(harness, Node0);
             var before = harness.Server.Counters(Node0);
-            // The two connections of the cluster node and the two of the bucket node.
+            // The connection of the cluster node and the two of the bucket node.
             var closed = harness.Server.ConnectionsOn(Node0).Select(c => c.Id).ToList();
 
             harness.Server.Close(Node0);
             // A new bucket connection is open before its select lands, so wait for both counts.
-            await harness.WaitUntilAsync(() => harness.Server.Counters(Node0).OpenConnections == 4
+            await harness.WaitUntilAsync(() => harness.Server.Counters(Node0).OpenConnections == 3
                     && BucketConnectionsOn(harness, Node0).Count == 2, Timeout,
-                "The pools replacing the four connections");
+                "The pools replacing the three connections");
             await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
                 bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
 
             var after = harness.Server.Counters(Node0);
-            Assert.Equal(4, closed.Count);
-            Assert.Equal(before.ConnectionsClosed + 4, after.ConnectionsClosed);
-            Assert.Equal(before.ConnectionsOpened + 4, after.ConnectionsOpened);
+            Assert.Equal(3, closed.Count);
+            Assert.Equal(before.ConnectionsClosed + 3, after.ConnectionsClosed);
+            Assert.Equal(before.ConnectionsOpened + 3, after.ConnectionsOpened);
             Assert.All(harness.Server.ConnectionsOn(Node0), c => Assert.DoesNotContain(c.Id, closed));
         }
 
@@ -203,7 +203,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.HangClusterConnections(Node0);
 
             harness.Server.Close(Node0);
-            // The cluster pool opens its first replacement and waits for it before the next one.
+            // The cluster pool opens its one replacement, which hangs.
             await harness.WaitUntilAsync(() => BucketConnectionsOn(harness, Node0).Count == 2
                     && harness.Server.ConnectionsOn(Node0).Any(c => c.Bucket is null && c.RepliesHeld > 0), Timeout,
                 "The bucket pool opening both connections while a cluster connection hangs");
@@ -212,8 +212,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
 
             harness.Server.Resume(Node0);
-            await harness.WaitUntilAsync(() => harness.Server.ConnectionsOn(Node0) is { Count: 4 } open && open.All(c => c.RepliesHeld == 0),
-                Timeout, "The cluster connections finishing their setup");
+            await harness.WaitUntilAsync(() => harness.Server.ConnectionsOn(Node0) is { Count: 3 } open && open.All(c => c.RepliesHeld == 0),
+                Timeout, "The cluster connection finishing its setup");
         }
 
         [Fact]
@@ -337,23 +337,38 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         /// <summary>
-        /// A new node on a hung host gets the setup requests of both connections and answers none. Each request times
-        /// out after KvTimeout of real time, even on the harness clock, and the SDK closes both connections.
+        /// A new cluster node on a hung host joins the context at once, and the apply does not wait for its connect. Its one
+        /// connection gets the HELLO and no reply. A map without the node disposes it, which closes that connection, and no
+        /// attempt follows.
         /// </summary>
         [Fact]
-        public async Task NewGlobalNode_OnHungHost_GetsSetupRequestsAndNoReply()
+        public async Task NewGlobalNode_OnHungHost_JoinsAtOnceAndClosesItsConnectionWhenRemoved()
         {
             const string node3 = "node-3.example.com";
-            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = SmallKvTimeout,
+            // Out of reach of the test, so the HELLO does not time out.
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = TimeSpan.FromMinutes(10),
                 mode: ConnectionMode.Real);
             harness.Server.Hang(node3);
 
             harness.Publish(GlobalMap(11).Nodes(1));
-            await harness.DrainAsync();
+            await harness.DrainAsync().WaitAsync(Timeout);
 
-            Assert.Equal(2, harness.Server.ReceivedCount(node3, OpCode.Helo));
+            var node = Assert.Single(harness.Context.Nodes, n => harness.Server.NodeAt(n.EndPoint) == node3);
+            await harness.WaitUntilAsync(() => harness.Server.ReceivedCount(node3, OpCode.Helo) == 1, Timeout,
+                $"The HELLO reaching {node3}");
+            Assert.True(node.IsAwaitingFirstConnection);
+            Assert.Equal(0, harness.Server.Counters(node3).RequestsAnswered);
+
+            harness.Publish(GlobalMap(12));
+            await harness.DrainAsync().WaitAsync(Timeout);
+            await harness.WaitUntilAsync(() => harness.Server.Counters(node3).OpenConnections == 0, Timeout,
+                $"The connection to {node3} closing");
+
+            Assert.True(node.IsDead);
+            Assert.DoesNotContain(harness.Nodes, n => n.Name == node3);
             var counters = harness.Server.Counters(node3);
-            Assert.Equal(2, counters.ConnectionsClosed);
+            Assert.Equal(1, counters.ConnectionsClosed);
+            Assert.Equal(1, harness.Server.ReceivedCount(node3, OpCode.Helo));
             Assert.Equal(0, counters.RequestsAnswered);
         }
 
@@ -375,11 +390,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         internal static string KeyOn(CouchbaseBucket bucket, string host) => KeysOn(bucket, host).First();
 
         /// <summary>
-        /// Waits until the cluster node and the bucket node on the host each have both connections. A pool returns at its
+        /// Waits until the cluster node on the host has its connection and the bucket node has both. A pool returns at its
         /// first connection and opens the second one after that.
         /// </summary>
         internal static Task WaitForFullPoolsAsync(ConfigHarness harness, string host) =>
-            harness.WaitUntilAsync(() => harness.Server.Counters(host).OpenConnections == 4
+            harness.WaitUntilAsync(() => harness.Server.Counters(host).OpenConnections == 3
                     && BucketConnectionsOn(harness, host).Count == 2, Timeout,
                 $"Both pools on {host} having both connections");
 
