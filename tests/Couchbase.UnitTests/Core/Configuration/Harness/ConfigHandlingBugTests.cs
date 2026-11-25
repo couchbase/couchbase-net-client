@@ -198,7 +198,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(12), view.Version);
             Assert.Equal(["node-0.example.com", "node-1.example.com"], view.Nodes);
             Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
-            Assert.Equal(3, harness.NodesCreated);
+            // Three cluster nodes and the two bucket nodes.
+            Assert.Equal(5, harness.NodesCreated);
         }
 
         // Bug 6
@@ -365,13 +366,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 options.Tuning.MaximumInFlightOperationsPerConnection = 1;
             }, clock: TimeProvider.System, mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node1);
             harness.Server.Hang(Node1);
             foreach (var key in KeysOn(bucket, Node1).Take(4))
             {
                 _ = bucket.DefaultCollection().GetAsync(key);
             }
-            await harness.WaitUntilAsync(() => harness.Server.ConnectionsOn(Node1) is { Count: 2 } open && open.All(c => c.RepliesHeld == 1),
-                Timeout, "Each node-1 connection holding one Get");
+            await harness.WaitUntilAsync(() => BucketConnectionsOn(harness, Node1) is { Count: 2 } open && open.All(c => c.RepliesHeld == 1),
+                Timeout, "Each node-1 bucket connection holding one Get");
 
             // Node-0 has nothing newer for the first fetch, so the bucket refresher asks node-1 in either order.
             harness.Server.SetMapAfter(1, BucketMap(11).VBuckets(1024, replicas: 2), Node0);
@@ -394,6 +396,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 options.ConfigPollInterval = FastestPollInterval;
             }, clock: TimeProvider.System, mode: ConnectionMode.Real);
             await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node1);
             harness.Server.Hang(Node1);
 
             // Node-0 has nothing newer for the first fetch, so the bucket refresher asks node-1 in either order.
@@ -481,8 +484,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             }, clock: TimeProvider.System, mode: ConnectionMode.Real);
             await harness.OpenBucketAsync(BucketMap());
             harness.Server.Leave(Node1, selectBucketStatus);
-            await harness.WaitUntilAsync(() => harness.Server.Counters(Node1) is { SelectBucketsFailed: > 0, OpenConnections: 0 },
-                Timeout, "Node-1 failing SELECT_BUCKET with no open connection");
+            await harness.WaitUntilAsync(() => harness.Server.Counters(Node1) is { SelectBucketsFailed: > 0 }
+                    && BucketConnectionsOn(harness, Node1).Count == 0,
+                Timeout, "Node-1 failing SELECT_BUCKET with no open bucket connection");
 
             // Node-0 has nothing newer for the first fetch, so the bucket refresher asks node-1 in either order.
             harness.Server.SetMapAfter(1, BucketMap(11).VBuckets(1024, replicas: 2), Node0);
@@ -539,8 +543,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await using var harness = ConfigHarness.Create(GlobalMap());
             await harness.OpenBucketAsync(BucketMap());
             harness.Server.SetMap(BucketMap(100));
+            // The push also wakes the cluster refresher, so wait for the bucket version, not for quiet.
             harness.Server.PushBrief(Node0, 1, 100);
-            await harness.SettleAsync();
+            await harness.WaitForPublishedAsync(BucketName, Rev(100), Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
             Assert.Equal(Rev(100), harness.Bucket(BucketName).Version);
 
             harness.Server.SetMap(BucketMap(5));
@@ -549,7 +555,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.SetMap(BucketMap(6));
             harness.Server.PushBrief(Node0, 1, 6);
-            await harness.SettleAsync();
+            await harness.WaitForPublishedAsync(BucketName, Rev(6), Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(6), harness.Bucket(BucketName).Version);
         }
@@ -581,7 +588,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
             Assert.Same(keyMapper, bucket.KeyMapper);
             Assert.Equal(0, harness.NodeCreationAttempts("node-3.example.com"));
-            Assert.Equal(3, harness.NodesCreated);
+            // Three cluster nodes and the two bucket nodes.
+            Assert.Equal(5, harness.NodesCreated);
 
             harness.Publish(BucketMap(12).Node("node-3.example.com"));
             await harness.DrainAsync().WaitAsync(Timeout);
@@ -677,7 +685,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var endPoints = BucketEndPoints(harness);
             Assert.Contains(newEndPoint, endPoints);
             Assert.DoesNotContain(oldEndPoint, endPoints);
-            Assert.Equal(endPoints, bucket.Nodes.Select(n => n.EndPoint).OrderBy(e => e.ToString(), StringComparer.Ordinal));
 
             // Each vbucket's active endpoint must find a node, as an operation looks it up.
             var keyMapper = Assert.IsType<VBucketKeyMapper>(bucket.KeyMapper);
@@ -782,6 +789,46 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await Assert.ThrowsAnyAsync<Exception>(() => harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)).WaitAsync(Timeout));
 
             AssertClusterNodesKept(harness);
+        }
+
+        // NCBC-4423
+        // A node refuses a missing bucket with KeyNotFound (RFC 58 error 10, as in Java) or denies it with Eaccess.
+        [Theory]
+        [InlineData(ConnectionMode.Fake, ResponseStatus.KeyNotFound, typeof(BucketNotFoundException))]
+        [InlineData(ConnectionMode.Real, ResponseStatus.KeyNotFound, typeof(BucketNotFoundException))]
+        [InlineData(ConnectionMode.Fake, ResponseStatus.Eaccess, typeof(AuthenticationFailureException))]
+        [InlineData(ConnectionMode.Real, ResponseStatus.Eaccess, typeof(AuthenticationFailureException))]
+        public async Task NCBC4423_BucketOpenRefusedOnEveryHost_ThrowsTheRefusal(ConnectionMode mode, ResponseStatus status,
+            Type expected)
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10), bootstrap: BootstrapMode.Sdk,
+                mode: mode);
+            harness.Server.RefuseBucket(BucketName, status);
+
+            var error = await Record.ExceptionAsync(() =>
+                harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)).WaitAsync(Timeout));
+
+            Assert.IsType(expected, error);
+            AssertClusterNodesKept(harness);
+            Assert.Empty(harness.HostsWithBucketConnection(BucketName));
+        }
+
+        // NCBC-4423
+        // The cluster connections stay after a bucket opens, so a cluster push is still fetched.
+        [Fact]
+        public async Task NCBC4423_ClusterPushAfterABucketOpens_IsFetchedOnAClusterConnection()
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10));
+            await harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)).WaitAsync(Timeout);
+            harness.Server.ClearFetches();
+            harness.Server.SetMap(ThreeKvNodes(ClusterMapBuilder.Global(), 11));
+
+            harness.Server.PushBrief(ThreeHosts[0], 1, 11);
+            await harness.WaitForPublishedAsync(Couchbase.Core.Configuration.Server.BucketConfig.GlobalBucketName, Rev(11), Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(11), harness.GlobalVersion);
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket is null && f.Served == Rev(11));
         }
 
         // NCBC-4423
@@ -892,9 +939,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         private static ClusterMapBuilder WithService(ClusterMapBuilder map, string host, ServiceType service) =>
             service == ServiceType.Search ? map.Node(host, n => n.Search()) : map.Node(host, n => n.Analytics());
 
-        // The endpoints of the context nodes that the bucket owns.
-        private static List<HostEndpointWithPort> BucketEndPoints(ConfigHarness harness) => harness.Nodes
-            .Where(n => n.Owner == BucketName)
+        // The endpoints of the bucket nodes.
+        private static List<HostEndpointWithPort> BucketEndPoints(ConfigHarness harness) => harness.BucketNodes(BucketName)
             .Select(n => n.EndPoint)
             .OrderBy(e => e.ToString(), StringComparer.Ordinal)
             .ToList();

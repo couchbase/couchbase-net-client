@@ -68,8 +68,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(10), view.Version);
             Assert.Equal(10UL, view.KeyMapperRev);
             Assert.Equal(["node-0.example.com", "node-1.example.com"], view.Nodes);
-            Assert.Equal([BucketName, BucketName, null], harness.Nodes.Select(n => n.Owner));
-            Assert.Equal(3, harness.NodesCreated);
+            Assert.All(harness.Nodes, n => Assert.Null(n.Owner));
+            // Three cluster nodes and the two bucket nodes.
+            Assert.Equal(5, harness.NodesCreated);
             Assert.True(bucket.SupportsCollections);
         }
 
@@ -113,7 +114,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(adapters, harness.Context.Nodes.Select(n => n.NodesAdapter));
             Assert.Same(config, bucket.CurrentConfig);
             Assert.Same(keyMapper, bucket.KeyMapper);
-            Assert.Equal(3, harness.NodesCreated);
+            // Three cluster nodes and the two bucket nodes.
+            Assert.Equal(5, harness.NodesCreated);
         }
 
         [Fact]
@@ -132,7 +134,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(11), view.Version);
             Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
             Assert.Equal(["node-0.example.com", "node-1.example.com"], view.Nodes);
-            Assert.Equal(3, harness.NodesCreated);
+            // Three cluster nodes and the two bucket nodes.
+            Assert.Equal(5, harness.NodesCreated);
         }
 
         [Fact]
