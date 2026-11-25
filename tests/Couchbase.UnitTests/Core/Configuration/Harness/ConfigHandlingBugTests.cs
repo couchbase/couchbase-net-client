@@ -56,7 +56,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
             await harness.OpenBucketAsync(BucketMap());
-            Assert.Equal([BucketName, BucketName, null], harness.Nodes.Select(n => n.Owner));
+            Assert.Equal([Node0, Node1], harness.Bucket(BucketName).Nodes);
+            Assert.Equal([Node0, Node1, QueryNode], harness.Nodes.Select(n => n.Name));
 
             await harness.ApplyGlobalAsync(GlobalMap(20).Node("node-0.example.com", n => n.Query(9093)).Build());
             await harness.ApplyGlobalAsync(GlobalMap(15).Build());
@@ -627,7 +628,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.AdvanceAsync(harness.Options.KvTimeout);
 
             await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Timeout));
-            Assert.DoesNotContain(harness.Nodes, n => n.Owner == BucketName);
+            Assert.Empty(harness.HostsWithBucketConnection(BucketName));
             // A config refresher that still runs sleeps on the clock.
             Assert.Equal(timers, clock.PendingTimers.Count);
         }
@@ -710,7 +711,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 harness.Publish(WithService(BucketMap(12).VBuckets(1024, replicas: 2), Node0, ServiceType.Search));
                 await harness.DrainAsync().WaitAsync(Timeout);
                 Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
-                Assert.NotNull(harness.Nodes.Single(n => n.Name == Node0 && n.Owner == BucketName).SearchUri);
+                Assert.NotNull(harness.BucketNodes(BucketName).Single(n => n.Name == Node0).SearchUri);
                 Assert.False(open.IsCompleted);
 
                 harness.ReleaseNodeCreation(Node1);
@@ -750,7 +751,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(WithQueryOnlyNode(ThreeKvNodes(ClusterMapBuilder.Global(), 10)));
             await harness.OpenBucketAsync(WithQueryOnlyNode(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10))).WaitAsync(Timeout);
-            Assert.Null(harness.Nodes.Single(n => n.Name == Node3).Owner);
+            Assert.Single(harness.Nodes, n => n.Name == Node3);
+            Assert.DoesNotContain(Node3, harness.Bucket(BucketName).Nodes);
 
             harness.Server.SetMap(ThreeKvNodes(ClusterMapBuilder.Global(), 11));
             harness.Server.SetMap(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 11));
@@ -820,7 +822,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10), bootstrap: BootstrapMode.Sdk);
             var bucket = await harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)).WaitAsync(Timeout);
-            Assert.All(harness.Nodes, n => Assert.Equal(BucketName, n.Owner));
+            Assert.Equal(ThreeHosts, harness.Bucket(BucketName).Nodes);
             AssertClusterNodesKept(harness);
 
             await bucket.DisposeAsync().AsTask().WaitAsync(Timeout);
@@ -858,8 +860,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var node = (ClusterNode)bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
             Assert.IsType<ChannelConnectionPool>(node.ConnectionPool);
             var connections = harness.Server.ConnectionsOn(Node3);
-            Assert.True(connections.Count > 0 && connections.All(c => c.Bucket == BucketName),
-                $"{Node3} accepts the bucket, but its connections are [{string.Join(", ", connections)}]. {harness.Server.Counters(Node3)}");
+            var withBucket = connections.Count(c => c.Bucket == BucketName);
+            Assert.True(withBucket > 0 && withBucket == node.ConnectionPool.Size && connections.All(c => c.Bucket is null or BucketName),
+                $"{Node3} accepts the bucket and its bucket node has {node.ConnectionPool.Size} connections, but the server " +
+                $"has [{string.Join(", ", connections)}]. {harness.Server.Counters(Node3)}");
             await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
                 bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node3)).WaitAsync(Timeout));
             Assert.Equal(1, harness.Server.ReceivedCount(Node3, OpCode.Get));

@@ -456,6 +456,14 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
+        /// The open connections to every host, in the order they opened.
+        /// </summary>
+        public IReadOnlyList<Session> OpenConnections()
+        {
+            lock (_lock) return _sessions.Where(c => !c.IsClosed).ToList();
+        }
+
+        /// <summary>
         /// The open connections to the host, in the order they opened.
         /// </summary>
         public IReadOnlyList<Session> ConnectionsOn(string host)
