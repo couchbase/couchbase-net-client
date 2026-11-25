@@ -1084,24 +1084,6 @@ namespace Couchbase.Test.Common.Configuration
 
             public ValueTask<IAsyncDisposable> FreezePoolAsync(CancellationToken cancellationToken = default) => new(this);
 
-            // Like the real pool, a refused bucket on a live pool does not throw and leaves a closed connection.
-            public async Task SelectBucketAsync(string name, CancellationToken cancellationToken = default)
-            {
-                if (_connection is null)
-                {
-                    return;
-                }
-
-                try
-                {
-                    await ((IConnectionInitializer)node).SelectBucketAsync(_connection, name, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (BucketNotFoundException)
-                {
-                }
-            }
-
             public IEnumerable<IConnection> GetConnections() => _connection is null ? [] : [_connection];
 
             public Task ScaleAsync(int delta) => Task.CompletedTask;
