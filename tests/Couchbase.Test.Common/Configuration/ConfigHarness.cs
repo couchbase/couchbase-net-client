@@ -265,7 +265,7 @@ namespace Couchbase.Test.Common.Configuration
             }
         }
 
-        // Like ClusterContext.Start, without the tracing listeners.
+        // Starts what ClusterContext.Start and BootstrapGlobalAsync start, without the tracing listeners.
         private void StartConfigUpdates()
         {
             _handler.Start();
