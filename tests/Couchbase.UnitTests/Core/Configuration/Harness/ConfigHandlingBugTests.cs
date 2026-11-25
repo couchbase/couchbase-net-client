@@ -906,23 +906,30 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Publish(withNode3);
             await harness.DrainAsync().WaitAsync(Timeout);
+            // The first refill round is over once the loop sleeps until its next attempt.
+            await ((SteppableClock)harness.Clock).WaitForSleepAsync(ChannelConnectionPool.MinRefillDelay).WaitAsync(Timeout);
             await harness.SettleAsync().WaitAsync(Timeout);
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
             Assert.DoesNotContain(harness.Server.ConnectionsOn(Node3), c => c.Bucket == BucketName);
             var refusedAtApply = harness.Server.Counters(Node3).SelectBucketsFailed;
             Assert.True(refusedAtApply > 0, $"{Node3} refused no select. {harness.Server.Counters(Node3)}");
 
-            // The first wait between refill attempts.
-            await harness.AdvanceAsync(TimeSpan.FromMilliseconds(32)).WaitAsync(Timeout);
+            await harness.AdvanceUntilAsync(() => harness.Server.Counters(Node3).SelectBucketsFailed > refusedAtApply,
+                ChannelConnectionPool.MinRefillDelay).WaitAsync(Timeout);
             var refusedBeforeAccept = harness.Server.Counters(Node3).SelectBucketsFailed;
             harness.Server.AcceptBucket(Node3, BucketName);
-            await harness.AdvanceAsync(TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
-
             var node = (ClusterNode)bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
+            // The pool adds each connection once its select is done, so the wait is for a full pool.
+            bool PoolIsFull()
+            {
+                var withBucket = harness.Server.ConnectionsOn(Node3).Count(c => c.Bucket == BucketName);
+                return withBucket == node.ConnectionPool.MinimumSize && withBucket == node.ConnectionPool.Size;
+            }
+            await harness.AdvanceUntilAsync(PoolIsFull, TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+
             Assert.IsType<ChannelConnectionPool>(node.ConnectionPool);
             var connections = harness.Server.ConnectionsOn(Node3);
-            var withBucket = connections.Count(c => c.Bucket == BucketName);
-            Assert.True(withBucket > 0 && withBucket == node.ConnectionPool.Size && connections.All(c => c.Bucket is null or BucketName),
+            Assert.True(PoolIsFull() && connections.All(c => c.Bucket is null or BucketName),
                 $"{Node3} accepts the bucket and its bucket node has {node.ConnectionPool.Size} connections, but the server " +
                 $"has [{string.Join(", ", connections)}]. {harness.Server.Counters(Node3)}");
             await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
@@ -974,7 +981,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.Refuse(Node3, false);
             // Past the longest wait between two connect attempts.
-            await harness.AdvanceAsync(TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+            await harness.AdvanceUntilAsync(() => harness.Nodes.Any(n => n.Name == Node3) &&
+                    harness.Server.ConnectionsOn(Node3).Any(c => c.Bucket is null), TimeSpan.FromSeconds(10))
+                .WaitAsync(Timeout);
 
             var nodes = harness.Nodes;
             var connections = harness.Server.ConnectionsOn(Node3);
@@ -1006,11 +1015,22 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.ClearFetches();
 
             await harness.StartPollingAsync().WaitAsync(Timeout);
-            await harness.AdvanceAsync(PollPasses(4)).WaitAsync(Timeout);
+            // StartPollingAsync waited for the first sleep. The fifth sleep starts once the fourth pass is over. A wake up
+            // with no pass also sleeps one interval, so the wait also needs the time of the fourth pass.
+            var clock = (SteppableClock)harness.Clock;
+            var fourthPassTime = clock.GetUtcNow() + PollPasses(4);
+            var fifthSleep = Task.CompletedTask;
+            for (var pass = 0; pass < 4; pass++)
+            {
+                fifthSleep = clock.WaitForSleepAsync(PollInterval);
+            }
+            bool FourPassesOver() => fifthSleep.IsCompleted && clock.GetUtcNow() >= fourthPassTime;
+            await harness.AdvanceUntilAsync(FourPassesOver, PollPasses(4)).WaitAsync(Timeout);
 
             Assert.True(harness.DnsSrvLookups == 1,
                 $"The client looked up DNS SRV {harness.DnsSrvLookups} times. Fetches [{string.Join(", ", harness.Server.Fetches)}].");
             Assert.Empty(harness.Server.Fetches);
+            Assert.True(FourPassesOver(), "The cluster refresher did not run 4 poll passes.");
         }
 
         // NCBC-4423
