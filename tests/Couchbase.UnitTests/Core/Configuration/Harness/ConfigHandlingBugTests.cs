@@ -997,11 +997,12 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4423
-        // DNS SRV gives the Private Link endpoint, which no map node has, so the bootstrap drops the seed. Every connect
-        // of a cluster node hangs. The bootstrap connects the map nodes one by one, and the first hung connect fails
-        // the rest, so the client has no cluster node.
+        // DNS SRV records give an endpoint that no map node has, and the map has alternate addresses. So the bootstrap
+        // drops the seed. This models DNS SRV with alternate addresses, not Capella Private Link, which has no DNS SRV
+        // record. Every connect of a cluster node hangs in its first attempt, so no poll pass can fail and none starts
+        // a rebootstrap.
         [Fact]
-        public async Task NCBC4423_DroppedSeedWhileEveryClusterConnectHangs_StartsNoRebootstrap()
+        public async Task NCBC4423_DnsSrvSeedDroppedWhileEveryClusterConnectHangs_StartsNoRebootstrap()
         {
             var model = ClusterModel.Create(PrivateLink, buckets: []);
             var hosts = MapNodes(model.Cluster).Select(n => n!).ToList();
@@ -1034,6 +1035,114 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 $"The client looked up DNS SRV {harness.DnsSrvLookups} times. Fetches [{string.Join(", ", harness.Server.Fetches)}].");
             Assert.Empty(harness.Server.Fetches);
             Assert.True(FourPassesOver(), "The cluster refresher did not run 4 poll passes.");
+        }
+
+        // NCBC-4423
+        // Capella Private Link has no DNS SRV record, and no map node has the endpoint address, so the bootstrap drops the
+        // seed. Every map node refuses the connect of its cluster node, so no cluster node ever connects and each poll
+        // pass fails. The bootstrap then runs again, at most once every 10 s. Once a node connects, it does not.
+        [Fact]
+        public async Task NCBC4423_PrivateLinkWhileEveryClusterConnectIsRefused_BootstrapsAgainEveryTenSecondsUntilANodeConnects()
+        {
+            var model = ClusterModel.Create(PrivateLink, buckets: []);
+            var hosts = MapNodes(model.Cluster).Select(n => n!).ToList();
+            await using var harness = ConfigHarness.Create(model.Render(model.Cluster, null), ConnectThroughPrivateEndpoint,
+                pollInterval: PollInterval, mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk,
+                prepare: server => hosts.ForEach(h => server.RefuseClusterConnections(h, true)));
+            // A connection string with one host and no port is valid for DNS SRV, so each bootstrap looks it up.
+            Assert.Equal(1, harness.DnsSrvLookups);
+            var clock = (SteppableClock)harness.Clock;
+            var start = clock.GetUtcNow();
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+
+            var bootstrappedThreeTimes = await harness.AdvanceUntilAsync(() => harness.DnsSrvLookups >= 4,
+                TimeSpan.FromSeconds(60)).WaitAsync(Timeout);
+            var elapsed = clock.GetUtcNow() - start;
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+
+            Assert.True(bootstrappedThreeTimes, $"The client bootstrapped again {harness.DnsSrvLookups - 1} times in 60 s.");
+            Assert.Equal(4, harness.DnsSrvLookups);
+            // The first one follows the first poll pass, and each next one comes at least 10 s after the one before.
+            Assert.True(elapsed >= TimeSpan.FromSeconds(20) + PollInterval,
+                $"The client bootstrapped again 3 times in {elapsed.TotalSeconds} s of SDK time.");
+
+            harness.Server.RefuseClusterConnections(hosts[0], false);
+            bool Connected() => harness.Context.Nodes.Any(n => n.HasKv && !n.IsAwaitingFirstConnection);
+            var connected = await harness.AdvanceUntilAsync(Connected, TimeSpan.FromSeconds(30)).WaitAsync(Timeout);
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            var lookups = harness.DnsSrvLookups;
+            harness.Server.ClearFetches();
+            int ClusterFetches() => harness.Server.Fetches.Count(f => f.Bucket is null);
+            // Each poll pass asks the connected node. The time covers two rebootstraps.
+            var polled = await harness.AdvanceUntilAsync(() => ClusterFetches() >= 9, PollPasses(10)).WaitAsync(Timeout);
+
+            Assert.True(connected, $"{hosts[0]} accepts connections, but its cluster node did not connect.");
+            Assert.True(polled, $"The client fetched the cluster config {ClusterFetches()} times in {PollPasses(10).TotalSeconds} s.");
+            Assert.True(harness.DnsSrvLookups == lookups,
+                $"A node is connected, but the client bootstrapped again {harness.DnsSrvLookups - lookups} times.");
+        }
+
+        // NCBC-4423
+        // Capella Private Link as above, and every connect of a cluster node hangs in its first attempt. A node in its
+        // first attempt may still connect, so no poll pass fails and none starts a bootstrap.
+        [Fact]
+        public async Task NCBC4423_PrivateLinkWhileEveryClusterConnectHangs_StartsNoRebootstrap()
+        {
+            var model = ClusterModel.Create(PrivateLink, buckets: []);
+            var hosts = MapNodes(model.Cluster).Select(n => n!).ToList();
+            await using var harness = ConfigHarness.Create(model.Render(model.Cluster, null), options =>
+                {
+                    ConnectThroughPrivateEndpoint(options);
+                    options.KvTimeout = LongKvTimeout;
+                }, pollInterval: PollInterval, mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk,
+                prepare: server => hosts.ForEach(server.HangClusterConnections));
+            Assert.Equal(1, harness.DnsSrvLookups);
+            harness.Server.ClearFetches();
+
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+            // StartPollingAsync waited for the first sleep. The fifth sleep starts once the fourth pass is over.
+            var clock = (SteppableClock)harness.Clock;
+            var fourthPassTime = clock.GetUtcNow() + PollPasses(4);
+            var fifthSleep = Task.CompletedTask;
+            for (var pass = 0; pass < 4; pass++)
+            {
+                fifthSleep = clock.WaitForSleepAsync(PollInterval);
+            }
+            bool FourPassesOver() => fifthSleep.IsCompleted && clock.GetUtcNow() >= fourthPassTime;
+            await harness.AdvanceUntilAsync(FourPassesOver, PollPasses(4)).WaitAsync(Timeout);
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+
+            Assert.True(FourPassesOver(), "The cluster refresher did not run 4 poll passes.");
+            Assert.True(harness.DnsSrvLookups == 1,
+                $"The client looked up DNS SRV {harness.DnsSrvLookups} times. Fetches [{string.Join(", ", harness.Server.Fetches)}].");
+            Assert.Empty(harness.Server.Fetches);
+        }
+
+        // NCBC-4423
+        // The seed is a map node and stays connected. The other KV node refuses the connect of its cluster node. Each
+        // poll pass gets an answer from the seed, so none fails and none starts a bootstrap.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task NCBC4423_ConnectedSeedWhileTheOtherClusterConnectIsRefused_StartsNoRebootstrap(bool dnsSrv)
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), pollInterval: PollInterval, mode: ConnectionMode.Real,
+                bootstrap: BootstrapMode.Sdk, prepare: server => server.RefuseClusterConnections(Node1, true), dnsSrv: dnsSrv);
+            var lookups = harness.DnsSrvLookups;
+            harness.Server.ClearFetches();
+            bool Node1Failed() => harness.Context.Nodes.Any(n =>
+                harness.Server.NodeAt(n.EndPoint) == Node1 && n.HasKv && n.HasFailedFirstConnect);
+            int Node0Fetches() => harness.Server.Fetches.Count(f => f.Host == Node0 && f.Bucket is null);
+
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+            var polled = await harness.AdvanceUntilAsync(() => Node0Fetches() >= 4, PollPasses(5)).WaitAsync(Timeout);
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+
+            Assert.True(polled && Node1Failed(),
+                $"Need 4 fetches from {Node0} and a failed connect to {Node1}. Fetches [{string.Join(", ", harness.Server.Fetches)}], " +
+                $"{harness.Server.Counters(Node1)}.");
+            Assert.True(harness.DnsSrvLookups == lookups,
+                $"The client bootstrapped again {harness.DnsSrvLookups - lookups} times. Fetches [{string.Join(", ", harness.Server.Fetches)}].");
         }
 
         // NCBC-4423
