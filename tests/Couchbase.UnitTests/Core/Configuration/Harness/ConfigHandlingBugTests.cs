@@ -1084,6 +1084,51 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4423
+        // As above with config polling off. Nodes that never connected push nothing, so the cluster refresher polls at
+        // the default interval while no cluster node has connected. Once a node connects, it waits for pushes only.
+        [Fact]
+        public async Task NCBC4423_PrivateLinkWithPollingOffWhileEveryClusterConnectIsRefused_BootstrapsAgainEveryTenSecondsUntilANodeConnects()
+        {
+            var model = ClusterModel.Create(PrivateLink, buckets: []);
+            var hosts = MapNodes(model.Cluster).Select(n => n!).ToList();
+            await using var harness = ConfigHarness.Create(model.Render(model.Cluster, null), ConnectThroughPrivateEndpoint,
+                mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk,
+                prepare: server => hosts.ForEach(h => server.RefuseClusterConnections(h, true)));
+            Assert.False(harness.Options.EnableConfigPolling);
+            Assert.Equal(1, harness.DnsSrvLookups);
+            var clock = (SteppableClock)harness.Clock;
+            var start = clock.GetUtcNow();
+
+            var bootstrappedThreeTimes = await harness.AdvanceUntilAsync(() => harness.DnsSrvLookups >= 4,
+                RefusedHostLimit).WaitAsync(Timeout);
+            var elapsed = clock.GetUtcNow() - start;
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+
+            Assert.True(bootstrappedThreeTimes,
+                $"The client bootstrapped again {harness.DnsSrvLookups - 1} times in {RefusedHostLimit.TotalSeconds} s.");
+            Assert.Equal(4, harness.DnsSrvLookups);
+            // The first one follows the first poll pass, and each next one comes at least 10 s after the one before.
+            Assert.True(elapsed >= TimeSpan.FromSeconds(20) + ClusterOptions.DefaultConfigPollInterval,
+                $"The client bootstrapped again 3 times in {elapsed.TotalSeconds} s of SDK time.");
+
+            harness.Server.RefuseClusterConnections(hosts[0], false);
+            bool Connected() => harness.Context.Nodes.Any(n => n.HasKv && !n.IsAwaitingFirstConnection);
+            var connected = await harness.AdvanceUntilAsync(Connected, RefusedHostLimit).WaitAsync(Timeout);
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            var lookups = harness.DnsSrvLookups;
+            // Two times the shortest time between two rebootstraps. The other hosts still refuse, so their pools keep
+            // timers on the clock.
+            var end = clock.GetUtcNow() + ClusterContext.MinTimeBetweenRebootstraps + ClusterContext.MinTimeBetweenRebootstraps;
+            var covered = await harness.AdvanceUntilAsync(() => clock.GetUtcNow() >= end, RefusedHostLimit).WaitAsync(Timeout);
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+
+            Assert.True(connected, $"{hosts[0]} accepts connections, but its cluster node did not connect.");
+            Assert.True(covered, $"The clock is at {clock.GetUtcNow()}, short of {end}.");
+            Assert.True(harness.DnsSrvLookups == lookups,
+                $"A node is connected, but the client bootstrapped again {harness.DnsSrvLookups - lookups} times.");
+        }
+
+        // NCBC-4423
         // Capella Private Link as above, and every connect of a cluster node hangs in its first attempt. A node in its
         // first attempt may still connect, so no poll pass fails and none starts a bootstrap.
         [Fact]

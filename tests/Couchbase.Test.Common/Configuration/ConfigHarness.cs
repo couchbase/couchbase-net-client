@@ -310,16 +310,40 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
-        /// With polling off, the cluster refresher loop starts on the thread pool and then sleeps with no due time.
-        /// A settle does not see the loop before that sleep, so Create waits for it. A test then reads a fixed set of
-        /// pending timers.
+        /// With polling off, the cluster refresher loop starts on the thread pool and then sleeps. A settle does not see
+        /// the loop before that sleep, so Create waits for it. A test then reads a fixed set of pending timers.
         /// </summary>
+        /// <remarks>
+        /// The sleep has no due time, or is one poll interval while no cluster KV node has connected. A bootstrap can
+        /// wake a loop that already sleeps with no due time, so the wait is for a sleep with no wake up pending, not for
+        /// a count of sleeps. The clock does not move during Create, so the sleep is the timer due that far from now.
+        /// </remarks>
         private void WaitForClusterRefresherToSleep()
         {
-            if (Clock is not SteppableClock clock || !Context.GlobalConfigRefresher.IsStarted) return;
+            var refresher = Context.GlobalConfigRefresher;
+            if (Clock is not SteppableClock clock || !refresher.IsStarted) return;
 
-            WaitOrThrowAsync(clock.WaitForSleepAsync(ConfigRefresher.MaxSleep), SettleLimit,
-                "The cluster config refresher did not go to sleep").GetAwaiter().GetResult();
+            var interval = Options.ConfigPollInterval > TimeSpan.Zero
+                ? Options.ConfigPollInterval
+                : ClusterOptions.DefaultConfigPollInterval;
+            bool Asleep()
+            {
+                var now = clock.GetUtcNow();
+                return clock.PendingTimers.Any(t =>
+                        t.DueTime == now + ConfigRefresher.MaxSleep || t.DueTime == now + interval)
+                    && !refresher.HasPendingWakeUp;
+            }
+
+            var elapsed = Stopwatch.StartNew();
+            while (!Asleep())
+            {
+                if (elapsed.Elapsed > SettleLimit)
+                {
+                    throw new TimeoutException("The cluster config refresher did not go to sleep.");
+                }
+
+                Thread.Sleep(PollStep);
+            }
         }
 
         // Starts what ClusterContext.Start and BootstrapGlobalAsync start, without the tracing listeners.
