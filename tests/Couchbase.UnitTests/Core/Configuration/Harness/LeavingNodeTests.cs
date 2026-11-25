@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
+using Couchbase.Management.Buckets;
 using Couchbase.Test.Common.Configuration;
 using Couchbase.Test.Common.Configuration.Model;
 using Couchbase.Test.Common.Configuration.Scenarios;
@@ -68,7 +69,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
         /// <summary>
         /// Only the refusing node fails SELECT_BUCKET, until the test lifts the refusal. With KeyNotFound the SDK node
-        /// closes the connection and throws nothing.
+        /// closes the connection and throws <see cref="BucketNotFoundException"/>, so the pool retries.
         /// </summary>
         [Fact]
         public async Task RefuseBucketOnOneHost_FailsSelectBucketOnThatHostUntilAccepted()
@@ -81,7 +82,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.RefuseBucket(Node0, BucketName, ResponseStatus.KeyNotFound);
             var refused = harness.Server.Connect(node0.EndPoint);
             await node0.InitializeConnectionAsync(refused);
-            await node0.SelectBucketAsync(refused, BucketName);
+            await Assert.ThrowsAsync<BucketNotFoundException>(() => node0.SelectBucketAsync(refused, BucketName));
             var other = harness.Server.Connect(node1.EndPoint);
             await node1.InitializeConnectionAsync(other);
             await node1.SelectBucketAsync(other, BucketName);

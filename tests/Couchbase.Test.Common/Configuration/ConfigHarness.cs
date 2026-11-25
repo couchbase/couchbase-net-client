@@ -775,14 +775,18 @@ namespace Couchbase.Test.Common.Configuration
 
             public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
                 CancellationToken cancellationToken = default) =>
-                CreateAndConnectCoreAsync(endPoint, nodeAdapter, null, cancellationToken);
+                CreateAndConnectCoreAsync(endPoint, nodeAdapter, null, false, cancellationToken);
 
             public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
                 string bucketName, CancellationToken cancellationToken = default) =>
-                CreateAndConnectCoreAsync(endPoint, nodeAdapter, bucketName, cancellationToken);
+                CreateAndConnectCoreAsync(endPoint, nodeAdapter, bucketName, false, cancellationToken);
+
+            public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
+                string bucketName, bool acceptRefusedBucket, CancellationToken cancellationToken = default) =>
+                CreateAndConnectCoreAsync(endPoint, nodeAdapter, bucketName, acceptRefusedBucket, cancellationToken);
 
             private async Task<IClusterNode> CreateAndConnectCoreAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
-                string? bucketName, CancellationToken cancellationToken)
+                string? bucketName, bool acceptRefusedBucket, CancellationToken cancellationToken)
             {
                 var host = server.NodeAt(endPoint) ?? endPoint.Host;
                 _attempts.AddOrUpdate(host, 1, static (_, count) => count + 1);
@@ -801,7 +805,8 @@ namespace Couchbase.Test.Common.Configuration
 
                 var node = bucketName is null
                     ? await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, cancellationToken).ConfigureAwait(false)
-                    : await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, bucketName, cancellationToken).ConfigureAwait(false);
+                    : await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, bucketName, acceptRefusedBucket,
+                        cancellationToken).ConfigureAwait(false);
                 Interlocked.Increment(ref _created);
                 return node;
             }
@@ -858,6 +863,7 @@ namespace Couchbase.Test.Common.Configuration
             public int MaximumSize => 1;
             public int PendingSends => 0;
 
+            // A refused bucket throws from the select, so the node gets no connection, as with the real pool.
             public async Task InitializeAsync(CancellationToken cancellationToken = default)
             {
                 var connection = server.Connect(node.EndPoint);
@@ -898,10 +904,23 @@ namespace Couchbase.Test.Common.Configuration
 
             public ValueTask<IAsyncDisposable> FreezePoolAsync(CancellationToken cancellationToken = default) => new(this);
 
-            public Task SelectBucketAsync(string name, CancellationToken cancellationToken = default) =>
-                _connection is null
-                    ? Task.CompletedTask
-                    : ((IConnectionInitializer)node).SelectBucketAsync(_connection, name, cancellationToken);
+            // Like the real pool, a refused bucket on a live pool does not throw and leaves a closed connection.
+            public async Task SelectBucketAsync(string name, CancellationToken cancellationToken = default)
+            {
+                if (_connection is null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    await ((IConnectionInitializer)node).SelectBucketAsync(_connection, name, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (BucketNotFoundException)
+                {
+                }
+            }
 
             public IEnumerable<IConnection> GetConnections() => _connection is null ? [] : [_connection];
 
