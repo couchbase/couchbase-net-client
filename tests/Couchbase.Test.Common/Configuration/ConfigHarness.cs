@@ -15,6 +15,8 @@ using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO;
 using Couchbase.Core.IO.Authentication;
 using Couchbase.Core.IO.Connections;
+using Couchbase.Core.IO.Connections.Channels;
+using Couchbase.Core.IO.Connections.DataFlow;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Core.Sharding;
@@ -70,7 +72,8 @@ namespace Couchbase.Test.Common.Configuration
 
         /// <summary>
         /// The SDK bootstraps from the connection string with BootstrapGlobalAsync and opens each bucket with
-        /// GetOrCreateBucketAsync. DNS SRV returns no records, so the SDK starts from the connection string hosts.
+        /// GetOrCreateBucketAsync. Unless Create asks for DNS SRV records, DNS SRV returns none and the SDK starts from the
+        /// connection string hosts.
         /// </summary>
         Sdk
     }
@@ -92,6 +95,7 @@ namespace Couchbase.Test.Common.Configuration
         private static readonly TimeSpan PollStep = TimeSpan.FromMilliseconds(5);
 
         private readonly NodeFactory _nodeFactory;
+        private readonly FakeDns _dns;
         private readonly IConfigHandler _handler;
         private readonly bool _polling;
         private readonly HandlerSink _sink = new();
@@ -100,8 +104,9 @@ namespace Couchbase.Test.Common.Configuration
         private volatile bool _handlerStarted;
 
         private ConfigHarness(ClusterContext context, FakeClusterServer server, NodeFactory nodeFactory,
-            IConfigHandler handler, bool polling, TimeProvider clock, ConnectionMode mode, BootstrapMode bootstrap)
+            IConfigHandler handler, bool polling, TimeProvider clock, ConnectionMode mode, BootstrapMode bootstrap, FakeDns dns)
         {
+            _dns = dns;
             Context = context;
             Server = server;
             _nodeFactory = nodeFactory;
@@ -135,6 +140,12 @@ namespace Couchbase.Test.Common.Configuration
         public ConfigVersion? GlobalVersion => Context.GlobalConfig?.ConfigVersion;
 
         /// <summary>
+        /// DNS SRV lookups so far. The bootstrap of a valid DNS SRV connection string makes one, and so does each
+        /// rebootstrap that a failed config refresh starts.
+        /// </summary>
+        public int DnsSrvLookups => _dns.Lookups;
+
+        /// <summary>
         /// Every node of the context, sorted by node name (endpoint when the endpoint matches no node) then owner.
         /// </summary>
         public IReadOnlyList<NodeView> Nodes => Context.Nodes
@@ -161,9 +172,15 @@ namespace Couchbase.Test.Common.Configuration
         /// <param name="mode">How the nodes reach <see cref="Server"/>.</param>
         /// <param name="network">The network of <see cref="ConnectionMode.Real"/>. The defaults when null.</param>
         /// <param name="bootstrap">Who creates the global nodes and opens the buckets.</param>
+        /// <param name="prepare">Sets up the server before the bootstrap, for example a fault on a host.</param>
+        /// <param name="dnsSrv">
+        /// DNS SRV returns the connection string hosts as records, so the connection string is a DNS SRV one. Else DNS
+        /// SRV returns no record. <see cref="DnsSrvLookups"/> counts the lookups in both cases.
+        /// </param>
         public static ConfigHarness Create(ClusterMapBuilder globalMap, Action<ClusterOptions>? configure = null,
             TimeSpan? pollInterval = null, TimeProvider? clock = null, ConnectionMode mode = ConnectionMode.Fake,
-            NetworkOptions? network = null, BootstrapMode bootstrap = BootstrapMode.Harness)
+            NetworkOptions? network = null, BootstrapMode bootstrap = BootstrapMode.Harness,
+            Action<FakeClusterServer>? prepare = null, bool dnsSrv = false)
         {
             if (network is not null && mode != ConnectionMode.Real)
             {
@@ -186,11 +203,13 @@ namespace Couchbase.Test.Common.Configuration
             options.ConnectionString ??= $"couchbase://{config.GetNodes()[0].Hostname}";
             clock ??= new SteppableClock();
             options.AddClusterService<TimeProvider, TimeProvider>(clock);
-            options.AddClusterService<IDnsResolver, NoDnsRecords>(new NoDnsRecords());
+            var dns = new FakeDns(dnsSrv ? options.ConnectionStringValue!.Hosts.ToList() : []);
+            options.AddClusterService<IDnsResolver, FakeDns>(dns);
 
             var server = mode == ConnectionMode.Real ? new FakeClusterServer(network ?? new NetworkOptions()) : new FakeClusterServer();
             server.Tls = options.EffectiveEnableTls;
             server.SetMap(globalMap);
+            prepare?.Invoke(server);
             var nodeFactory = new NodeFactory(server, mode);
             options.AddClusterService<IClusterNodeFactory, NodeFactory>(nodeFactory);
             if (mode == ConnectionMode.Real)
@@ -234,11 +253,12 @@ namespace Couchbase.Test.Common.Configuration
             }
 
             var polling = pollInterval is not null;
-            var harness = new ConfigHarness(context, server, nodeFactory, handler, polling, clock, mode, bootstrap);
+            var harness = new ConfigHarness(context, server, nodeFactory, handler, polling, clock, mode, bootstrap, dns);
             handler.Subscribe(harness._sink);
             if (!polling)
             {
                 harness.StartConfigUpdates();
+                harness.WaitForClusterRefresherToSleep();
             }
             return harness;
         }
@@ -263,6 +283,19 @@ namespace Couchbase.Test.Common.Configuration
                 await WaitOrThrowAsync(firstSleep, SettleLimit, "The cluster config refresher did not sleep until its first poll")
                     .ConfigureAwait(false);
             }
+        }
+
+        /// <summary>
+        /// With polling off, the cluster refresher loop starts on the thread pool and then sleeps with no due time.
+        /// A settle does not see the loop before that sleep, so Create waits for it. A test then reads a fixed set of
+        /// pending timers.
+        /// </summary>
+        private void WaitForClusterRefresherToSleep()
+        {
+            if (Clock is not SteppableClock clock || !Context.GlobalConfigRefresher.IsStarted) return;
+
+            WaitOrThrowAsync(clock.WaitForSleepAsync(ConfigRefresher.MaxSleep), SettleLimit,
+                "The cluster config refresher did not go to sleep").GetAwaiter().GetResult();
         }
 
         // Starts what ClusterContext.Start and BootstrapGlobalAsync start, without the tracing listeners.
@@ -756,7 +789,8 @@ namespace Couchbase.Test.Common.Configuration
             {
                 var services = context.ServiceProvider;
                 var pools = mode == ConnectionMode.Real
-                    ? services.GetRequiredService<IConnectionPoolFactory>()
+                    ? (IConnectionPoolFactory)new ByNodeKindPoolFactory(ClusterNodePools(context),
+                        services.GetRequiredService<IConnectionPoolFactory>())
                     : new ServerPoolFactory(server);
                 _inner = new ClusterNodeFactory(context, pools,
                     services.GetRequiredService<ILogger<ClusterNode>>(),
@@ -765,6 +799,25 @@ namespace Couchbase.Test.Common.Configuration
                     services.GetRequiredService<Redactor>(),
                     services.GetRequiredService<IRequestTracer>(),
                     services.GetRequiredService<IOperationConfigurator>());
+            }
+
+            // The SDK pool factory that ClusterOptions picks, on connections that the server knows come from cluster nodes.
+            private IConnectionPoolFactory ClusterNodePools(ClusterContext context)
+            {
+                var services = context.ServiceProvider;
+                var options = context.ClusterOptions;
+                var connections = new StreamConnectionFactory(server, options,
+                    services.GetRequiredService<ILogger<MultiplexingConnection>>(), clusterNodes: true);
+                var scaleControllers = services.GetRequiredService<IConnectionPoolScaleControllerFactory>();
+                var redactor = services.GetRequiredService<Redactor>();
+#pragma warning disable CS0618 // The SDK reads the same flag to pick its pool factory.
+                var channelPools = options.Experiments.ChannelConnectionPools;
+#pragma warning restore CS0618
+                return channelPools
+                    ? new ChannelConnectionPoolFactory(connections, options, scaleControllers, redactor,
+                        services.GetRequiredService<ILogger<ChannelConnectionPool>>(), services.GetRequiredService<TimeProvider>())
+                    : new ConnectionPoolFactory(connections, options, scaleControllers, redactor,
+                        services.GetRequiredService<ILogger<DataFlowConnectionPool>>());
             }
 
             public void SetFailing(string host, bool failing)
@@ -838,6 +891,16 @@ namespace Couchbase.Test.Common.Configuration
             }
         }
 
+        /// <summary>
+        /// Gives cluster nodes and bucket nodes pools from different factories, so the server can tell their connections apart.
+        /// </summary>
+        private sealed class ByNodeKindPoolFactory(IConnectionPoolFactory clusterNodes, IConnectionPoolFactory bucketNodes)
+            : IConnectionPoolFactory
+        {
+            public IConnectionPool Create(ClusterNode clusterNode) =>
+                clusterNode.FixedBucketName is null ? clusterNodes.Create(clusterNode) : bucketNodes.Create(clusterNode);
+        }
+
         private sealed class ServerPoolFactory(FakeClusterServer server) : IConnectionPoolFactory
         {
             public IConnectionPool Create(ClusterNode clusterNode) => new ServerPool(clusterNode, server);
@@ -847,8 +910,9 @@ namespace Couchbase.Test.Common.Configuration
         /// Takes the place of the SDK connection factory in real mode. It skips DNS, the socket and TLS, and returns the
         /// same <see cref="MultiplexingConnection"/> over a stream to the server.
         /// </summary>
+        /// <param name="clusterNodes">True for the connections of cluster nodes, which select no bucket.</param>
         private sealed class StreamConnectionFactory(FakeClusterServer server, ClusterOptions options,
-            ILogger<MultiplexingConnection> logger) : IConnectionFactory
+            ILogger<MultiplexingConnection> logger, bool clusterNodes = false) : IConnectionFactory
         {
             public Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
                 CancellationToken cancellationToken = default)
@@ -856,7 +920,7 @@ namespace Couchbase.Test.Common.Configuration
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var stream = server.ConnectStream(hostEndpoint);
+                    var stream = server.ConnectStream(hostEndpoint, clusterNodes);
                     IConnection connection = new MultiplexingConnection(stream,
                         options.Tuning.MaximumInFlightOperationsPerConnection, stream.LocalEndPoint, stream.RemoteEndPoint,
                         logger, hostEndpoint.Host);
@@ -881,6 +945,7 @@ namespace Couchbase.Test.Common.Configuration
             public int MinimumSize => 1;
             public int MaximumSize => 1;
             public int PendingSends => 0;
+            public bool IsAwaitingFirstConnection => _connection is null;
 
             // A refused bucket throws from the select, so the node gets no connection, as with the real pool.
             // It never tries again, so a node that joins after a refused bucket stays without a connection. Tests of
@@ -972,13 +1037,20 @@ namespace Couchbase.Test.Common.Configuration
             public ISaslMechanism CreateLdapCompatibleMechanism(IConnection connection, string username, string password) => this;
         }
 
-        private sealed class NoDnsRecords : IDnsResolver
+        private sealed class FakeDns(IReadOnlyList<HostEndpoint> records) : IDnsResolver
         {
+            private int _lookups;
+
+            public int Lookups => Volatile.Read(ref _lookups);
+
             public Task<IPAddress?> GetIpAddressAsync(string hostName, CancellationToken cancellationToken = default) =>
                 Task.FromResult<IPAddress?>(null);
 
-            public Task<IEnumerable<HostEndpoint>> GetDnsSrvEntriesAsync(Uri bootstrapUri, CancellationToken cancellationToken = default) =>
-                Task.FromResult<IEnumerable<HostEndpoint>>([]);
+            public Task<IEnumerable<HostEndpoint>> GetDnsSrvEntriesAsync(Uri bootstrapUri, CancellationToken cancellationToken = default)
+            {
+                Interlocked.Increment(ref _lookups);
+                return Task.FromResult<IEnumerable<HostEndpoint>>(records);
+            }
         }
 
         private sealed class IdleBootstrapper : IBootstrapperFactory, IBootstrapper

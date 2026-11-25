@@ -193,6 +193,30 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         [Fact]
+        public async Task HangClusterConnections_HoldsNewClusterConnectionsAndLetsBucketConnectionsOpen()
+        {
+            // Long enough that the held setup requests do not time out.
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = TimeSpan.FromSeconds(30),
+                mode: ConnectionMode.Real);
+            var bucket = await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node0);
+            harness.Server.HangClusterConnections(Node0);
+
+            harness.Server.Close(Node0);
+            // The cluster pool opens its first replacement and waits for it before the next one.
+            await harness.WaitUntilAsync(() => BucketConnectionsOn(harness, Node0).Count == 2
+                    && harness.Server.ConnectionsOn(Node0).Any(c => c.Bucket is null && c.RepliesHeld > 0), Timeout,
+                "The bucket pool opening both connections while a cluster connection hangs");
+            Assert.DoesNotContain(harness.Server.ConnectionsOn(Node0), c => c.Bucket is null && c.RepliesHeld == 0);
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
+                bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
+
+            harness.Server.Resume(Node0);
+            await harness.WaitUntilAsync(() => harness.Server.ConnectionsOn(Node0) is { Count: 4 } open && open.All(c => c.RepliesHeld == 0),
+                Timeout, "The cluster connections finishing their setup");
+        }
+
+        [Fact]
         public async Task Close_WhileRefusing_NewConnectionsFailUntilRefuseIsOff()
         {
             // The scale controller adds the connections the pool could not replace, on each pass.
