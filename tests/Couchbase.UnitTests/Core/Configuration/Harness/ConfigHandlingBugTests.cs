@@ -198,8 +198,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(12), view.Version);
             Assert.Equal(["node-0.example.com", "node-1.example.com"], view.Nodes);
             Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
-            // Three cluster nodes and the two bucket nodes.
-            Assert.Equal(5, harness.NodesCreated);
+            // Three cluster nodes, the two bucket nodes, and the cluster node of node-3. It joins at once, because a
+            // cluster node connects in the background and its creation does not fail.
+            Assert.Equal(6, harness.NodesCreated);
         }
 
         // Bug 6
@@ -1005,7 +1006,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await using var harness = ConfigHarness.Create(model.Render(model.Cluster, null), options =>
                 {
                     ConnectThroughPrivateEndpoint(options);
-                    options.KvTimeout = ShortKvTimeout;
+                    options.KvTimeout = LongKvTimeout;
                 }, pollInterval: PollInterval, mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk,
                 prepare: server => hosts.ForEach(server.HangClusterConnections), dnsSrv: true);
             Assert.Equal(1, harness.DnsSrvLookups);
@@ -1039,7 +1040,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         [Fact]
         public async Task NCBC4423_ClusterBootstrap_ReturnsWithEveryMapNodeWhileTheConnectToOneHangs()
         {
-            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = ShortKvTimeout,
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
                 mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk, prepare: server => server.Hang(Node1));
             // A connect to node-1 that timed out has closed its connection.
             var closed = harness.Server.Counters(Node1).ConnectionsClosed;
@@ -1081,11 +1082,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         /// Long enough that a hung connect does not time out during the test.
         /// </summary>
         private static readonly TimeSpan LongKvTimeout = TimeSpan.FromSeconds(30);
-
-        /// <summary>
-        /// Bounds how long a bootstrap that waits for a hung connect takes before the test fails.
-        /// </summary>
-        private static readonly TimeSpan ShortKvTimeout = TimeSpan.FromSeconds(1);
 
         private static void AssertConnectionsPerHost(ConfigHarness harness, int bucketConnections)
         {

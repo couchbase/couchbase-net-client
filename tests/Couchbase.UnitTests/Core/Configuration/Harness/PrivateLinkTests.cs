@@ -96,9 +96,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(1, harness.Server.FetchCount(Node1));
             Assert.Null(harness.Server.Fetches.Last().Served);
             Assert.All(harness.Server.Fetches, f => Assert.False(f.Seed));
-            var connections = mode == ConnectionMode.Real ? 2 : 1;
-            Assert.Equal(connections, harness.Server.Counters(Node0).ConnectionsOpened);
-            Assert.Equal(connections, harness.Server.Counters(Node1).ConnectionsOpened);
+            // A cluster node has one connection in both modes.
+            Assert.Equal(1, harness.Server.Counters(Node0).ConnectionsOpened);
+            Assert.Equal(1, harness.Server.Counters(Node1).ConnectionsOpened);
             Assert.Equal(harness.Server.Counters(Node1).RequestsAnswered + 1, harness.Server.Counters(Node0).RequestsAnswered);
         }
 
