@@ -629,8 +629,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk);
             var clock = (SteppableClock)harness.Clock;
+            clock.RecordTimerOrigins = true;
             await harness.SettleAsync();
-            var timers = clock.PendingTimers.Count;
+            var before = Describe(clock);
 
             var open = harness.OpenBucketAsync(BucketMap().VBuckets(0));
             await harness.AdvanceAsync(harness.Options.KvTimeout);
@@ -638,7 +639,20 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Timeout));
             Assert.Empty(harness.HostsWithBucketConnection(BucketName));
             // A config refresher that still runs sleeps on the clock.
-            Assert.Equal(timers, clock.PendingTimers.Count);
+            var after = Describe(clock);
+            if (after.Count != before.Count)
+            {
+                // Tells a timer that a late dispose releases from one that stays.
+                await harness.SettleAsync();
+                Assert.Fail($"Pending timers before the open [{string.Join(", ", before)}], after it " +
+                            $"[{string.Join(", ", after)}], after one more settle [{string.Join(", ", Describe(clock))}].");
+            }
+        }
+
+        private static List<string> Describe(SteppableClock clock)
+        {
+            var now = clock.GetUtcNow();
+            return clock.PendingTimers.Select(t => $"due in {(t.DueTime - now).TotalMilliseconds} ms from {t.Origin}").ToList();
         }
 
         // NCBC-4424
@@ -918,11 +932,157 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 $"The pool did not retry the select on the clock. Refused {refusedAtApply} at apply and {refusedBeforeAccept} 32 ms later.");
         }
 
+        // NCBC-4423
+        // A bucket map adds node-3. The bucket connects to node-3, but the cluster connect to it hangs. The bucket apply
+        // creates the cluster node first and waits for its connect under the config lock, so the bucket stays behind
+        // until that connect times out.
+        [Fact]
+        public async Task NCBC4423_BucketMapWithANewNode_IsAppliedWhileTheClusterConnectToItHangs()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
+                mode: ConnectionMode.Real);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.HangClusterConnections(Node3);
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+
+            harness.Publish(withNode3);
+            var drain = await Record.ExceptionAsync(() => harness.DrainAsync(HungNodeDeadline));
+
+            var version = harness.Bucket(BucketName).Version;
+            Assert.True(drain is null && version == Rev(11),
+                $"The bucket is at {version} {HungNodeDeadline.TotalSeconds} s after the map. {drain?.Message}");
+            Assert.Contains(Node3, harness.HostsWithBucketConnection(BucketName));
+            Assert.Contains(harness.Nodes, n => n.Name == Node3);
+        }
+
+        // NCBC-4423
+        // A cluster map adds node-3 while node-3 refuses connections, and polling is off. The cluster connect fails once,
+        // the apply fails, and nothing connects again, because no poll tick and no new config comes.
+        [Fact]
+        public async Task NCBC4423_ClusterNodeWhoseFirstConnectFails_ConnectsOnTheSdkClockWithPollingOff()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
+            harness.Server.Refuse(Node3, true);
+            var withNode3 = GlobalMap(11).Node(Node3, n => n.Kv());
+            harness.Server.SetMap(withNode3);
+            harness.Publish(withNode3);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            await harness.SettleAsync().WaitAsync(Timeout);
+            Assert.True(harness.Server.Counters(Node3).ConnectionsRefused > 0, $"{Node3} refused no connect.");
+            harness.Server.ClearFetches();
+
+            harness.Server.Refuse(Node3, false);
+            // Past the longest wait between two connect attempts.
+            await harness.AdvanceAsync(TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+
+            var nodes = harness.Nodes;
+            var connections = harness.Server.ConnectionsOn(Node3);
+            Assert.True(nodes.Any(n => n.Name == Node3) && connections.Any(c => c.Bucket is null),
+                $"{Node3} accepts connections again, but the context has [{string.Join(", ", nodes)}] and the server " +
+                $"has [{string.Join(", ", connections)}]. {harness.Server.Counters(Node3)}");
+            Assert.Empty(harness.Server.Fetches);
+        }
+
+        // NCBC-4423
+        // DNS SRV gives the Private Link endpoint, which no map node has, so the bootstrap drops the seed. Every connect
+        // of a cluster node hangs. The bootstrap connects the map nodes one by one, and the first hung connect fails
+        // the rest, so the client has no cluster node.
+        [Fact]
+        public async Task NCBC4423_DroppedSeedWhileEveryClusterConnectHangs_StartsNoRebootstrap()
+        {
+            var model = ClusterModel.Create(PrivateLink, buckets: []);
+            var hosts = MapNodes(model.Cluster).Select(n => n!).ToList();
+            await using var harness = ConfigHarness.Create(model.Render(model.Cluster, null), options =>
+                {
+                    ConnectThroughPrivateEndpoint(options);
+                    options.KvTimeout = ShortKvTimeout;
+                }, pollInterval: PollInterval, mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk,
+                prepare: server => hosts.ForEach(server.HangClusterConnections), dnsSrv: true);
+            Assert.Equal(1, harness.DnsSrvLookups);
+            var nodes = harness.Nodes;
+            Assert.True(hosts.All(h => nodes.Any(n => n.Name == h)),
+                $"Each of [{string.Join(", ", hosts)}] needs a cluster node, but the context has [{string.Join(", ", nodes)}].");
+            harness.Server.ClearFetches();
+
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+            await harness.AdvanceAsync(PollPasses(4)).WaitAsync(Timeout);
+
+            Assert.True(harness.DnsSrvLookups == 1,
+                $"The client looked up DNS SRV {harness.DnsSrvLookups} times. Fetches [{string.Join(", ", harness.Server.Fetches)}].");
+            Assert.Empty(harness.Server.Fetches);
+        }
+
+        // NCBC-4423
+        // The bootstrap connects every map node one by one after the seed. The hung connect to node-1 fails after
+        // KvTimeout, and the bootstrap then stops, so node-1 and the query node behind it get no cluster node.
+        [Fact]
+        public async Task NCBC4423_ClusterBootstrap_ReturnsWithEveryMapNodeWhileTheConnectToOneHangs()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = ShortKvTimeout,
+                mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk, prepare: server => server.Hang(Node1));
+            // A connect to node-1 that timed out has closed its connection.
+            var closed = harness.Server.Counters(Node1).ConnectionsClosed;
+
+            var nodes = harness.Nodes;
+            Assert.True(new[] { Node0, Node1, QueryNode }.All(h => nodes.Any(n => n.Name == h)),
+                $"Each map node needs a cluster node, but the context has [{string.Join(", ", nodes)}].");
+            Assert.True(closed == 0, $"The bootstrap returned after {closed} connects to {Node1} timed out.");
+            Assert.Equal(0, harness.Server.Counters(Node1).RequestsAnswered);
+            var picked = Enumerable.Range(0, 200)
+                .Select(_ => harness.Server.NodeAt(harness.Context.GetRandomNodeForService(ServiceType.Query).EndPoint))
+                .Distinct()
+                .ToList();
+            Assert.Contains(Node1, picked);
+        }
+
+        // NCBC-4423
+        // RFC 48 and Java keep one KV connection with no bucket per node. The cluster node uses the configured pool
+        // size, so each host has two.
+        [Fact]
+        public async Task NCBC4423_EachKvHost_HasOneConnectionWithNoBucket()
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10), mode: ConnectionMode.Real,
+                bootstrap: BootstrapMode.Sdk);
+            await harness.SettleAsync().WaitAsync(Timeout);
+            AssertConnectionsPerHost(harness, bucketConnections: 0);
+
+            await harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)).WaitAsync(Timeout);
+            var bucketConnections = harness.Options.NumKvConnections;
+            await harness.WaitUntilAsync(() => ThreeHosts.All(h =>
+                    harness.Server.ConnectionsOn(h).Count(c => c.Bucket == BucketName) == bucketConnections),
+                Timeout, "Each bucket pool opening all its connections");
+            await harness.SettleAsync().WaitAsync(Timeout);
+
+            AssertConnectionsPerHost(harness, bucketConnections);
+        }
+
+        /// <summary>
+        /// Long enough that a hung connect does not time out during the test.
+        /// </summary>
+        private static readonly TimeSpan LongKvTimeout = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// Bounds how long a bootstrap that waits for a hung connect takes before the test fails.
+        /// </summary>
+        private static readonly TimeSpan ShortKvTimeout = TimeSpan.FromSeconds(1);
+
+        private static void AssertConnectionsPerHost(ConfigHarness harness, int bucketConnections)
+        {
+            var wrong = ThreeHosts
+                .Select(h => (Host: h, Buckets: harness.Server.ConnectionsOn(h).Select(c => c.Bucket ?? "none").ToList()))
+                .Where(h => h.Buckets.Count(b => b == "none") != 1 || h.Buckets.Count(b => b == BucketName) != bucketConnections)
+                .Select(h => $"{h.Host} [{string.Join(", ", h.Buckets)}]")
+                .ToList();
+            Assert.True(wrong.Count == 0, $"Each KV host needs 1 connection with no bucket and {bucketConnections} with " +
+                                          $"{BucketName}, but {string.Join(", ", wrong)}.");
+        }
+
         private const string Node3 = "node-3.example.com";
 
-        private static readonly string[] ThreeHosts = ["node-0.example.com", "node-1.example.com", "node-2.example.com"];
+        internal static readonly string[] ThreeHosts = ["node-0.example.com", "node-1.example.com", "node-2.example.com"];
 
-        private static ClusterMapBuilder ThreeKvNodes(ClusterMapBuilder map, ulong rev) => map.Rev(rev).Nodes(3, n => n.Kv().Query());
+        internal static ClusterMapBuilder ThreeKvNodes(ClusterMapBuilder map, ulong rev) => map.Rev(rev).Nodes(3, n => n.Kv().Query());
 
         private static ClusterMapBuilder WithQueryOnlyNode(ClusterMapBuilder map) => map.Node(Node3, n => n.Uuid("node-uuid-3").Query());
 

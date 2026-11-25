@@ -78,6 +78,17 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
+        /// New connections that a cluster node opens to the host hang like <see cref="Hang"/>, until <see cref="Resume"/>.
+        /// Bucket connections and connections through the seed endpoint work, so a bucket node connects and a
+        /// bootstrap gets its first config.
+        /// </summary>
+        public void HangClusterConnections(string host)
+        {
+            var state = NetworkHost(host);
+            lock (state.Lock) state.ClusterConnectionsHung = true;
+        }
+
+        /// <summary>
         /// The host stops reading. An SDK write waits once the buffer to the host is full.
         /// </summary>
         public void Stall(string host)
@@ -87,8 +98,8 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
-        /// Ends <see cref="Hang"/> and <see cref="Stall"/>. Each connection answers the requests it holds and sends the
-        /// notifications it holds, in the order they came.
+        /// Ends <see cref="Hang"/>, <see cref="HangClusterConnections"/> and <see cref="Stall"/>. Each connection answers
+        /// the requests it holds and sends the notifications it holds, in the order they came.
         /// </summary>
         public void Resume(string host)
         {
@@ -96,9 +107,11 @@ namespace Couchbase.Test.Common.Configuration
             lock (state.Lock)
             {
                 state.Hung = false;
+                state.ClusterConnectionsHung = false;
                 state.Unstall();
                 foreach (var session in state.Sessions.OfType<StreamSession>())
                 {
+                    session.Hung = false;
                     session.ReleaseHeld();
                 }
             }
@@ -132,8 +145,10 @@ namespace Couchbase.Test.Common.Configuration
         /// <summary>
         /// Opens a connection to the node at the endpoint and returns the SDK end of it. Read <see cref="Route"/>.
         /// </summary>
+        /// <param name="endPoint">The endpoint the SDK connects to.</param>
+        /// <param name="fromClusterNode">True for a connection of a cluster node, which selects no bucket.</param>
         /// <exception cref="SocketException">The node refuses connections, or the network is shut down.</exception>
-        internal ClientStream ConnectStream(HostEndpointWithPort endPoint)
+        internal ClientStream ConnectStream(HostEndpointWithPort endPoint, bool fromClusterNode = false)
         {
             var options = _network ?? throw new InvalidOperationException("This server answers inside each send. Call Connect.");
             var (host, seed) = Route(endPoint);
@@ -147,7 +162,10 @@ namespace Couchbase.Test.Common.Configuration
                     throw new SocketException((int)SocketError.ConnectionRefused);
                 }
 
-                session = new StreamSession(this, state, endPoint, seed, options, Interlocked.Increment(ref _streamsOpened));
+                session = new StreamSession(this, state, endPoint, seed, options, Interlocked.Increment(ref _streamsOpened))
+                {
+                    Hung = fromClusterNode && !seed && state.ClusterConnectionsHung
+                };
                 state.Sessions.Add(session);
             }
 
@@ -256,6 +274,8 @@ namespace Couchbase.Test.Common.Configuration
 
             public bool Refused { get; set; }
 
+            public bool ClusterConnectionsHung { get; set; }
+
             public bool IsStalled => Volatile.Read(ref _unstalled) is not null;
 
             public void Stall()
@@ -336,6 +356,11 @@ namespace Couchbase.Test.Common.Configuration
 
             public ClientStream Client { get; }
 
+            /// <summary>
+            /// Holds replies and notifications like a hung host, for this connection only. Guarded by the host lock.
+            /// </summary>
+            public bool Hung { get; set; }
+
             public override bool IsClosed => Volatile.Read(ref _isClosed) == 1;
 
             public override int RepliesHeld => Volatile.Read(ref _repliesHeld);
@@ -376,7 +401,7 @@ namespace Couchbase.Test.Common.Configuration
                         return;
                     }
 
-                    if (_state.Hung)
+                    if (_state.Hung || Hung)
                     {
                         _held.Enqueue(new Held(null, frame));
                         _pushesHeld++;
@@ -515,7 +540,7 @@ namespace Couchbase.Test.Common.Configuration
                     {
                         if (IsClosed) return;
 
-                        if (_state.Hung)
+                        if (_state.Hung || Hung)
                         {
                             _held.Enqueue(new Held(packet, default));
                             _repliesHeld++;
