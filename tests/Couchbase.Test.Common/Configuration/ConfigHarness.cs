@@ -509,6 +509,24 @@ namespace Couchbase.Test.Common.Configuration
         public BucketView Bucket(string name) => new(_buckets[name], Server);
 
         /// <summary>
+        /// The nodes of an open bucket, sorted by node name (endpoint when the endpoint matches no node).
+        /// </summary>
+        public IReadOnlyList<NodeView> BucketNodes(string bucketName) => _buckets[bucketName].Nodes
+            .Select(n => new NodeView(n, Options, Server))
+            .OrderBy(n => n.Name ?? n.EndPoint.ToString(), StringComparer.Ordinal)
+            .ToList();
+
+        /// <summary>
+        /// The server nodes with an open connection that selected the bucket, sorted by name.
+        /// </summary>
+        public IReadOnlyList<string> HostsWithBucketConnection(string bucketName) => Server.OpenConnections()
+            .Where(c => c.Bucket == bucketName)
+            .Select(c => c.Host)
+            .Distinct()
+            .OrderBy(h => h, StringComparer.Ordinal)
+            .ToList();
+
+        /// <summary>
         /// Makes node creation throw for the endpoints of this node until <see cref="AllowNodeCreation"/> is called.
         /// An endpoint that matches no node goes by its host.
         /// </summary>

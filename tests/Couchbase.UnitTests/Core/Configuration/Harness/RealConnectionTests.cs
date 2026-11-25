@@ -33,7 +33,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
-            var node = harness.Context.Nodes.Single(n => n.Owner == bucket && n.EndPoint.Host == Node0);
+            var node = bucket.Nodes.Single(n => n.EndPoint.Host == Node0);
 
             await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
                 bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
@@ -83,7 +83,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 OneConnection(options, inFlight: 1);
             }, clock: TimeProvider.System, mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
-            var node = harness.Context.Nodes.Single(n => n.Owner == bucket && n.EndPoint.Host == Node0);
+            var node = bucket.Nodes.Single(n => n.EndPoint.Host == Node0);
             Assert.IsType<SingleConnectionPool>(((ClusterNode)node).ConnectionPool);
             var key = KeyOn(bucket, Node0);
             var before = harness.Server.Counters(Node0);
