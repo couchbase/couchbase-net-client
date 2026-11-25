@@ -865,7 +865,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
         // NCBC-4423
         // The bucket map has a KV node that joined after the cluster bootstrap. Its creation fails, so the bucket does not
-        // bootstrap and its Dispose removes the nodes it claimed.
+        // bootstrap. The failed open disposes only the nodes it created.
         [Fact]
         public async Task NCBC4423_BucketOpenWhereANewNodeFails_KeepsTheClusterNodes()
         {
@@ -880,7 +880,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4423
-        // The bucket takes over the cluster nodes, and its Dispose removes every node it owns.
+        // The bucket has nodes of its own, and its Dispose removes only those.
         [Fact]
         public async Task NCBC4423_BucketClosedWhileClusterStaysOpen_KeepsTheClusterNodes()
         {
