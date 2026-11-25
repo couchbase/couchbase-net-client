@@ -94,6 +94,12 @@ namespace Couchbase.Test.Common.Configuration
         private static readonly TimeSpan SettleLimit = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan PollStep = TimeSpan.FromMilliseconds(5);
 
+        /// <summary>
+        /// How long <see cref="AdvanceUntilAsync"/> waits for SDK code to set its next timer. It bounds a gap that is
+        /// CPU work, so it is far above the worst gap seen under load, which was about 30 ms.
+        /// </summary>
+        internal static readonly TimeSpan LateTimerWait = TimeSpan.FromSeconds(2);
+
         private readonly NodeFactory _nodeFactory;
         private readonly FakeDns _dns;
         private readonly IConfigHandler _handler;
@@ -508,6 +514,62 @@ namespace Couchbase.Test.Common.Configuration
 
             clock.Advance(NotNegative(end - clock.GetUtcNow()));
             await SettleAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Moves the clock forward one due timer at a time, and settles after each step, until <paramref name="done"/>
+        /// holds or the clock has moved by <paramref name="limit"/>. Returns whether <paramref name="done"/> holds.
+        /// </summary>
+        /// <remarks>
+        /// SDK code that shows no signal can outlast a settle, for example a retry loop between a failed connect and its
+        /// next sleep. <see cref="AdvanceAsync"/> then sees no due timer and moves the clock to its end, and the late
+        /// timer is due relative to that time. This call moves the clock only to the due time of a timer that exists.
+        /// When no timer is due by the limit and <paramref name="done"/> does not hold, it waits up to
+        /// <see cref="LateTimerWait"/> of real time for a new due timer or for <paramref name="done"/>. So only a call
+        /// whose condition never holds pays that wait.
+        /// The clock stops at the first due time at which <paramref name="done"/> holds, so a test can assert that time.
+        /// A limit of zero waits for <paramref name="done"/> and does not move the clock.
+        /// A timer that comes late while another timer is due still fires, but the clock has moved on, so its due time
+        /// shifts by the time of that step. Give the limit some slack over the schedule the test expects.
+        /// A test that asserts that nothing happens in a time span cannot use the condition, so it stays exposed to late work.
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">The harness does not run on a <see cref="SteppableClock"/>.</exception>
+        public async Task<bool> AdvanceUntilAsync(Func<bool> done, TimeSpan limit)
+        {
+            if (limit < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(limit), limit, "Time cannot go back.");
+
+            var clock = SteppableClockFor(nameof(AdvanceUntilAsync));
+            var end = clock.GetUtcNow() + limit;
+            await SettleAsync().ConfigureAwait(false);
+            while (!done())
+            {
+                if (clock.NextDueTime is { } due && due <= end)
+                {
+                    clock.Advance(NotNegative(due - clock.GetUtcNow()));
+                }
+                else if (!await WaitForDueTimerAsync(clock, done, end).ConfigureAwait(false))
+                {
+                    clock.Advance(NotNegative(end - clock.GetUtcNow()));
+                    await SettleAsync().ConfigureAwait(false);
+                    return done();
+                }
+                await SettleAsync().ConfigureAwait(false);
+            }
+
+            return true;
+        }
+
+        // True once a timer is due by the end or the condition holds, false after LateTimerWait.
+        private static async Task<bool> WaitForDueTimerAsync(SteppableClock clock, Func<bool> done, DateTimeOffset end)
+        {
+            var elapsed = Stopwatch.StartNew();
+            while (elapsed.Elapsed < LateTimerWait)
+            {
+                await Task.Delay(PollStep).ConfigureAwait(false);
+                if (done() || clock.NextDueTime <= end) return true;
+            }
+
+            return false;
         }
 
         /// <summary>
