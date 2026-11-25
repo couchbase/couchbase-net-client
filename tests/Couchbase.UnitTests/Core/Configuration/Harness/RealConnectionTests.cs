@@ -33,6 +33,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node0);
             var node = bucket.Nodes.Single(n => n.EndPoint.Host == Node0);
 
             await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
@@ -44,11 +45,12 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.All(pool.GetConnections(), c => Assert.IsType<MultiplexingConnection>(c));
             Assert.Equal(1, harness.Server.ReceivedCount(Node0, OpCode.Get));
             var counters = harness.Server.Counters(Node0);
-            Assert.Equal(2, counters.OpenConnections);
             Assert.Equal(counters.RequestsReceived, counters.RequestsAnswered);
             Assert.True(counters.PartialReadsByServer > 0, $"The node read no partial frame. {counters}");
             Assert.True(counters.PartialReadsBySdk > 0, $"The SDK read no partial frame. {counters}");
-            Assert.All(harness.Server.ConnectionsOn(Node0), c => Assert.Equal(BucketName, c.Bucket));
+            // The two connections of the cluster node and the two of the bucket node.
+            Assert.Equal([null, null, BucketName, BucketName],
+                harness.Server.ConnectionsOn(Node0).Select(c => c.Bucket).OrderBy(b => b, StringComparer.Ordinal));
         }
 
         [Fact]
@@ -65,8 +67,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.WaitForPublishedAsync(BucketName, Rev(12), Timeout);
             await harness.DrainAsync();
 
-            // Only the brief push needs a fetch.
-            var fetch = Assert.Single(harness.Server.Fetches);
+            // Only the brief push needs a bucket fetch. It also reaches the cluster connections, whose refresher fetches too.
+            var fetch = Assert.Single(harness.Server.Fetches, f => f.Bucket == BucketName);
             Assert.Equal(Rev(10), fetch.KnownVersion);
             Assert.Equal(Rev(11), fetch.Served);
             Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
@@ -170,24 +172,24 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node0);
             var before = harness.Server.Counters(Node0);
+            // The two connections of the cluster node and the two of the bucket node.
             var closed = harness.Server.ConnectionsOn(Node0).Select(c => c.Id).ToList();
 
             harness.Server.Close(Node0);
-            await harness.WaitUntilAsync(() => harness.Server.Counters(Node0).OpenConnections == 2, Timeout,
-                "The pool replacing both connections");
+            // A new bucket connection is open before its select lands, so wait for both counts.
+            await harness.WaitUntilAsync(() => harness.Server.Counters(Node0).OpenConnections == 4
+                    && BucketConnectionsOn(harness, Node0).Count == 2, Timeout,
+                "The pools replacing the four connections");
             await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
                 bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
 
             var after = harness.Server.Counters(Node0);
-            Assert.Equal(2, closed.Count);
-            Assert.Equal(before.ConnectionsClosed + 2, after.ConnectionsClosed);
-            Assert.Equal(before.ConnectionsOpened + 2, after.ConnectionsOpened);
-            Assert.All(harness.Server.ConnectionsOn(Node0), c =>
-            {
-                Assert.DoesNotContain(c.Id, closed);
-                Assert.Equal(BucketName, c.Bucket);
-            });
+            Assert.Equal(4, closed.Count);
+            Assert.Equal(before.ConnectionsClosed + 4, after.ConnectionsClosed);
+            Assert.Equal(before.ConnectionsOpened + 4, after.ConnectionsOpened);
+            Assert.All(harness.Server.ConnectionsOn(Node0), c => Assert.DoesNotContain(c.Id, closed));
         }
 
         [Fact]
@@ -200,6 +202,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                             sp.GetRequiredService<ILogger<DefaultConnectionPoolScaleController>>())),
                 mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node0);
             var opened = harness.Server.Counters(Node0).ConnectionsOpened;
 
             harness.Server.Refuse(Node0, true);
@@ -215,8 +218,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.Refuse(Node0, false);
             await Assert.ThrowsAsync<DocumentNotFoundException>(() => get.WaitAsync(Timeout));
-            await harness.WaitUntilAsync(() => harness.Server.Counters(Node0).OpenConnections == 2, Timeout,
-                "The scale controller opening both connections");
+            await harness.WaitUntilAsync(() => BucketConnectionsOn(harness, Node0).Count == 2, Timeout,
+                "The scale controller opening both bucket connections");
         }
 
         [Fact]
@@ -251,15 +254,16 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await using var harness = ConfigHarness.Create(GlobalMap(),
                 options => options.Tuning.MaximumInFlightOperationsPerConnection = 1, mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node0);
             harness.Server.Hang(Node0);
 
             var gets = KeysOn(bucket, Node0).Take(4).Select(k => bucket.DefaultCollection().GetAsync(k)).ToList();
-            await harness.WaitUntilAsync(() => harness.Server.ConnectionsOn(Node0) is { Count: 2 } open && open.All(c => c.RepliesHeld == 1), Timeout,
-                "Each node-0 connection holding one Get");
+            await harness.WaitUntilAsync(() => BucketConnectionsOn(harness, Node0) is { Count: 2 } open && open.All(c => c.RepliesHeld == 1), Timeout,
+                "Each node-0 bucket connection holding one Get");
             await harness.SettleAsync();
 
             Assert.Equal(2, harness.Server.ReceivedCount(Node0, OpCode.Get));
-            Assert.Equal([1, 1], harness.Server.ConnectionsOn(Node0).Select(c => c.RepliesHeld));
+            Assert.Equal([1, 1], BucketConnectionsOn(harness, Node0).Select(c => c.RepliesHeld));
 
             harness.Server.Resume(Node0);
             foreach (var get in gets)
@@ -345,6 +349,21 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 .Where(k => bucket.KeyMapper!.MapKey(k).LocatePrimary()?.Host == host);
 
         internal static string KeyOn(CouchbaseBucket bucket, string host) => KeysOn(bucket, host).First();
+
+        /// <summary>
+        /// Waits until the cluster node and the bucket node on the host each have both connections. A pool returns at its
+        /// first connection and opens the second one after that.
+        /// </summary>
+        internal static Task WaitForFullPoolsAsync(ConfigHarness harness, string host) =>
+            harness.WaitUntilAsync(() => harness.Server.Counters(host).OpenConnections == 4
+                    && BucketConnectionsOn(harness, host).Count == 2, Timeout,
+                $"Both pools on {host} having both connections");
+
+        /// <summary>
+        /// The open connections on the host that selected the bucket. The cluster node has connections there too.
+        /// </summary>
+        internal static List<FakeClusterServer.Session> BucketConnectionsOn(ConfigHarness harness, string host) =>
+            harness.Server.ConnectionsOn(host).Where(c => c.Bucket == BucketName).ToList();
 
         /// <summary>
         /// The SDK scale controller with a short pass interval, so a test sees it add connections.
