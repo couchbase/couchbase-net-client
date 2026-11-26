@@ -147,12 +147,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         [Fact]
         public async Task Stall_WithTimedOutWrite_SendsWholeFrameAndKeepsConnection()
         {
-            await using var harness = ConfigHarness.Create(GlobalMap(), options =>
-            {
-                options.KvTimeout = SmallKvTimeout;
-                OneConnection(options, inFlight: 16);
-            }, clock: TimeProvider.System, mode: ConnectionMode.Real, network: new NetworkOptions { BufferSize = 1024 });
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => OneConnection(options, inFlight: 16),
+                clock: TimeProvider.System, mode: ConnectionMode.Real, network: new NetworkOptions { BufferSize = 1024 });
             var bucket = await harness.OpenBucketAsync(BucketMap());
+            // Set once every connection is up, so a setup request under load does not time out on real time.
+            harness.Options.KvTimeout = SmallKvTimeout;
             var key = KeyOn(bucket, Node0);
             var before = harness.Server.Counters(Node0);
             harness.Server.Stall(Node0);
