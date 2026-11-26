@@ -391,12 +391,14 @@ namespace Couchbase.Test.Common.Configuration
 
             node.Owner = bucket;
             bucket.Nodes.Add(node);
-            await bucket.BootstrapAsync(node).ConfigureAwait(false);
-            var bootstrappable = (IBootstrappable)bucket;
-            if (!bootstrappable.IsBootstrapped)
+            try
+            {
+                await bucket.BootstrapAsync(node).ConfigureAwait(false);
+            }
+            catch
             {
                 await bucket.DisposeAsync().ConfigureAwait(false);
-                throw new AggregateException($"Bucket {bucketMap.Name} did not bootstrap.", bootstrappable.DeferredExceptions);
+                throw;
             }
 
             Context.RegisterBucket(bucket);
