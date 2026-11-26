@@ -1266,6 +1266,48 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 $"{WaitUntilReadyEvaluator.Describe(connected.Report, connected.Expected, connected.KvNodesWithNoConnection)}.");
         }
 
+        // NCBC-4414
+        // A new node joins the bucket while it refuses the bucket, so its bucket node has no connection. The bucket wait
+        // counts that node as not Ok until the node accepts the bucket and its pool connects.
+        [Fact]
+        public async Task NCBC4414_BucketWaitWhileANewNodeRefusesTheBucket_IsDegradedUntilItConnects()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.RefuseBucket(Node3, BucketName, ResponseStatus.KeyNotFound);
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+            harness.Publish(withNode3);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            await harness.SettleAsync().WaitAsync(Timeout);
+            var kvOnly = new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue);
+            var node = bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+
+            var refused = await BucketWaitPassAsync(harness, bucket, kvOnly);
+            harness.Server.AcceptBucket(Node3, BucketName);
+            // The same read as the wait, the pool adds a connection once its select is done.
+            var connectedInTime = await harness.AdvanceUntilAsync(() => node.ConnectionPool.GetConnections().Any(),
+                TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+            var accepted = await BucketWaitPassAsync(harness, bucket, kvOnly);
+
+            Assert.True(refused.Readiness.State == ClusterState.Degraded && refused.KvNodesWithNoConnection == 1,
+                $"{Node3} refuses the bucket and the wait is {refused.Readiness.State}, " +
+                $"{WaitUntilReadyEvaluator.Describe(refused.Report, refused.Expected, refused.KvNodesWithNoConnection)}.");
+            Assert.True(connectedInTime, $"The bucket node on {Node3} has no connection after {nameof(harness.Server.AcceptBucket)}.");
+            Assert.True(accepted.Readiness.State == ClusterState.Online,
+                $"Every KV bucket node is connected and the wait is {accepted.Readiness.State}, " +
+                $"{WaitUntilReadyEvaluator.Describe(accepted.Report, accepted.Expected, accepted.KvNodesWithNoConnection)}.");
+        }
+
+        private static async Task<WaitUntilReadyPass> BucketWaitPassAsync(ConfigHarness harness, BucketBase bucket,
+            WaitUntilReadyOptions options)
+        {
+            using var cts = new System.Threading.CancellationTokenSource(Timeout);
+            return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucketLevel: true,
+                bucket.CurrentConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+        }
+
         private static async Task<WaitUntilReadyPass> ClusterWaitPassAsync(ConfigHarness harness, WaitUntilReadyOptions options)
         {
             using var cts = new System.Threading.CancellationTokenSource(Timeout);
