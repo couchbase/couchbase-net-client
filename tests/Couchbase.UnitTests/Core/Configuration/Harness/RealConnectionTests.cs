@@ -1,10 +1,12 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core;
+using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.DI;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
@@ -221,9 +223,13 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             // The scale controller adds the connections the pool could not replace, on each pass.
             await using var harness = ConfigHarness.Create(GlobalMap(), options =>
+                {
+                    // The Get times out on real time, so keep it out of reach of the test.
+                    options.KvTimeout = TimeSpan.FromSeconds(30);
                     options.AddClusterService<IConnectionPoolScaleControllerFactory, FastScaleControllerFactory>(sp =>
                         new FastScaleControllerFactory(sp.GetRequiredService<Redactor>(),
-                            sp.GetRequiredService<ILogger<DefaultConnectionPoolScaleController>>())),
+                            sp.GetRequiredService<ILogger<DefaultConnectionPoolScaleController>>()));
+                },
                 mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
             await WaitForFullPoolsAsync(harness, Node0);
@@ -241,9 +247,70 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.False(get.IsCompleted);
 
             harness.Server.Refuse(Node0, false);
-            await Assert.ThrowsAsync<DocumentNotFoundException>(() => get.WaitAsync(Timeout));
             await harness.WaitUntilAsync(() => BucketConnectionsOn(harness, Node0).Count == 2, Timeout,
                 "The scale controller opening both bucket connections");
+            // The empty pool failed the Get at once, and its retry waits on the harness clock.
+            Assert.True(await harness.AdvanceUntilAsync(() => get.IsCompleted, TimeSpan.FromSeconds(1)),
+                "The Get did not complete after its retry.");
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() => get.WaitAsync(Timeout));
+        }
+
+        /// <summary>
+        /// The bucket pool of node-0 has no connection, so a Get for a key on node-0 fails at once and is retried. A newer
+        /// map moves every active vBucket to node-1, and the retry sends the Get there. The circuit breaker sees the
+        /// failure and does not count it.
+        /// </summary>
+        [Fact]
+        public async Task Get_ForNodeWithNoBucketConnection_RetriesOnTheNodeOfTheNewerMap()
+        {
+            var seen = new ConcurrentQueue<Exception>();
+            var counted = new ConcurrentQueue<Exception>();
+            await using var harness = ConfigHarness.Create(GlobalMap(), options =>
+            {
+                // The Get times out on real time, so keep it out of reach of the test.
+                options.KvTimeout = TimeSpan.FromSeconds(30);
+                options.CircuitBreakerConfiguration = new CircuitBreakerConfiguration
+                {
+                    CompletionCallback = e =>
+                    {
+                        seen.Enqueue(e);
+                        var failure = CircuitBreakerConfiguration.Default.CompletionCallback(e);
+                        if (failure) counted.Enqueue(e);
+                        return failure;
+                    }
+                };
+            }, mode: ConnectionMode.Real);
+            var bucket = await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node0);
+            var pool = ((ClusterNode)bucket.Nodes.Single(n => n.EndPoint.Host == Node0)).ConnectionPool;
+            var key = KeyOn(bucket, Node0);
+
+            harness.Server.Refuse(Node0, true);
+            harness.Server.Close(Node0);
+            await harness.WaitUntilAsync(() => pool.Size == 0 && harness.Server.Counters(Node0).ConnectionsRefused > 0,
+                Timeout, "The node-0 bucket pool losing its connections");
+
+            var get = bucket.DefaultCollection().GetAsync(key);
+            await harness.SettleAsync();
+
+            Assert.False(get.IsCompleted);
+            Assert.Equal(0, pool.PendingSends);
+            Assert.Contains(seen, e => e is SocketNotAvailableException);
+
+            var moved = BucketMap(11).VBucketMap(Enumerable.Range(0, 1024).Select(_ => new short[] { 1, 0 }).ToArray());
+            harness.Server.SetMap(moved);
+            harness.Publish(moved);
+            await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal(Node1, bucket.KeyMapper!.MapKey(key).LocatePrimary()?.Host);
+
+            Assert.True(await harness.AdvanceUntilAsync(() => get.IsCompleted, TimeSpan.FromSeconds(1)),
+                "The Get did not complete after its retry.");
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() => get.WaitAsync(Timeout));
+
+            Assert.Equal(0, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(1, harness.Server.ReceivedCount(Node1, OpCode.Get));
+            Assert.Empty(counted);
         }
 
         [Fact]
