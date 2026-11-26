@@ -51,8 +51,8 @@ namespace Couchbase.Test.Common.Configuration
         Fake,
 
         /// <summary>
-        /// Each node has the SDK connection pool, of real MultiplexingConnection objects. That is 2 connections by default,
-        /// or the single connection pool when a test sets 1. Each connection runs over an in-memory duplex stream that the
+        /// Each node has the SDK connection pool, of real MultiplexingConnection objects. A bucket node has 2 connections by
+        /// default, or 1 when a test sets 1. Each connection runs over an in-memory duplex stream that the
         /// server reads and answers, so connection setup, in-flight limits and the receive loop run as on a socket.
         /// The nodes skip SASL in both modes.
         /// </summary>

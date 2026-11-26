@@ -88,7 +88,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             }, clock: TimeProvider.System, mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
             var node = bucket.Nodes.Single(n => n.EndPoint.Host == Node0);
-            Assert.IsType<SingleConnectionPool>(((ClusterNode)node).ConnectionPool);
+            var pool = Assert.IsType<ChannelConnectionPool>(((ClusterNode)node).ConnectionPool);
+            Assert.Equal((1, 1), (pool.MinimumSize, pool.MaximumSize));
             var key = KeyOn(bucket, Node0);
             var before = harness.Server.Counters(Node0);
             harness.Server.Hang(Node0);
@@ -139,12 +140,12 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         /// <summary>
-        /// The request is much bigger than the buffer, so the KV timeout cancels its write after part of it went out.
-        /// The SDK closes the connection, so the node never reads past the cut frame and never applies the upsert.
-        /// The pool opens a new connection.
+        /// The request is much bigger than the buffer, so its write blocks. The KV timeout fails the op but does not
+        /// cancel the write, because the channel pool writes a queued op with no cancellation token. When the node reads
+        /// again, the whole frame goes out and the connection stays open.
         /// </summary>
         [Fact]
-        public async Task Stall_WithWriteCancelledInsideFrame_ClosesConnection()
+        public async Task Stall_WithTimedOutWrite_SendsWholeFrameAndKeepsConnection()
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), options =>
             {
@@ -160,13 +161,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 bucket.DefaultCollection().UpsertAsync(key, new string('x', 64 * 1024)));
 
             harness.Server.Resume(Node0);
-            await harness.WaitUntilAsync(() => harness.Server.Counters(Node0).ConnectionsClosed == before.ConnectionsClosed + 1,
-                Timeout, "The node seeing the connection close");
-            await Assert.ThrowsAsync<DocumentNotFoundException>(() => bucket.DefaultCollection().GetAsync(key));
+            await harness.WaitUntilAsync(() => harness.Server.ReceivedCount(Node0, OpCode.Set) == 1, Timeout,
+                "The node reading the whole upsert");
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
+                bucket.DefaultCollection().GetAsync(key).WaitAsync(Timeout));
 
             var after = harness.Server.Counters(Node0);
-            Assert.Equal(before.ConnectionsOpened + 1, after.ConnectionsOpened);
-            Assert.Equal(0, harness.Server.ReceivedCount(Node0, OpCode.Set));
+            Assert.Equal(before.ConnectionsOpened, after.ConnectionsOpened);
+            Assert.Equal(before.ConnectionsClosed, after.ConnectionsClosed);
         }
 
         [Fact]
