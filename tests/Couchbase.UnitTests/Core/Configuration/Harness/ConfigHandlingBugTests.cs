@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core;
+using Couchbase.Core.Bootstrapping;
+using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Connections.Channels;
 using Couchbase.Core.IO.Operations;
@@ -156,53 +158,56 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
         }
 
-        // Bug 5
+        // Bug 5, NCBC-4414
+        // A connect to a new node cannot fail the apply. The node joins and its pool connects once the host answers.
         [Fact]
-        public async Task BucketMap_AfterProcessingFailedOnce_IsAppliedWhenPublishedAgain()
+        public async Task BucketMap_WithANodeThatRefusesConnections_IsAppliedAndTheNodeConnectsLater()
         {
-            await using var harness = ConfigHarness.Create(GlobalMap());
-            await harness.OpenBucketAsync(BucketMap());
-            var next = BucketMap(11).Node("node-3.example.com");
+            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            var next = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(next);
+            harness.Server.Refuse(Node3, true);
 
-            harness.FailNodeCreation("node-3.example.com");
             harness.Publish(next);
-            await harness.DrainAsync();
-            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
-
-            harness.AllowNodeCreation("node-3.example.com");
-            harness.Publish(next);
-            await harness.DrainAsync();
-
+            await harness.DrainAsync().WaitAsync(Timeout);
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
-            Assert.Contains("node-3.example.com", harness.Bucket(BucketName).Nodes);
+            Assert.Contains(Node3, harness.Bucket(BucketName).Nodes);
+
+            harness.Server.Refuse(Node3, false);
+            var connected = await harness.AdvanceUntilAsync(
+                () => harness.HostsWithBucketConnection(BucketName).Contains(Node3), TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+
+            Assert.True(connected, $"{Node3} accepts connections, but has no bucket connection. {harness.Server.Counters(Node3)}");
+            Assert.Equal(0, harness.NodeCreationAttempts(Node3));
         }
 
-        // Bug 5
+        // Bug 5, NCBC-4414
+        // A node that stays unreachable is in the bucket until a map drops it. That map applies and disposes the node.
         [Fact]
         public async Task BucketMap_WithNodeThatStaysUnreachable_AppliesTheNextMapWithoutIt()
         {
-            await using var harness = ConfigHarness.Create(GlobalMap());
-            var bucket = await harness.OpenBucketAsync(BucketMap());
-            harness.FailNodeCreation("node-3.example.com");
-
-            for (var i = 0; i < 3; i++)
-            {
-                harness.Publish(BucketMap(11).Node("node-3.example.com"));
-                await harness.DrainAsync();
-                Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
-                Assert.Equal(i + 1, harness.NodeCreationAttempts("node-3.example.com"));
-            }
+            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+            harness.Server.Refuse(Node3, true);
+            harness.Publish(withNode3);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            var node3 = bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
+            Assert.True(node3.IsAwaitingFirstConnection);
 
             harness.Publish(BucketMap(12).VBuckets(1024, replicas: 2));
-            await harness.DrainAsync();
+            await harness.DrainAsync().WaitAsync(Timeout);
 
             var view = harness.Bucket(BucketName);
             Assert.Equal(Rev(12), view.Version);
-            Assert.Equal(["node-0.example.com", "node-1.example.com"], view.Nodes);
+            Assert.Equal([Node0, Node1], view.Nodes);
             Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
-            // Three cluster nodes, the two bucket nodes, and the cluster node of node-3. It joins at once, because a
-            // cluster node connects in the background and its creation does not fail.
-            Assert.Equal(6, harness.NodesCreated);
+            Assert.True(node3.IsDead);
+            // Three cluster nodes, the two bucket nodes, and the cluster and bucket nodes of node-3.
+            Assert.Equal(7, harness.NodesCreated);
         }
 
         // Bug 6
@@ -499,42 +504,33 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 "The bucket taking rev 11");
         }
 
-        // NCBC-4390
-        // A bucket keeps its config when an apply fails, so each poll publishes the same version again. When the apply
-        // fails slowly, on a connect timeout to a new node, the copies queue up and a map of another bucket waits for
-        // one retry per copy.
+        // NCBC-4390, NCBC-4414
+        // The connect to a new node hangs. The apply waits for no connect, so the copies of the map and the map of
+        // another bucket apply at once.
         [Fact]
-        public async Task BucketMap_BehindASlowFailingApplyOfAnotherBucket_WaitsForOneRetryOnly()
+        public async Task BucketMap_WhileTheConnectToItsNewNodeHangs_DoesNotHoldTheMapOfAnotherBucket()
         {
-            const string node3 = "node-3.example.com";
-            await using var harness = ConfigHarness.Create(GlobalMap());
-            await harness.OpenBucketAsync(BucketMap());
-            await harness.OpenBucketAsync(BucketMap(OtherBucket));
-            var withNode3 = BucketMap(11).Node(node3);
-            harness.HoldNodeCreation(node3);
-            try
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
+                mode: ConnectionMode.Real);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            await harness.OpenBucketAsync(BucketMap(OtherBucket)).WaitAsync(Timeout);
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+            harness.Server.HangBucketConnections(Node3);
+            var created = harness.NodesCreated;
+
+            for (var i = 0; i < 10; i++)
             {
                 harness.Publish(withNode3);
-                await harness.NodeCreationHeldAsync(node3).WaitAsync(Timeout);
-                for (var i = 0; i < 10; i++)
-                {
-                    harness.Publish(withNode3);
-                }
-                harness.Publish(BucketMap(OtherBucket, 11).VBuckets(1024, replicas: 2));
-
-                harness.FailNodeCreation(node3);
-                harness.ReleaseNodeCreation(node3);
-                await harness.DrainAsync().WaitAsync(Timeout);
             }
-            finally
-            {
-                harness.ReleaseNodeCreation(node3);
-            }
+            harness.Publish(BucketMap(OtherBucket, 11).VBuckets(1024, replicas: 2));
+            await harness.DrainAsync(HungNodeDeadline);
 
             Assert.Equal(Rev(11), harness.Bucket(OtherBucket).Version);
-            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
-            // The held attempt, then one retry for all the copies.
-            Assert.Equal(2, harness.NodeCreationAttempts(node3));
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            Assert.DoesNotContain(Node3, harness.HostsWithBucketConnection(BucketName));
+            // The bucket node and the cluster node of node-3, once each.
+            Assert.Equal(created + 2, harness.NodesCreated);
         }
 
         // NCBC-4390
@@ -713,38 +709,34 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Empty(unreachable);
         }
 
-        // NCBC-4424
-        // A bucket open holds the cluster config lock while it connects the nodes of its map. A map of another bucket
-        // that needs no new node must not wait for that lock.
+        // NCBC-4424, NCBC-4414
+        // A bucket open connects only its seed. The other nodes of its map connect in the background, so a map of
+        // another bucket applies while the connect of one of them hangs.
         [Fact]
-        public async Task BucketMap_NeedingNoNewNode_IsAppliedWhileAnotherBucketOpenConnectsANode()
+        public async Task BucketMap_IsAppliedWhileANodeOfAnotherBucketOpenStillConnects()
         {
-            await using var harness = ConfigHarness.Create(GlobalMap());
-            await harness.OpenBucketAsync(BucketMap());
-            // The other bucket connects node-0 first, then node-1 under the lock, as this bucket owns both.
-            harness.HoldNodeCreation(Node1);
-            try
-            {
-                var open = harness.OpenBucketAsync(BucketMap(OtherBucket));
-                await harness.NodeCreationHeldAsync(Node1).WaitAsync(Timeout);
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
+                mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.HangBucketConnections(Node1);
+            var other = await harness.OpenBucketAsync(BucketMap(OtherBucket)).WaitAsync(Timeout);
+            var hung = other.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node1);
+            Assert.True(hung.IsAwaitingFirstConnection);
 
-                harness.Publish(BucketMap(11).VBuckets(1024, replicas: 2));
-                await harness.DrainAsync().WaitAsync(Timeout);
-                Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            harness.Publish(BucketMap(11).VBuckets(1024, replicas: 2));
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
 
-                harness.Publish(WithService(BucketMap(12).VBuckets(1024, replicas: 2), Node0, ServiceType.Search));
-                await harness.DrainAsync().WaitAsync(Timeout);
-                Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
-                Assert.NotNull(harness.BucketNodes(BucketName).Single(n => n.Name == Node0).SearchUri);
-                Assert.False(open.IsCompleted);
+            harness.Publish(WithService(BucketMap(12).VBuckets(1024, replicas: 2), Node0, ServiceType.Search));
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
+            Assert.NotNull(harness.BucketNodes(BucketName).Single(n => n.Name == Node0).SearchUri);
+            Assert.True(hung.IsAwaitingFirstConnection);
 
-                harness.ReleaseNodeCreation(Node1);
-                await open.WaitAsync(Timeout);
-            }
-            finally
-            {
-                harness.ReleaseNodeCreation(Node1);
-            }
+            harness.Server.Resume(Node1);
+            var connected = await harness.AdvanceUntilAsync(() => !hung.IsAwaitingFirstConnection, TimeSpan.Zero)
+                .WaitAsync(Timeout);
+            Assert.True(connected, $"The bucket node of {OtherBucket} on {Node1} did not connect after {nameof(harness.Server.Resume)}.");
         }
 
         // NCBC-4424
@@ -863,20 +855,22 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             AssertClusterNodesKept(harness);
         }
 
-        // NCBC-4423
-        // The bucket map has a KV node that joined after the cluster bootstrap. Its creation fails, so the bucket does not
-        // bootstrap. The failed open disposes only the nodes it created.
+        // NCBC-4423, NCBC-4414
+        // The bucket map has a KV node that joined after the cluster bootstrap and refuses the bucket. The open does
+        // not wait for that node. The node joins the bucket with no connection, and the cluster nodes stay.
         [Fact]
-        public async Task NCBC4423_BucketOpenWhereANewNodeFails_KeepsTheClusterNodes()
+        public async Task NCBC4423_BucketOpenWhereANewNodeRefusesTheBucket_OpensAndKeepsTheClusterNodes()
         {
             await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10), bootstrap: BootstrapMode.Sdk);
             AssertClusterNodesKept(harness);
-            harness.FailNodeCreation(Node3);
+            harness.Server.RefuseBucket(Node3, BucketName, ResponseStatus.KeyNotFound);
 
-            await Assert.ThrowsAnyAsync<Exception>(() =>
-                harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10).Node(Node3)).WaitAsync(Timeout));
+            var bucket = await harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10).Node(Node3))
+                .WaitAsync(Timeout);
 
             AssertClusterNodesKept(harness);
+            Assert.Contains(Node3, harness.Bucket(BucketName).Nodes);
+            Assert.False(bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3).IsDead);
         }
 
         // NCBC-4423
@@ -962,7 +956,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var version = harness.Bucket(BucketName).Version;
             Assert.True(drain is null && version == Rev(11),
                 $"The bucket is at {version} {HungNodeDeadline.TotalSeconds} s after the map. {drain?.Message}");
-            Assert.Contains(Node3, harness.HostsWithBucketConnection(BucketName));
+            // The bucket node of node-3 connects in the background.
+            var bucketConnected = await harness.AdvanceUntilAsync(
+                () => harness.HostsWithBucketConnection(BucketName).Contains(Node3), TimeSpan.Zero).WaitAsync(Timeout);
+            Assert.True(bucketConnected, $"{Node3} has no bucket connection. {harness.Server.Counters(Node3)}");
             Assert.Contains(harness.Nodes, n => n.Name == Node3);
         }
 
@@ -1298,6 +1295,149 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.True(accepted.Readiness.State == ClusterState.Online,
                 $"Every KV bucket node is connected and the wait is {accepted.Readiness.State}, " +
                 $"{WaitUntilReadyEvaluator.Describe(accepted.Report, accepted.Expected, accepted.KvNodesWithNoConnection)}.");
+        }
+
+        // NCBC-4414
+        // Capella Private Link, where about half of the fresh connects hung in a test run. The open waits only for its
+        // seed, so it returns while the bucket connects to every other node hang. A wait for Degraded returns at once.
+        // Each node gets its connections once its host answers, and the wait for Online then returns.
+        [Fact]
+        public async Task NCBC4414_PrivateLinkBucketOpen_ReturnsWithTheSeedWhileEveryOtherBucketConnectHangs()
+        {
+            var model = ClusterModel.Create(PrivateLink);
+            var hosts = MapNodes(model.Bucket(model.Buckets[0])).Select(n => n!).ToList();
+            await using var harness = ConfigHarness.Create(model.Render(model.Cluster, null), options =>
+                {
+                    ConnectThroughPrivateEndpoint(options);
+                    options.KvTimeout = LongKvTimeout;
+                }, mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk);
+            // The open seeds on the first bootstrap endpoint of the newest config.
+            var seedHost = harness.Server.NodeAt(harness.Context.ClusterNodesConfig!
+                .GetBootstrapEndpoints(harness.Options.EnableTls).First());
+            var others = hosts.Where(h => h != seedHost).ToList();
+            Assert.True(seedHost is not null && others.Count == hosts.Count - 1 && others.Count > 0,
+                $"The seed {seedHost} must be one of [{string.Join(", ", hosts)}].");
+            others.ForEach(harness.Server.HangBucketConnections);
+            var kvOnly = new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue);
+
+            var bucket = await harness.OpenBucketAsync(model.Render(model.Bucket(model.Buckets[0]), null)).WaitAsync(Timeout);
+
+            var nodes = bucket.Nodes.ToList();
+            Assert.True(((IBootstrappable)bucket).IsBootstrapped);
+            Assert.Equal(hosts.OrderBy(h => h, StringComparer.Ordinal).ToList(),
+                nodes.Select(n => harness.Server.NodeAt(n.EndPoint) ?? "none").OrderBy(h => h, StringComparer.Ordinal).ToList());
+            Assert.All(nodes.Where(n => harness.Server.NodeAt(n.EndPoint) != seedHost),
+                n => Assert.True(n.IsAwaitingFirstConnection, $"{n.EndPoint} has a connection while its host hangs."));
+            await bucket.WaitUntilReadyAsync(Timeout, new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue)
+                .DesiredState(ClusterState.Degraded)).WaitAsync(Timeout);
+            var degraded = await BucketWaitPassAsync(harness, bucket, kvOnly);
+
+            others.ForEach(harness.Server.Resume);
+            bool EveryNodeConnected() => nodes.All(n => n.ConnectionPool.GetConnections().Any());
+            var connected = await harness.AdvanceUntilAsync(EveryNodeConnected, TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+            Assert.True(connected, $"Not every bucket node connected after {nameof(harness.Server.Resume)}.");
+            await bucket.WaitUntilReadyAsync(Timeout, kvOnly).WaitAsync(Timeout);
+
+            Assert.True(degraded.Readiness.State == ClusterState.Degraded && degraded.KvNodesWithNoConnection == others.Count,
+                $"Only the seed is connected and the wait is {degraded.Readiness.State}, " +
+                $"{WaitUntilReadyEvaluator.Describe(degraded.Report, degraded.Expected, degraded.KvNodesWithNoConnection)}.");
+        }
+
+        // NCBC-4414
+        // The bucket connect to the new node-3 hangs. The map is stored at once, and the next one too. An operation for a
+        // vbucket on a connected node works meanwhile.
+        [Fact]
+        public async Task NCBC4414_BucketMapWithANewNode_IsAppliedWhileTheBucketConnectToItHangs()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
+                mode: ConnectionMode.Real);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.HangBucketConnections(Node3);
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+
+            harness.Publish(withNode3);
+            await harness.DrainAsync(HungNodeDeadline);
+            var node3 = bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
+            var next = BucketMap(12).Node(Node3).VBuckets(1024, replicas: 2);
+            harness.Server.SetMap(next);
+            harness.Publish(next);
+            await harness.DrainAsync(HungNodeDeadline);
+            var getsOnNode0 = harness.Server.ReceivedCount(Node0, OpCode.Get);
+
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
+                bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
+
+            Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
+            Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
+            Assert.True(node3.IsAwaitingFirstConnection);
+            Assert.False(node3.IsDead);
+            Assert.DoesNotContain(Node3, harness.HostsWithBucketConnection(BucketName));
+            Assert.Equal(getsOnNode0 + 1, harness.Server.ReceivedCount(Node0, OpCode.Get));
+        }
+
+        // NCBC-4414
+        // Node-3 leaves the map while its first bucket connects hang. The node is disposed, so its connects stop. Node-3
+        // answers later, and no connection of the node selects the bucket.
+        [Fact]
+        public async Task NCBC4414_NodeThatLeavesTheMapDuringItsFirstConnect_IsDisposedAndItsLateConnectionClosed()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
+                mode: ConnectionMode.Real);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.HangBucketConnections(Node3);
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+            harness.Publish(withNode3);
+            await harness.DrainAsync(HungNodeDeadline);
+            var node3 = bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
+            List<FakeClusterServer.Session> Hung() => harness.Server.ConnectionsOn(Node3).Where(c => c.RepliesHeld > 0).ToList();
+            var minimum = harness.Options.NumKvConnections;
+            Assert.True(await harness.AdvanceUntilAsync(() => Hung().Count == minimum, TimeSpan.Zero).WaitAsync(Timeout),
+                $"{Node3} holds the setup of [{string.Join(", ", Hung())}], not of {minimum} bucket connections.");
+            var hung = Hung();
+
+            var without = BucketMap(12);
+            harness.Server.SetMap(without);
+            harness.Publish(without);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            harness.Server.Resume(Node3);
+            var closed = await harness.AdvanceUntilAsync(() => hung.All(c => c.IsClosed), TimeSpan.Zero).WaitAsync(Timeout);
+            await harness.SettleAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
+            Assert.True(node3.IsDead);
+            Assert.DoesNotContain(bucket.Nodes, n => harness.Server.NodeAt(n.EndPoint) == Node3);
+            Assert.True(closed, $"{Node3} answered, and the connections of the disposed node are [{string.Join(", ", hung)}].");
+            Assert.DoesNotContain(harness.Server.ConnectionsOn(Node3), c => c.Bucket == BucketName);
+        }
+
+        // NCBC-4414
+        // The bucket connect to the new node-3 hangs, so an operation for its vbucket finds no connection and is retried
+        // on the SDK clock. Node-3 answers and the operation reaches it, with no operation timeout.
+        [Fact]
+        public async Task NCBC4414_OperationForANodeWithNoConnectionYet_SucceedsOnceTheNodeConnects()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
+                mode: ConnectionMode.Real);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.HangBucketConnections(Node3);
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+            harness.Publish(withNode3);
+            await harness.DrainAsync(HungNodeDeadline);
+            var node3 = bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
+
+            var get = bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node3));
+            await harness.SettleAsync().WaitAsync(Timeout);
+            Assert.False(get.IsCompleted, $"The get ended before {Node3} answered: {get.Exception?.InnerException?.Message}");
+            harness.Server.Resume(Node3);
+            var done = await harness.AdvanceUntilAsync(() => get.IsCompleted, TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+
+            Assert.True(done, $"The get did not end after {Node3} answered.");
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() => get.WaitAsync(Timeout));
+            Assert.Equal(1, harness.Server.ReceivedCount(Node3, OpCode.Get));
+            Assert.False(node3.IsAwaitingFirstConnection);
         }
 
         private static async Task<WaitUntilReadyPass> BucketWaitPassAsync(ConfigHarness harness, BucketBase bucket,

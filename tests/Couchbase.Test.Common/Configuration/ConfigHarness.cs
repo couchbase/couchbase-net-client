@@ -400,7 +400,24 @@ namespace Couchbase.Test.Common.Configuration
             }
 
             Context.RegisterBucket(bucket);
+            // The other nodes connect in the background. Tests start from a bucket where each is connected.
+            await WaitForFirstConnectsAsync(bucket.Nodes, "bucket").ConfigureAwait(false);
             return bucket;
+        }
+
+        // A fake pool does not retry, so a node whose first connect failed is done too.
+        private static async Task WaitForFirstConnectsAsync(IEnumerable<IClusterNode> nodes, string kind)
+        {
+            var elapsed = Stopwatch.StartNew();
+            while (nodes.Any(n => n.HasKv && n.IsAwaitingFirstConnection && !n.HasFailedFirstConnect))
+            {
+                if (elapsed.Elapsed > SettleLimit)
+                {
+                    throw new TimeoutException($"The {kind} nodes did not connect in {SettleLimit.TotalSeconds} s.");
+                }
+
+                await Task.Delay(PollStep).ConfigureAwait(false);
+            }
         }
 
         public void Publish(ClusterMapBuilder map) => Publish(map.Build());
@@ -666,8 +683,9 @@ namespace Couchbase.Test.Common.Configuration
 
         /// <summary>
         /// Makes node creation throw for the endpoints of this node until <see cref="AllowNodeCreation"/> is called.
-        /// An endpoint that matches no node goes by its host. It covers the awaited creations, the seed and bucket nodes.
-        /// A cluster node of a config apply joins at once and connects in the background, so it is never failed here.
+        /// An endpoint that matches no node goes by its host. It covers the awaited creations, which are the seeds of the
+        /// cluster bootstrap and of a bucket open. A node of a config apply joins at once and connects in the background,
+        /// so it is never failed here.
         /// </summary>
         public void FailNodeCreation(string host) => _nodeFactory.SetFailing(host, failing: true);
 
@@ -691,7 +709,7 @@ namespace Couchbase.Test.Common.Configuration
 
         /// <summary>
         /// Awaited node creation attempts for the endpoints of this node, failed ones included. Goes by host like
-        /// <see cref="FailNodeCreation"/>, and counts no cluster node of a config apply.
+        /// <see cref="FailNodeCreation"/>, and counts no node of a config apply.
         /// </summary>
         public int NodeCreationAttempts(string host) => _nodeFactory.Attempts(host);
 
@@ -948,11 +966,18 @@ namespace Couchbase.Test.Common.Configuration
             public IClusterNode Create(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter) =>
                 CreateAndConnectAsync(endPoint, nodeAdapter).GetAwaiter().GetResult();
 
-            // The SDK creates cluster nodes this way, and they connect in the background. Hold, Fail and Attempts apply to
-            // the awaited creations only, which are the seed and the bucket nodes.
+            // The SDK creates the nodes of a config apply this way, and they connect in the background. Hold, Fail and
+            // Attempts apply to the awaited creations only, which are the seeds.
             public IClusterNode CreateClusterNode(HostEndpointWithPort endPoint, NodeAdapter nodeAdapter)
             {
                 var node = _inner!.CreateClusterNode(endPoint, nodeAdapter);
+                Interlocked.Increment(ref _created);
+                return node;
+            }
+
+            public IClusterNode CreateBucketNode(HostEndpointWithPort endPoint, NodeAdapter nodeAdapter, IBucket owner)
+            {
+                var node = _inner!.CreateBucketNode(endPoint, nodeAdapter, owner);
                 Interlocked.Increment(ref _created);
                 return node;
             }
@@ -962,18 +987,14 @@ namespace Couchbase.Test.Common.Configuration
 
             public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
                 CancellationToken cancellationToken = default) =>
-                CreateAndConnectCoreAsync(endPoint, nodeAdapter, null, false, cancellationToken);
+                CreateAndConnectCoreAsync(endPoint, nodeAdapter, null, cancellationToken);
 
             public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
                 string bucketName, CancellationToken cancellationToken = default) =>
-                CreateAndConnectCoreAsync(endPoint, nodeAdapter, bucketName, false, cancellationToken);
-
-            public Task<IClusterNode> CreateAndConnectAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
-                string bucketName, bool acceptRefusedBucket, CancellationToken cancellationToken = default) =>
-                CreateAndConnectCoreAsync(endPoint, nodeAdapter, bucketName, acceptRefusedBucket, cancellationToken);
+                CreateAndConnectCoreAsync(endPoint, nodeAdapter, bucketName, cancellationToken);
 
             private async Task<IClusterNode> CreateAndConnectCoreAsync(HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter,
-                string? bucketName, bool acceptRefusedBucket, CancellationToken cancellationToken)
+                string? bucketName, CancellationToken cancellationToken)
             {
                 var host = server.NodeAt(endPoint) ?? endPoint.Host;
                 _attempts.AddOrUpdate(host, 1, static (_, count) => count + 1);
@@ -992,8 +1013,8 @@ namespace Couchbase.Test.Common.Configuration
 
                 var node = bucketName is null
                     ? await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, cancellationToken).ConfigureAwait(false)
-                    : await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, bucketName, acceptRefusedBucket,
-                        cancellationToken).ConfigureAwait(false);
+                    : await _inner!.CreateAndConnectAsync(endPoint, nodeAdapter, bucketName, cancellationToken)
+                        .ConfigureAwait(false);
                 Interlocked.Increment(ref _created);
                 return node;
             }

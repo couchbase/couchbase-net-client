@@ -89,6 +89,17 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
+        /// New connections that a bucket node opens to the host hang like <see cref="Hang"/>, until <see cref="Resume"/>.
+        /// Cluster connections and connections through the seed endpoint work, so a bucket open through the seed
+        /// endpoint gets its seed.
+        /// </summary>
+        public void HangBucketConnections(string host)
+        {
+            var state = NetworkHost(host);
+            lock (state.Lock) state.BucketConnectionsHung = true;
+        }
+
+        /// <summary>
         /// While on, a connect that a cluster node opens to the host fails like a refused TCP connect. Bucket connections
         /// and connections through the seed endpoint work, so a bootstrap through the seed endpoint gets its config.
         /// </summary>
@@ -108,8 +119,9 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
-        /// Ends <see cref="Hang"/>, <see cref="HangClusterConnections"/> and <see cref="Stall"/>. Each connection answers
-        /// the requests it holds and sends the notifications it holds, in the order they came.
+        /// Ends <see cref="Hang"/>, <see cref="HangClusterConnections"/>, <see cref="HangBucketConnections"/> and
+        /// <see cref="Stall"/>. Each connection answers the requests it holds and sends the notifications it holds, in
+        /// the order they came.
         /// </summary>
         public void Resume(string host)
         {
@@ -118,6 +130,7 @@ namespace Couchbase.Test.Common.Configuration
             {
                 state.Hung = false;
                 state.ClusterConnectionsHung = false;
+                state.BucketConnectionsHung = false;
                 state.Unstall();
                 foreach (var session in state.Sessions.OfType<StreamSession>())
                 {
@@ -174,7 +187,7 @@ namespace Couchbase.Test.Common.Configuration
 
                 session = new StreamSession(this, state, endPoint, seed, options, Interlocked.Increment(ref _streamsOpened))
                 {
-                    Hung = fromClusterNode && !seed && state.ClusterConnectionsHung
+                    Hung = !seed && (fromClusterNode ? state.ClusterConnectionsHung : state.BucketConnectionsHung)
                 };
                 state.Sessions.Add(session);
             }
@@ -285,6 +298,8 @@ namespace Couchbase.Test.Common.Configuration
             public bool Refused { get; set; }
 
             public bool ClusterConnectionsHung { get; set; }
+
+            public bool BucketConnectionsHung { get; set; }
 
             public bool ClusterConnectionsRefused { get; set; }
 
