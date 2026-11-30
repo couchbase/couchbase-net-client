@@ -1,4 +1,5 @@
 #if NETCOREAPP3_1_OR_GREATER
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -34,22 +35,7 @@ internal class StellarBucketManager : IBucketManager
     public async Task CreateBucketAsync(BucketSettings settings, CreateBucketOptions? options = null)
     {
         var opts = options?.AsReadOnly() ?? CreateBucketOptions.DefaultReadOnly;
-        var createBucketRequest = new CreateBucketRequest
-        {
-            BucketName = settings.Name
-        };
-
-        if (settings.IsSet(nameof(BucketSettings.BucketType))) createBucketRequest.BucketType = settings.BucketType.ToProto();
-        if (settings.IsSet(nameof(BucketSettings.RamQuotaMB))) createBucketRequest.RamQuotaMb = (ulong)settings.RamQuotaMB;
-        if (settings.IsSet(nameof(BucketSettings.NumReplicas))) createBucketRequest.NumReplicas = (uint)settings.NumReplicas;
-        if (settings.IsSet(nameof(BucketSettings.FlushEnabled))) createBucketRequest.FlushEnabled = settings.FlushEnabled;
-        if (settings.IsSet(nameof(BucketSettings.ReplicaIndexes))) createBucketRequest.ReplicaIndexes = settings.ReplicaIndexes;
-        if (settings.IsSet(nameof(BucketSettings.MaxTtl))) createBucketRequest.MaxExpirySecs = (uint)settings.MaxTtl;
-        if (settings.EvictionPolicy.HasValue) createBucketRequest.EvictionMode = settings.EvictionPolicy.Value.ToProto();
-        if (settings.CompressionMode.HasValue) createBucketRequest.CompressionMode = settings.CompressionMode.Value.ToProto();
-        if (settings.StorageBackend.HasValue) createBucketRequest.StorageBackend = settings.StorageBackend.Value.ToProto();
-        if (settings.ConflictResolutionType.HasValue) createBucketRequest.ConflictResolutionType = settings.ConflictResolutionType.Value.ToProto();
-        if (settings.IsSet(nameof(BucketSettings.DurabilityMinimumLevel)) && settings.DurabilityMinimumLevel.TryConvertToProto(out var protoDurability)) createBucketRequest.MinimumDurabilityLevel = protoDurability;
+        var createBucketRequest = BuildCreateBucketRequest(settings);
 
         var stellarRequest = new StellarRequest
         {
@@ -69,18 +55,7 @@ internal class StellarBucketManager : IBucketManager
     public async Task UpdateBucketAsync(BucketSettings settings, UpdateBucketOptions? options = null)
     {
         var opts = options?.AsReadOnly() ?? UpdateBucketOptions.DefaultReadOnly;
-        var updateBucketRequest = new UpdateBucketRequest
-        {
-            BucketName = settings.Name
-        };
-
-        if (settings.IsSet(nameof(BucketSettings.RamQuotaMB))) updateBucketRequest.RamQuotaMb = (ulong)settings.RamQuotaMB;
-        if (settings.IsSet(nameof(BucketSettings.NumReplicas))) updateBucketRequest.NumReplicas = (uint)settings.NumReplicas;
-        if (settings.IsSet(nameof(BucketSettings.FlushEnabled))) updateBucketRequest.FlushEnabled = settings.FlushEnabled;
-        if (settings.IsSet(nameof(BucketSettings.MaxTtl))) updateBucketRequest.MaxExpirySecs = (uint)settings.MaxTtl;
-        if (settings.EvictionPolicy.HasValue) updateBucketRequest.EvictionMode = settings.EvictionPolicy.Value.ToProto();
-        if (settings.CompressionMode.HasValue) updateBucketRequest.CompressionMode = settings.CompressionMode.Value.ToProto();
-        if (settings.IsSet(nameof(BucketSettings.DurabilityMinimumLevel)) && settings.DurabilityMinimumLevel.TryConvertToProto(out var protoDurability)) updateBucketRequest.MinimumDurabilityLevel = protoDurability;
+        var updateBucketRequest = BuildUpdateBucketRequest(settings);
 
         var stellarRequest = new StellarRequest
         {
@@ -133,21 +108,7 @@ internal class StellarBucketManager : IBucketManager
         };
         var response = await _retryHandler.RetryAsync(GrpcCall, stellarRequest).ConfigureAwait(false);
 
-        var buckets = response.Buckets.ToDictionary(bucket => bucket.BucketName, bucket => new BucketSettings
-        {
-            Name = bucket.BucketName,
-            BucketType = bucket.BucketType.ToCore(),
-            RamQuotaMB = (long)bucket.RamQuotaMb,
-            FlushEnabled = bucket.FlushEnabled,
-            NumReplicas = (int)bucket.NumReplicas,
-            ReplicaIndexes = bucket.ReplicaIndexes,
-            ConflictResolutionType = bucket.ConflictResolutionType.ToCore(),
-            EvictionPolicy = bucket.EvictionMode.ToCore(),
-            MaxTtl = (int)bucket.MaxExpirySecs,
-            CompressionMode = bucket.CompressionMode.ToCore(),
-            DurabilityMinimumLevel = bucket.MinimumDurabilityLevel.ToCore(),
-            StorageBackend = bucket.StorageBackend.ToCore()
-        });
+        var buckets = response.Buckets.ToDictionary(bucket => bucket.BucketName, ToBucketSettings);
         return buckets;
 
         async Task<ListBucketsResponse> GrpcCall()
@@ -177,5 +138,85 @@ internal class StellarBucketManager : IBucketManager
 
     public Task FlushBucketAsync(string bucketName, FlushBucketOptions? options = null)=>
         throw ThrowHelper.ThrowFeatureNotAvailableException(nameof(FlushBucketAsync), "Protostellar");
+
+    internal static CreateBucketRequest BuildCreateBucketRequest(BucketSettings settings)
+    {
+        var createBucketRequest = new CreateBucketRequest
+        {
+            BucketName = settings.Name
+        };
+
+        if (settings.IsSet(nameof(BucketSettings.BucketType))) createBucketRequest.BucketType = settings.BucketType.ToProto();
+        if (settings.IsSet(nameof(BucketSettings.RamQuotaMB))) createBucketRequest.RamQuotaMb = (ulong)settings.RamQuotaMB;
+        if (settings.IsSet(nameof(BucketSettings.NumReplicas))) createBucketRequest.NumReplicas = (uint)settings.NumReplicas;
+        if (settings.IsSet(nameof(BucketSettings.FlushEnabled))) createBucketRequest.FlushEnabled = settings.FlushEnabled;
+        if (settings.IsSet(nameof(BucketSettings.ReplicaIndexes))) createBucketRequest.ReplicaIndexes = settings.ReplicaIndexes;
+        if (settings.IsSet(nameof(BucketSettings.MaxTtl))) createBucketRequest.MaxExpirySecs = (uint)settings.MaxTtl;
+        if (settings.EvictionPolicy.HasValue) createBucketRequest.EvictionMode = settings.EvictionPolicy.Value.ToProto();
+        if (settings.CompressionMode.HasValue) createBucketRequest.CompressionMode = settings.CompressionMode.Value.ToProto();
+        if (settings.StorageBackend.HasValue) createBucketRequest.StorageBackend = settings.StorageBackend.Value.ToProto();
+        if (settings.ConflictResolutionType.HasValue) createBucketRequest.ConflictResolutionType = settings.ConflictResolutionType.Value.ToProto();
+        if (settings.IsSet(nameof(BucketSettings.DurabilityMinimumLevel)) && settings.DurabilityMinimumLevel.TryConvertToProto(out var protoDurability)) createBucketRequest.MinimumDurabilityLevel = protoDurability;
+        if (settings.HistoryRetentionCollectionDefault.HasValue) createBucketRequest.HistoryRetentionCollectionDefault = settings.HistoryRetentionCollectionDefault.Value;
+        if (settings.HistoryRetentionBytes.HasValue) createBucketRequest.HistoryRetentionBytes = settings.HistoryRetentionBytes.Value;
+        if (settings.HistoryRetentionDuration.HasValue) createBucketRequest.HistoryRetentionDurationSecs = ToDurationSecs(settings.HistoryRetentionDuration.Value);
+
+        return createBucketRequest;
+    }
+
+    internal static UpdateBucketRequest BuildUpdateBucketRequest(BucketSettings settings)
+    {
+        var updateBucketRequest = new UpdateBucketRequest
+        {
+            BucketName = settings.Name
+        };
+
+        if (settings.IsSet(nameof(BucketSettings.RamQuotaMB))) updateBucketRequest.RamQuotaMb = (ulong)settings.RamQuotaMB;
+        if (settings.IsSet(nameof(BucketSettings.NumReplicas))) updateBucketRequest.NumReplicas = (uint)settings.NumReplicas;
+        if (settings.IsSet(nameof(BucketSettings.FlushEnabled))) updateBucketRequest.FlushEnabled = settings.FlushEnabled;
+        if (settings.IsSet(nameof(BucketSettings.MaxTtl))) updateBucketRequest.MaxExpirySecs = (uint)settings.MaxTtl;
+        if (settings.EvictionPolicy.HasValue) updateBucketRequest.EvictionMode = settings.EvictionPolicy.Value.ToProto();
+        if (settings.CompressionMode.HasValue) updateBucketRequest.CompressionMode = settings.CompressionMode.Value.ToProto();
+        if (settings.IsSet(nameof(BucketSettings.DurabilityMinimumLevel)) && settings.DurabilityMinimumLevel.TryConvertToProto(out var protoDurability)) updateBucketRequest.MinimumDurabilityLevel = protoDurability;
+        if (settings.HistoryRetentionCollectionDefault.HasValue) updateBucketRequest.HistoryRetentionCollectionDefault = settings.HistoryRetentionCollectionDefault.Value;
+        if (settings.HistoryRetentionBytes.HasValue) updateBucketRequest.HistoryRetentionBytes = settings.HistoryRetentionBytes.Value;
+        if (settings.HistoryRetentionDuration.HasValue) updateBucketRequest.HistoryRetentionDurationSecs = ToDurationSecs(settings.HistoryRetentionDuration.Value);
+
+        return updateBucketRequest;
+    }
+
+    internal static BucketSettings ToBucketSettings(ListBucketsResponse.Types.Bucket bucket) => new BucketSettings
+    {
+        Name = bucket.BucketName,
+        BucketType = bucket.BucketType.ToCore(),
+        RamQuotaMB = (long)bucket.RamQuotaMb,
+        FlushEnabled = bucket.FlushEnabled,
+        NumReplicas = (int)bucket.NumReplicas,
+        ReplicaIndexes = bucket.ReplicaIndexes,
+        ConflictResolutionType = bucket.ConflictResolutionType.ToCore(),
+        EvictionPolicy = bucket.EvictionMode.ToCore(),
+        MaxTtl = (int)bucket.MaxExpirySecs,
+        CompressionMode = bucket.CompressionMode.ToCore(),
+        DurabilityMinimumLevel = bucket.MinimumDurabilityLevel.ToCore(),
+        StorageBackend = bucket.StorageBackend.ToCore(),
+        HistoryRetentionCollectionDefault = bucket.HasHistoryRetentionCollectionDefault ? bucket.HistoryRetentionCollectionDefault : null,
+        HistoryRetentionBytes = bucket.HasHistoryRetentionBytes ? bucket.HistoryRetentionBytes : null,
+        HistoryRetentionDuration = bucket.HasHistoryRetentionDurationSecs ? TimeSpan.FromSeconds(bucket.HistoryRetentionDurationSecs) : null
+    };
+
+    /// <summary>
+    /// The proto carries the history retention duration as whole seconds in a uint32.
+    /// </summary>
+    internal static uint ToDurationSecs(TimeSpan duration)
+    {
+        var seconds = duration.TotalSeconds;
+        if (seconds < 0 || seconds > uint.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(BucketSettings.HistoryRetentionDuration), duration,
+                "HistoryRetentionDuration must be between 0 and " + uint.MaxValue + " seconds.");
+        }
+
+        return (uint)seconds;
+    }
 }
 #endif
