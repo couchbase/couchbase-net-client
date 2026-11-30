@@ -20,7 +20,21 @@ public interface IConversationalQuery
     /// </summary>
     /// <typeparam name="T">The type of each row.</typeparam>
     /// <param name="prompt">The natural language prompt.</param>
-    /// <param name="keyspaces">The collections the prompt is about. At least one is required.</param>
+    /// <param name="keyspaces">The keyspaces the prompt is about. At least one is required.</param>
+    /// <param name="options">Optional arguments.</param>
+    /// <returns>The generated statement and the rows, if the statement ran.</returns>
+    /// <exception cref="InvalidArgumentException">The prompt or the keyspace list is empty.</exception>
+    Task<IConversationalResult<T>> QueryAsync<T>(string prompt, IEnumerable<ConversationalKeyspace> keyspaces,
+        ConversationalQueryOptions? options = null);
+
+    /// <summary>
+    /// Sends one prompt. Query generates a statement and runs it if it is eligible.
+    /// The request is sent read-only, so a generated statement cannot change data.
+    /// </summary>
+    /// <typeparam name="T">The type of each row.</typeparam>
+    /// <param name="prompt">The natural language prompt.</param>
+    /// <param name="keyspaces">The collections the prompt is about. At least one is required.
+    /// The SDK reads only the bucket, scope and collection names of each collection.</param>
     /// <param name="options">Optional arguments.</param>
     /// <returns>The generated statement and the rows, if the statement ran.</returns>
     /// <exception cref="InvalidArgumentException">The prompt or the keyspace list is empty.</exception>
@@ -30,7 +44,20 @@ public interface IConversationalQuery
     /// <summary>
     /// Starts a chat on one Query node. The returned <see cref="IChat"/> keeps the model and credential from the options.
     /// </summary>
-    /// <param name="keyspaces">The collections the chat is about. At least one is required.</param>
+    /// <param name="keyspaces">The keyspaces the chat is about. At least one is required.</param>
+    /// <param name="options">Optional arguments.</param>
+    /// <returns>The new chat.</returns>
+    /// <exception cref="InvalidArgumentException">The keyspace list is empty.</exception>
+    /// <exception cref="FeatureNotAvailableException">
+    /// The cluster does not support chats, or Query nodes share one address, for example with Capella Private Link.
+    /// </exception>
+    Task<IChat> BeginChatAsync(IEnumerable<ConversationalKeyspace> keyspaces, BeginChatOptions? options = null);
+
+    /// <summary>
+    /// Starts a chat on one Query node. The returned <see cref="IChat"/> keeps the model and credential from the options.
+    /// </summary>
+    /// <param name="keyspaces">The collections the chat is about. At least one is required.
+    /// The SDK reads only the bucket, scope and collection names of each collection.</param>
     /// <param name="options">Optional arguments.</param>
     /// <returns>The new chat.</returns>
     /// <exception cref="InvalidArgumentException">The keyspace list is empty.</exception>

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.KeyValue;
@@ -18,11 +19,12 @@ internal sealed class ConversationalQuery : IConversationalQuery
     }
 
     public async Task<IConversationalResult<T>> QueryAsync<T>(string prompt,
-        IEnumerable<ICouchbaseCollection> keyspaces, ConversationalQueryOptions? options = null)
+        IEnumerable<ConversationalKeyspace> keyspaces, ConversationalQueryOptions? options = null)
     {
         options ??= new ConversationalQueryOptions();
         var model = ModelParameters.Create(options.ModelValue, options.CredentialValue);
-        var statement = ConversationalStatements.UsingAi(prompt, ToKeyspaces(keyspaces), options.UseKnowledgeValue,
+        ThrowIfNull(keyspaces);
+        var statement = ConversationalStatements.UsingAi(prompt, keyspaces, options.UseKnowledgeValue,
             options.HintValue, options.ExecuteValue, options.OutputValue);
 
         return await SendAsync<T>(_context, statement, options.QueryOptions,
@@ -30,12 +32,23 @@ internal sealed class ConversationalQuery : IConversationalQuery
             .ConfigureAwait(false);
     }
 
-    public async Task<IChat> BeginChatAsync(IEnumerable<ICouchbaseCollection> keyspaces,
+    public async Task<IConversationalResult<T>> QueryAsync<T>(string prompt,
+        IEnumerable<ICouchbaseCollection> keyspaces, ConversationalQueryOptions? options = null)
+    {
+        ThrowIfNull(keyspaces);
+
+        // Lazy, so a null collection fails while the statement is built, after the model checks.
+        var converted = keyspaces.Select(static collection => new ConversationalKeyspace(collection));
+        return await QueryAsync<T>(prompt, converted, options).ConfigureAwait(false);
+    }
+
+    public async Task<IChat> BeginChatAsync(IEnumerable<ConversationalKeyspace> keyspaces,
         BeginChatOptions? options = null)
     {
         options ??= new BeginChatOptions();
         var model = ModelParameters.Create(options.ModelValue, options.CredentialValue);
-        var statement = ConversationalStatements.BeginChat(ToKeyspaces(keyspaces), options.UseKnowledgeValue,
+        ThrowIfNull(keyspaces);
+        var statement = ConversationalStatements.BeginChat(keyspaces, options.UseKnowledgeValue,
             options.InactivityTimeoutValue);
 
         ThrowIfChatsUnavailable(_context);
@@ -52,6 +65,14 @@ internal sealed class ConversationalQuery : IConversationalQuery
         }
 
         return new Chat(_context, chatId, target, model);
+    }
+
+    public async Task<IChat> BeginChatAsync(IEnumerable<ICouchbaseCollection> keyspaces,
+        BeginChatOptions? options = null)
+    {
+        ThrowIfNull(keyspaces);
+        var converted = keyspaces.Select(static collection => new ConversationalKeyspace(collection));
+        return await BeginChatAsync(converted, options).ConfigureAwait(false);
     }
 
     public IChat AttachChat(ChatHandle handle, AttachChatOptions? options = null)
@@ -108,26 +129,12 @@ internal sealed class ConversationalQuery : IConversationalQuery
         return nodeUuid;
     }
 
-    private static List<(string Bucket, string Scope, string Collection)> ToKeyspaces(
-        IEnumerable<ICouchbaseCollection> collections)
+    private static void ThrowIfNull(object? keyspaces)
     {
-        if (collections is null)
+        if (keyspaces is null)
         {
             ThrowHelper.ThrowInvalidArgumentException("The keyspaces cannot be null.");
         }
-
-        var keyspaces = new List<(string Bucket, string Scope, string Collection)>();
-        foreach (var collection in collections)
-        {
-            if (collection is null)
-            {
-                ThrowHelper.ThrowInvalidArgumentException("A keyspace cannot be null.");
-            }
-
-            keyspaces.Add((collection.Scope.Bucket.Name, collection.Scope.Name, collection.Name));
-        }
-
-        return keyspaces;
     }
 }
 

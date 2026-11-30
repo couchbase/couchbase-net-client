@@ -9,7 +9,7 @@ using Couchbase.Core.Retry;
 namespace Couchbase.Query.Conversational;
 
 /// <summary>
-/// Optional arguments for <see cref="IConversationalQuery.BeginChatAsync"/>.
+/// Optional arguments for the BeginChatAsync methods of <see cref="IConversationalQuery"/>.
 /// </summary>
 [InterfaceStability(Level.Volatile)]
 public sealed class BeginChatOptions

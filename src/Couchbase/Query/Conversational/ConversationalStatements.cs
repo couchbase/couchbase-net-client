@@ -26,7 +26,7 @@ internal static class ConversationalStatements
     };
 
     // Knowledge is sent only when set, because Query 8.0 rejects unknown WITH keys.
-    public static string UsingAi(string prompt, IEnumerable<(string Bucket, string Scope, string Collection)> keyspaces,
+    public static string UsingAi(string prompt, IEnumerable<ConversationalKeyspace> keyspaces,
         bool? knowledge = null, string? hint = null, bool? execute = null, ConversationalOutput? output = null)
     {
         ThrowIfNoPrompt(prompt);
@@ -40,7 +40,7 @@ internal static class ConversationalStatements
         return $"USING AI WITH {WriteWith(hint: hint, execute: execute, output: output)} {prompt}";
     }
 
-    public static string BeginChat(IEnumerable<(string Bucket, string Scope, string Collection)> keyspaces,
+    public static string BeginChat(IEnumerable<ConversationalKeyspace> keyspaces,
         bool? knowledge = null, TimeSpan? timeout = null)
     {
         long? timeoutSeconds = null;
@@ -62,7 +62,7 @@ internal static class ConversationalStatements
     public static string PauseChat(bool? summarize = null) =>
         summarize is null ? "PAUSE CHAT" : "PAUSE CHAT WITH " + WriteWith(summarize: summarize);
 
-    private static string WriteWith(IEnumerable<(string Bucket, string Scope, string Collection)>? keyspaces = null,
+    private static string WriteWith(IEnumerable<ConversationalKeyspace>? keyspaces = null,
         bool? knowledge = null, string? hint = null, bool? execute = null, ConversationalOutput? output = null,
         long? timeoutSeconds = null, bool? summarize = null)
     {
@@ -74,8 +74,14 @@ internal static class ConversationalStatements
             {
                 writer.WriteStartArray("keyspaces");
                 var count = 0;
-                foreach (var (bucket, scope, collection) in keyspaces)
+                foreach (var keyspace in keyspaces)
                 {
+                    if (keyspace is null)
+                    {
+                        ThrowHelper.ThrowInvalidArgumentException("A keyspace cannot be null.");
+                    }
+
+                    var (bucket, scope, collection) = keyspace;
                     if (string.IsNullOrEmpty(bucket) || string.IsNullOrEmpty(scope) || string.IsNullOrEmpty(collection))
                     {
                         ThrowHelper.ThrowInvalidArgumentException("Keyspace bucket, scope and collection names cannot be null or empty.");

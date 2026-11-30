@@ -9,7 +9,7 @@ using Couchbase.Core.Retry;
 namespace Couchbase.Query.Conversational;
 
 /// <summary>
-/// Optional arguments for <see cref="IConversationalQuery.QueryAsync{T}"/>.
+/// Optional arguments for the QueryAsync methods of <see cref="IConversationalQuery"/>.
 /// </summary>
 [InterfaceStability(Level.Volatile)]
 public sealed class ConversationalQueryOptions

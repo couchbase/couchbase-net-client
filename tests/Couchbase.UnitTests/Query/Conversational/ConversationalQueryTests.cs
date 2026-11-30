@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,6 +21,8 @@ namespace Couchbase.UnitTests.Query.Conversational;
 public class ConversationalQueryTests
 {
     private static readonly ICouchbaseCollection[] Hotels = { Collection("travel-sample", "inventory", "hotel") };
+
+    private static readonly ConversationalKeyspace[] HotelKeyspaces = { new("travel-sample", "inventory", "hotel") };
 
     #region QueryAsync
 
@@ -184,11 +187,52 @@ public class ConversationalQueryTests
         var context = WithNodes("uuid-a");
         var query = new ConversationalQuery(context);
 
-        await Assert.ThrowsAsync<InvalidArgumentException>(() => query.QueryAsync<dynamic>("count hotels", null!));
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            query.QueryAsync<dynamic>("count hotels", (IEnumerable<ICouchbaseCollection>)null!));
         await Assert.ThrowsAsync<InvalidArgumentException>(() =>
             query.QueryAsync<dynamic>("count hotels", new ICouchbaseCollection[] { null! }));
 
         Assert.Empty(context.Requests);
+    }
+
+    [Fact]
+    public async Task QueryAsync_EmptyConversationalKeyspaces_ThrowsBeforeSending()
+    {
+        var context = WithNodes("uuid-a");
+
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            new ConversationalQuery(context).QueryAsync<dynamic>("count hotels",
+                Array.Empty<ConversationalKeyspace>()));
+
+        Assert.Empty(context.Requests);
+    }
+
+    [Fact]
+    public async Task QueryAsync_NullConversationalKeyspace_ThrowsBeforeSending()
+    {
+        var context = WithNodes("uuid-a");
+        var query = new ConversationalQuery(context);
+
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            query.QueryAsync<dynamic>("count hotels", (IEnumerable<ConversationalKeyspace>)null!));
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            query.QueryAsync<dynamic>("count hotels", new ConversationalKeyspace[] { null! }));
+
+        Assert.Empty(context.Requests);
+    }
+
+    [Fact]
+    public async Task QueryAsync_KeyspaceAndCollectionOverloads_SendTheSameKeyspaces()
+    {
+        var context = WithNodes("uuid-a");
+        var query = new ConversationalQuery(context);
+
+        (await query.QueryAsync<dynamic>("count hotels", HotelKeyspaces)).Dispose();
+        (await query.QueryAsync<dynamic>("count hotels", Hotels)).Dispose();
+
+        Assert.Equal(2, context.Requests.Count);
+        Assert.All(context.Requests, r => Assert.Equal(
+            """USING AI WITH {"keyspaces":["`travel-sample`.`inventory`.`hotel`"]} count hotels""", r.Statement));
     }
 
     [Fact]
@@ -443,6 +487,59 @@ public class ConversationalQueryTests
             new ConversationalQuery(context).BeginChatAsync(Array.Empty<ICouchbaseCollection>()));
 
         Assert.Empty(context.Requests);
+    }
+
+    [Fact]
+    public async Task BeginChatAsync_NullKeyspace_ThrowsBeforeSending()
+    {
+        var context = WithNodes("uuid-a");
+        var query = new ConversationalQuery(context);
+
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            query.BeginChatAsync((IEnumerable<ICouchbaseCollection>)null!));
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            query.BeginChatAsync(new ICouchbaseCollection[] { null! }));
+
+        Assert.Empty(context.Requests);
+    }
+
+    [Fact]
+    public async Task BeginChatAsync_EmptyConversationalKeyspaces_ThrowsBeforeSending()
+    {
+        var context = WithNodes("uuid-a");
+
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            new ConversationalQuery(context).BeginChatAsync(Array.Empty<ConversationalKeyspace>()));
+
+        Assert.Empty(context.Requests);
+    }
+
+    [Fact]
+    public async Task BeginChatAsync_NullConversationalKeyspace_ThrowsBeforeSending()
+    {
+        var context = WithNodes("uuid-a");
+        var query = new ConversationalQuery(context);
+
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            query.BeginChatAsync((IEnumerable<ConversationalKeyspace>)null!));
+        await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+            query.BeginChatAsync(new ConversationalKeyspace[] { null! }));
+
+        Assert.Empty(context.Requests);
+    }
+
+    [Fact]
+    public async Task BeginChatAsync_KeyspaceAndCollectionOverloads_SendTheSameKeyspaces()
+    {
+        var context = WithNodes("uuid-a").Respond(BeginChatSuccess).Respond(BeginChatSuccess);
+        var query = new ConversationalQuery(context);
+
+        await query.BeginChatAsync(HotelKeyspaces);
+        await query.BeginChatAsync(Hotels);
+
+        Assert.Equal(2, context.Requests.Count);
+        Assert.All(context.Requests, r => Assert.Equal(
+            """BEGIN CHAT WITH {"keyspaces":["`travel-sample`.`inventory`.`hotel`"]}""", r.Statement));
     }
 
     [Fact]

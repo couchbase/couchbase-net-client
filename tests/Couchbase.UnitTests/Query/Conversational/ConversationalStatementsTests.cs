@@ -9,7 +9,7 @@ namespace Couchbase.UnitTests.Query.Conversational;
 
 public class ConversationalStatementsTests
 {
-    private static readonly (string, string, string)[] Hotel = { ("travel-sample", "inventory", "hotel") };
+    private static readonly ConversationalKeyspace[] Hotel = { new("travel-sample", "inventory", "hotel") };
 
     private const string HotelJson = "\"keyspaces\":[\"`travel-sample`.`inventory`.`hotel`\"]";
 
@@ -44,8 +44,8 @@ public class ConversationalStatementsTests
     {
         var keyspaces = new[]
         {
-            ("travel-sample", "inventory", "hotel"),
-            ("my`bucket", "_default", "`_default`")
+            new ConversationalKeyspace("travel-sample", "inventory", "hotel"),
+            new ConversationalKeyspace("my`bucket", "_default", "`_default`")
         };
 
         Assert.Equal(
@@ -97,9 +97,17 @@ public class ConversationalStatementsTests
     [Fact]
     public void Keyspaces_Empty_Throws()
     {
-        var none = Array.Empty<(string, string, string)>();
+        var none = Array.Empty<ConversationalKeyspace>();
         Assert.Throws<InvalidArgumentException>(() => ConversationalStatements.UsingAi("list hotels", none));
         Assert.Throws<InvalidArgumentException>(() => ConversationalStatements.BeginChat(none));
+    }
+
+    [Fact]
+    public void Keyspaces_NullElement_Throws()
+    {
+        var keyspaces = new ConversationalKeyspace[] { null! };
+        Assert.Throws<InvalidArgumentException>(() => ConversationalStatements.UsingAi("list hotels", keyspaces));
+        Assert.Throws<InvalidArgumentException>(() => ConversationalStatements.BeginChat(keyspaces));
     }
 
     [Theory]
@@ -108,7 +116,7 @@ public class ConversationalStatementsTests
     [InlineData("travel-sample", "inventory", "")]
     public void Keyspaces_EmptyName_Throws(string bucket, string? scope, string collection)
     {
-        var keyspaces = new[] { (bucket, scope!, collection) };
+        var keyspaces = new[] { new ConversationalKeyspace(bucket, scope!, collection) };
         Assert.Throws<InvalidArgumentException>(() => ConversationalStatements.UsingAi("list hotels", keyspaces));
         Assert.Throws<InvalidArgumentException>(() => ConversationalStatements.BeginChat(keyspaces));
     }
