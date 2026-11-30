@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -9,7 +10,6 @@ using Couchbase.FitPerformer.Utils;
 using Couchbase.FitPerformer.Utils.Options;
 using Couchbase.FitPerformer.Utils.Results;
 using Couchbase.Grpc.Protocol.Shared;
-using Couchbase.KeyValue;
 using Couchbase.Query.Conversational;
 using Google.Protobuf;
 using Google.Protobuf.Collections;
@@ -34,7 +34,7 @@ public static class ConversationalQueryHelper
             case Proto.Command.CommandOneofCase.Query:
             {
                 var request = command.Query;
-                var keyspaces = await GetKeyspacesAsync(request.Keyspaces, connection).ConfigureAwait(false);
+                var keyspaces = ToKeyspaces(request.Keyspaces);
                 var call = new QueryCall(conversationalQuery, request.Prompt, keyspaces, ConvertOptions(request.Options, spans));
                 await ReadResultAsync(call, request.ContentAs, result, returnResult).ConfigureAwait(false);
                 break;
@@ -42,7 +42,7 @@ public static class ConversationalQueryHelper
             case Proto.Command.CommandOneofCase.BeginChat:
             {
                 var request = command.BeginChat;
-                var keyspaces = await GetKeyspacesAsync(request.Keyspaces, connection).ConfigureAwait(false);
+                var keyspaces = ToKeyspaces(request.Keyspaces);
                 var options = ConvertOptions(request.Options, spans);
                 var chat = await Timed(result, () => options is null
                     ? conversationalQuery.BeginChatAsync(keyspaces)
@@ -131,7 +131,7 @@ public static class ConversationalQueryHelper
     }
 
     private sealed record QueryCall(IConversationalQuery ConversationalQuery, string Prompt,
-        IReadOnlyList<ICouchbaseCollection> Keyspaces, ConversationalQueryOptions? Options) : IRowsCall
+        IReadOnlyList<ConversationalKeyspace> Keyspaces, ConversationalQueryOptions? Options) : IRowsCall
     {
         public Task<IConversationalResult<T>> RunAsync<T>() => Options is null
             ? ConversationalQuery.QueryAsync<T>(Prompt, Keyspaces)
@@ -215,19 +215,8 @@ public static class ConversationalQueryHelper
     private static void SetResult(RunResult result, Proto.Result value) =>
         result.Sdk = new SdkResult { ConversationalQueryResult = value };
 
-    private static async Task<IReadOnlyList<ICouchbaseCollection>> GetKeyspacesAsync(
-        RepeatedField<Collection> keyspaces, ClusterConnection connection)
-    {
-        var collections = new List<ICouchbaseCollection>(keyspaces.Count);
-        foreach (var keyspace in keyspaces)
-        {
-            collections.Add(await connection
-                .GetCollectionAsync(keyspace.BucketName, keyspace.ScopeName, keyspace.CollectionName)
-                .ConfigureAwait(false));
-        }
-
-        return collections;
-    }
+    private static List<ConversationalKeyspace> ToKeyspaces(RepeatedField<Collection> keyspaces) =>
+        keyspaces.Select(k => new ConversationalKeyspace(k.BucketName, k.ScopeName, k.CollectionName)).ToList();
 
     private static Proto.ConversationalQueryMetaData ConvertMetaData(ConversationalMetaData metaData)
     {
