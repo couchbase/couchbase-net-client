@@ -214,6 +214,8 @@ internal class StellarQueryIndexManager : IQueryIndexManager
         // manager_query_wait_for_index_online span (db.operation WaitForIndexOnline) for each index.
         using var span = _stellarCluster.ManagerSpan(OuterRequestSpans.ManagerSpan.Query.WatchIndexes,
             OuterRequestSpans.ServiceSpan.N1QLQuery, null, options?.RequestSpanValue);
+        // Each WaitForIndexOnlineAsync adds its request before its first await, and Task.WhenAll starts them one
+        // at a time on this thread, so the list needs no lock. The finally block reads it after every task is done.
         var requests = new List<StellarRequest>();
         try
         {
@@ -228,10 +230,7 @@ internal class StellarQueryIndexManager : IQueryIndexManager
         finally
         {
             uint retries = 0;
-            lock (requests)
-            {
-                foreach (var request in requests) retries += request.Attempts;
-            }
+            foreach (var request in requests) retries += request.Attempts;
             span.SetAttribute(OuterRequestSpans.Attributes.Retries, retries);
         }
 
@@ -252,10 +251,7 @@ internal class StellarQueryIndexManager : IQueryIndexManager
                 Token = opts.TokenValue,
                 Timeout = opts.TimeoutValue
             };
-            lock (requests)
-            {
-                requests.Add(request);
-            }
+            requests.Add(request);
 
             async Task<WaitForIndexOnlineResponse> GrpcCall() =>
                 await _stellarQueryAdminClient.WaitForIndexOnlineAsync(protoRequest,
