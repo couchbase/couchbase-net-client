@@ -184,7 +184,7 @@ namespace Couchbase.FitPerformer
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkPrefilterVectorSearch);
                 // SdkCouchbase2Observability is not declared. With it, the driver runs the couchbase2
                 // observability tests, which also need a span from the CNG gateway. The fit-cli CNG
-                // environment does not export gateway spans, so those tests cannot pass yet.
+                // environment does not export gateway spans, so those tests cannot pass yet. Tracked in NCBC-4436.
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkObservabilityRfcRev24);
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkStableOtelSemanticConventions);
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SupportsAuthenticator);
