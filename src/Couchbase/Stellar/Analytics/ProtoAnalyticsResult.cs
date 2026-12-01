@@ -26,7 +26,7 @@ public class ProtoAnalyticsResult<T> : IAnalyticsResult<T>
     private readonly List<T> _tempResults = new();
     private bool _hasReadHeader;
     private bool _firstResponseHadRows;
-    private IRequestSpan? _span;
+    private readonly StreamSpan _span = new();
     private volatile bool _disposed;
 
     public ProtoAnalyticsResult(AsyncServerStreamingCall<AnalyticsQueryResponse> streamingAnalyticsResponse, ITypeSerializer serializer, Func<Exception, Exception> mapMidStreamError)
@@ -42,7 +42,7 @@ public class ProtoAnalyticsResult<T> : IAnalyticsResult<T>
         _disposed = true;
         _streamingAnalyticsResponse.Dispose();
         // After the call is disposed, so that the gRPC span ends first.
-        EndSpan();
+        _span.End();
     }
 
     /// <summary>
@@ -51,25 +51,10 @@ public class ProtoAnalyticsResult<T> : IAnalyticsResult<T>
     /// </summary>
     internal void EndSpanWhenStreamCloses(IRequestSpan span)
     {
-        _span = span;
-        // The stream is already closed if the first read found its end.
-        if (_disposed || (_hasReadHeader && !_firstResponseHadRows))
-        {
-            EndSpan();
-        }
+        // The stream has already closed if the result was disposed, or if the first read found its end.
+        _span.Attach(span, _disposed || (_hasReadHeader && !_firstResponseHadRows));
     }
 
-    private void EndSpan()
-    {
-        var span = Interlocked.Exchange(ref _span, null);
-        if (span != null)
-        {
-            StreamSpan.EndKeepingCurrentActivity(span);
-        }
-    }
-
-    // The retry handler set the status to Ok when the first response arrived.
-    private void MarkSpanFailed() => Volatile.Read(ref _span)?.SetStatus(RequestSpanStatusCode.Error);
 
     /// <summary>
     /// Reads the first streamed response. This runs under the retry orchestrator (called from
@@ -121,7 +106,7 @@ public class ProtoAnalyticsResult<T> : IAnalyticsResult<T>
         // If the first read reported end-of-stream there is nothing more to enumerate.
         if (!_firstResponseHadRows)
         {
-            EndSpan();
+            _span.End();
             yield break;
         }
 
@@ -143,7 +128,7 @@ public class ProtoAnalyticsResult<T> : IAnalyticsResult<T>
                 catch (Exception e)
                 {
                     streamClosed = true;
-                    MarkSpanFailed();
+                    _span.Fail();
                     if (e is RpcException || StellarRetryHandler.IsTransientTransportException(e))
                     {
                         throw _mapMidStreamError(e);
@@ -180,7 +165,7 @@ public class ProtoAnalyticsResult<T> : IAnalyticsResult<T>
         {
             if (streamClosed)
             {
-                EndSpan();
+                _span.End();
             }
         }
     }

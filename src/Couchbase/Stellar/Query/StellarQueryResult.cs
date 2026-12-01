@@ -28,7 +28,7 @@ internal class StellarQueryResult<T> : IQueryResult<T>
     private readonly List<T> _tempResults = new();
     private bool _hasReadHeader;
     private volatile bool _disposed;
-    private IRequestSpan? _span;
+    private readonly StreamSpan _span = new();
 
     public StellarQueryResult(AsyncServerStreamingCall<QueryResponse> streamingQueryResponse, ITypeSerializer serializer, Func<Exception, Exception> mapMidStreamError)
     {
@@ -45,7 +45,7 @@ internal class StellarQueryResult<T> : IQueryResult<T>
             _streamingQueryResponse.Dispose();
         }
         // After the call is disposed, so that the gRPC span ends first.
-        EndSpan();
+        _span.End();
     }
 
     /// <summary>
@@ -54,24 +54,10 @@ internal class StellarQueryResult<T> : IQueryResult<T>
     /// </summary>
     internal void EndSpanWhenStreamCloses(IRequestSpan span)
     {
-        _span = span;
-        if (_disposed)
-        {
-            EndSpan();
-        }
+        // The stream has already closed if the result was disposed.
+        _span.Attach(span, _disposed);
     }
 
-    private void EndSpan()
-    {
-        var span = Interlocked.Exchange(ref _span, null);
-        if (span != null)
-        {
-            StreamSpan.EndKeepingCurrentActivity(span);
-        }
-    }
-
-    // The retry handler set the status to Ok when the first response arrived.
-    private void MarkSpanFailed() => Volatile.Read(ref _span)?.SetStatus(RequestSpanStatusCode.Error);
 
     private bool ProfileIsNull(ByteString profile)
     {
@@ -146,7 +132,7 @@ internal class StellarQueryResult<T> : IQueryResult<T>
                 catch (Exception e)
                 {
                     streamClosed = true;
-                    MarkSpanFailed();
+                    _span.Fail();
                     if (e is RpcException || StellarRetryHandler.IsTransientTransportException(e))
                     {
                         throw _mapMidStreamError(e);
@@ -179,7 +165,7 @@ internal class StellarQueryResult<T> : IQueryResult<T>
         {
             if (streamClosed)
             {
-                EndSpan();
+                _span.End();
             }
         }
     }
