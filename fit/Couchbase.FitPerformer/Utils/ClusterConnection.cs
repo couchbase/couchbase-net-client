@@ -47,6 +47,9 @@ namespace Couchbase.FitPerformer.Utils
         private const int MaxConnectRetries = 3;
         private static readonly TimeSpan ConnectRetryInterval = TimeSpan.FromSeconds(5);
 
+        // Room for several range scans of 1024 vbuckets before the exporter catches up.
+        private const int TracingBatchQueueSize = 65536;
+
         public async Task<IBucket> GetBucketAsync(string name)
         {
             return await Cluster.BucketAsync(name).ConfigureAwait(false);
@@ -357,9 +360,6 @@ namespace Couchbase.FitPerformer.Utils
                 .Build();
         }
 
-        // Room for several range scans of 1024 vbuckets before the exporter catches up.
-        private const int TracingBatchQueueSize = 65536;
-
         private static void CreateTracerProvider(TracingConfig config, ResourceBuilder resources)
         {
             var epsilon = 0.00001;
@@ -380,11 +380,7 @@ namespace Couchbase.FitPerformer.Utils
                     options.Endpoint = new System.Uri(config.EndpointHostname);
                     options.ExportProcessorType =
                         config.Batching ? ExportProcessorType.Batch : ExportProcessorType.Simple;
-                    // The batch processor drops spans when its queue is full, and the default queue
-                    // holds 2048 spans. A range scan makes about 4 spans per vbucket (4100 on Linux)
-                    // in under a second, so the default queue lost spans and the driver found children
-                    // with no parent. Like the other performers, also export at the interval the
-                    // driver asks for instead of the 5 second default.
+                    // The batch processor drops spans when the queue is full, and a range scan makes about 4 per vbucket.
                     options.BatchExportProcessorOptions.MaxQueueSize = TracingBatchQueueSize;
                     if (config.ExportEveryMillis > 0)
                     {
