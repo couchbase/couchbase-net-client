@@ -1290,7 +1290,7 @@ namespace Couchbase
 
             //set the tracer to be used
             //If the tracer is not NoopRequestTracer, wrap it in order to add ClusterLabels if provided by the cluster configs
-            this.AddClusterService(TracingOptions is { Enabled: true, RequestTracer: not NoopRequestTracer } ? new RequestTracerWrapper(TracingOptions.RequestTracer, null) : NoopRequestTracer.Instance);
+            this.AddClusterService(RequestTracerWrapper.Create(this));
 
             #endregion
 

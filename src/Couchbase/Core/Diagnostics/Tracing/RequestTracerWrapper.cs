@@ -9,14 +9,22 @@ internal sealed class RequestTracerWrapper(IRequestTracer innerTracer, ClusterCo
     internal ObservabilitySemanticConvention Convention { get; private set; } = ResolveConvention(clusterContext);
 
     /// <summary>
-    /// Wraps <paramref name="innerTracer"/> with a fixed convention, for a cluster that has no
-    /// <see cref="ClusterContext"/> (the Stellar cluster).
+    /// Wraps <paramref name="innerTracer"/> with <paramref name="convention"/> until a <see cref="ClusterContext"/> is set.
     /// </summary>
     internal RequestTracerWrapper(IRequestTracer innerTracer, ObservabilitySemanticConvention convention)
         : this(innerTracer, null)
     {
         Convention = convention;
     }
+
+    /// <summary>
+    /// The tracer for <paramref name="options"/>: the configured tracer wrapped with the configured convention, or
+    /// <see cref="NoopRequestTracer"/>. Classic and couchbase2 clusters both use this.
+    /// </summary>
+    internal static IRequestTracer Create(ClusterOptions options) =>
+        options.TracingOptions is { Enabled: true, RequestTracer: not NoopRequestTracer }
+            ? new RequestTracerWrapper(options.TracingOptions.RequestTracer, options.ObservabilitySemanticConvention)
+            : NoopRequestTracer.Instance;
 
     /// <summary>
     /// Re-resolves the Convention from ClusterContext. Call once after ClusterContext is assigned.

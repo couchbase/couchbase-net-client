@@ -19,6 +19,7 @@ using Couchbase.Stellar;
 using Couchbase.Stellar.Core;
 using Couchbase.Stellar.Search;
 using Couchbase.Stellar.Util;
+using Microsoft.Extensions.DependencyInjection;
 using Couchbase.UnitTests.Utils;
 using Grpc.Core;
 using Grpc.Net.Client;
@@ -168,13 +169,13 @@ public class ClusterTests
       [InlineData(ObservabilitySemanticConvention.Legacy)]
       [InlineData(ObservabilitySemanticConvention.Modern)]
       [InlineData(ObservabilitySemanticConvention.Both)]
-      public void CreateRequestTracer_Wraps_Tracer_With_Configured_Convention(ObservabilitySemanticConvention convention)
+      public void RequestTracerWrapper_Create_Wraps_Tracer_With_Configured_Convention(ObservabilitySemanticConvention convention)
       {
           var inner = new Mock<IRequestTracer>().Object;
           var options = new ClusterOptions { ObservabilitySemanticConvention = convention };
           options.TracingOptions.RequestTracer = inner;
 
-          var tracer = StellarCluster.CreateRequestTracer(options);
+          var tracer = RequestTracerWrapper.Create(options);
 
           var wrapper = Assert.IsType<RequestTracerWrapper>(tracer);
           Assert.Same(inner, wrapper.InnerTracer);
@@ -182,26 +183,38 @@ public class ClusterTests
       }
 
       [Fact]
-      public void CreateRequestTracer_Returns_Noop_When_Tracing_Disabled()
+      public void ServiceProvider_Tracer_Has_Configured_Convention()
+      {
+          // StellarCluster takes its tracer from this provider, so there is only one wrapper.
+          var options = new ClusterOptions { ObservabilitySemanticConvention = ObservabilitySemanticConvention.Modern };
+          options.TracingOptions.RequestTracer = new Mock<IRequestTracer>().Object;
+
+          var tracer = options.BuildServiceProvider().GetRequiredService<IRequestTracer>();
+
+          Assert.Equal(ObservabilitySemanticConvention.Modern, Assert.IsType<RequestTracerWrapper>(tracer).Convention);
+      }
+
+      [Fact]
+      public void RequestTracerWrapper_Create_Returns_Noop_When_Tracing_Disabled()
       {
           var options = new ClusterOptions();
           options.TracingOptions.RequestTracer = new Mock<IRequestTracer>().Object;
           options.TracingOptions.Enabled = false;
 
-          Assert.Same(NoopRequestTracer.Instance, StellarCluster.CreateRequestTracer(options));
+          Assert.Same(NoopRequestTracer.Instance, RequestTracerWrapper.Create(options));
       }
 
       [Fact]
-      public void CreateRequestTracer_Returns_Noop_For_Noop_Tracer()
+      public void RequestTracerWrapper_Create_Returns_Noop_For_Noop_Tracer()
       {
           var options = new ClusterOptions();
           options.TracingOptions.RequestTracer = NoopRequestTracer.Instance;
 
-          Assert.Same(NoopRequestTracer.Instance, StellarCluster.CreateRequestTracer(options));
+          Assert.Same(NoopRequestTracer.Instance, RequestTracerWrapper.Create(options));
       }
 
       [Fact]
-      public void CreateRequestTracer_Modern_Span_Gets_Db_System_Name()
+      public void RequestTracerWrapper_Create_Modern_Span_Gets_Db_System_Name()
       {
           // The FIT driver asserts db.system.name = couchbase on couchbase2 spans when the
           // stable convention is selected (NCBC-4429).
@@ -215,7 +228,7 @@ public class ClusterTests
           var options = new ClusterOptions { ObservabilitySemanticConvention = ObservabilitySemanticConvention.Modern };
           options.TracingOptions.RequestTracer = inner.Object;
 
-          var span = StellarCluster.CreateRequestTracer(options).RequestSpan("replace");
+          var span = RequestTracerWrapper.Create(options).RequestSpan("replace");
           span.SetAttribute(OuterRequestSpans.Attributes.System.Key, OuterRequestSpans.Attributes.System.Value);
 
           Assert.Equal("couchbase", attributes["db.system.name"]);
