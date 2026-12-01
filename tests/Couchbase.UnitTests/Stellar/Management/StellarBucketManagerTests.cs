@@ -1,9 +1,11 @@
 #if NETCOREAPP3_1_OR_GREATER
 using System;
+using Couchbase.Core.Exceptions;
 using Couchbase.Management.Buckets;
 using Couchbase.Protostellar.Admin.Bucket.V1;
 using Couchbase.Stellar.Management.Buckets;
 using Xunit;
+using StorageBackend = Couchbase.Protostellar.Admin.Bucket.V1.StorageBackend;
 
 namespace Couchbase.UnitTests.Stellar.Management;
 
@@ -78,6 +80,7 @@ public class StellarBucketManagerTests
         var bucket = new ListBucketsResponse.Types.Bucket
         {
             BucketName = "default",
+            StorageBackend = StorageBackend.Magma,
             HistoryRetentionCollectionDefault = false,
             HistoryRetentionBytes = ulong.MaxValue,
             HistoryRetentionDurationSecs = 3600
@@ -101,6 +104,52 @@ public class StellarBucketManagerTests
     }
 
     [Fact]
+    public void Couchstore_Bucket_Can_Be_Read_Then_Updated_Without_History_Retention()
+    {
+        // The gateway sets the history fields on every bucket, with zeros for Couchstore.
+        var bucket = new ListBucketsResponse.Types.Bucket
+        {
+            BucketName = "default",
+            StorageBackend = StorageBackend.Couchstore,
+            HistoryRetentionCollectionDefault = true,
+            HistoryRetentionBytes = 0,
+            HistoryRetentionDurationSecs = 0
+        };
+
+        var settings = StellarBucketManager.ToBucketSettings(bucket);
+        Assert.Null(settings.HistoryRetentionCollectionDefault);
+        Assert.Null(settings.HistoryRetentionBytes);
+        Assert.Null(settings.HistoryRetentionDuration);
+
+        settings.RamQuotaMB = 256;
+        var update = StellarBucketManager.BuildUpdateBucketRequest(settings);
+        Assert.False(update.HasHistoryRetentionCollectionDefault);
+        Assert.False(update.HasHistoryRetentionBytes);
+        Assert.False(update.HasHistoryRetentionDurationSecs);
+    }
+
+    [Fact]
+    public void Magma_Bucket_Keeps_Zero_History_Retention_On_Read_Then_Update()
+    {
+        var bucket = new ListBucketsResponse.Types.Bucket
+        {
+            BucketName = "default",
+            StorageBackend = StorageBackend.Magma,
+            HistoryRetentionCollectionDefault = true,
+            HistoryRetentionBytes = 0,
+            HistoryRetentionDurationSecs = 0
+        };
+
+        var update = StellarBucketManager.BuildUpdateBucketRequest(StellarBucketManager.ToBucketSettings(bucket));
+
+        Assert.True(update.HistoryRetentionCollectionDefault);
+        Assert.True(update.HasHistoryRetentionBytes);
+        Assert.Equal(0UL, update.HistoryRetentionBytes);
+        Assert.True(update.HasHistoryRetentionDurationSecs);
+        Assert.Equal(0U, update.HistoryRetentionDurationSecs);
+    }
+
+    [Fact]
     public void Duration_Is_Sent_As_Whole_Seconds()
     {
         Assert.Equal(90U, StellarBucketManager.ToDurationSecs(TimeSpan.FromSeconds(90.9)));
@@ -111,8 +160,8 @@ public class StellarBucketManagerTests
     [Fact]
     public void Duration_That_Does_Not_Fit_The_Proto_Field_Throws()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => StellarBucketManager.ToDurationSecs(TimeSpan.FromSeconds(-1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => StellarBucketManager.ToDurationSecs(TimeSpan.FromSeconds(uint.MaxValue + 1.0)));
+        Assert.Throws<InvalidArgumentException>(() => StellarBucketManager.ToDurationSecs(TimeSpan.FromSeconds(-1)));
+        Assert.Throws<InvalidArgumentException>(() => StellarBucketManager.ToDurationSecs(TimeSpan.FromSeconds(uint.MaxValue + 1.0)));
     }
 }
 #endif

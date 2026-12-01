@@ -185,24 +185,30 @@ internal class StellarBucketManager : IBucketManager
         return updateBucketRequest;
     }
 
-    internal static BucketSettings ToBucketSettings(ListBucketsResponse.Types.Bucket bucket) => new BucketSettings
+    internal static BucketSettings ToBucketSettings(ListBucketsResponse.Types.Bucket bucket)
     {
-        Name = bucket.BucketName,
-        BucketType = bucket.BucketType.ToCore(),
-        RamQuotaMB = (long)bucket.RamQuotaMb,
-        FlushEnabled = bucket.FlushEnabled,
-        NumReplicas = (int)bucket.NumReplicas,
-        ReplicaIndexes = bucket.ReplicaIndexes,
-        ConflictResolutionType = bucket.ConflictResolutionType.ToCore(),
-        EvictionPolicy = bucket.EvictionMode.ToCore(),
-        MaxTtl = (int)bucket.MaxExpirySecs,
-        CompressionMode = bucket.CompressionMode.ToCore(),
-        DurabilityMinimumLevel = bucket.MinimumDurabilityLevel.ToCore(),
-        StorageBackend = bucket.StorageBackend.ToCore(),
-        HistoryRetentionCollectionDefault = bucket.HasHistoryRetentionCollectionDefault ? bucket.HistoryRetentionCollectionDefault : null,
-        HistoryRetentionBytes = bucket.HasHistoryRetentionBytes ? bucket.HistoryRetentionBytes : null,
-        HistoryRetentionDuration = bucket.HasHistoryRetentionDurationSecs ? TimeSpan.FromSeconds(bucket.HistoryRetentionDurationSecs) : null
-    };
+        // The gateway returns history retention for every bucket, but only Magma supports it (RFC 54).
+        var magma = bucket.HasStorageBackend && bucket.StorageBackend == StorageBackend.Magma;
+
+        return new BucketSettings
+        {
+            Name = bucket.BucketName,
+            BucketType = bucket.BucketType.ToCore(),
+            RamQuotaMB = (long)bucket.RamQuotaMb,
+            FlushEnabled = bucket.FlushEnabled,
+            NumReplicas = (int)bucket.NumReplicas,
+            ReplicaIndexes = bucket.ReplicaIndexes,
+            ConflictResolutionType = bucket.ConflictResolutionType.ToCore(),
+            EvictionPolicy = bucket.EvictionMode.ToCore(),
+            MaxTtl = (int)bucket.MaxExpirySecs,
+            CompressionMode = bucket.CompressionMode.ToCore(),
+            DurabilityMinimumLevel = bucket.MinimumDurabilityLevel.ToCore(),
+            StorageBackend = bucket.StorageBackend.ToCore(),
+            HistoryRetentionCollectionDefault = magma && bucket.HasHistoryRetentionCollectionDefault ? bucket.HistoryRetentionCollectionDefault : null,
+            HistoryRetentionBytes = magma && bucket.HasHistoryRetentionBytes ? bucket.HistoryRetentionBytes : null,
+            HistoryRetentionDuration = magma && bucket.HasHistoryRetentionDurationSecs ? TimeSpan.FromSeconds(bucket.HistoryRetentionDurationSecs) : null
+        };
+    }
 
     /// <summary>
     /// The proto carries the history retention duration as whole seconds in a uint32.
@@ -212,8 +218,8 @@ internal class StellarBucketManager : IBucketManager
         var seconds = duration.TotalSeconds;
         if (seconds < 0 || seconds > uint.MaxValue)
         {
-            throw new ArgumentOutOfRangeException(nameof(BucketSettings.HistoryRetentionDuration), duration,
-                "HistoryRetentionDuration must be between 0 and " + uint.MaxValue + " seconds.");
+            throw new Couchbase.Core.Exceptions.InvalidArgumentException(
+                $"{nameof(BucketSettings.HistoryRetentionDuration)} must be between 0 and {uint.MaxValue} seconds.");
         }
 
         return (uint)seconds;
