@@ -11,9 +11,10 @@ namespace Couchbase.UnitTests.Stellar.Core;
 [Collection(NonParallelDefinition.Name)]
 public class GrpcTraceContextPropagatorTests
 {
-    // Any named source marks an activity that a listener asked for; the real one is "System.Net.Http".
-    private const string HttpSourceName = "Couchbase.UnitTests.FakeSystemNetHttp";
-    private static readonly ActivitySource HttpSource = new(HttpSourceName);
+    // Any named source marks an activity that a listener asked for; the real ones are "System.Net.Http"
+    // and "Grpc.Net.Client".
+    private const string ListenedSourceName = "Couchbase.UnitTests.FakeListenedSource";
+    private static readonly ActivitySource ListenedSource = new(ListenedSourceName);
 
     private static Dictionary<string, string?> Inject(Activity? activity)
     {
@@ -23,54 +24,57 @@ public class GrpcTraceContextPropagatorTests
         return headers;
     }
 
+    private static Activity StartFallback(string name) => new Activity(name).SetIdFormat(ActivityIdFormat.W3C).Start();
+
     [Fact]
-    public void Inject_SkipsFallbackHttpClientActivity_SendsGrpcSpan()
+    public void Inject_SkipsFallbackGrpcAndHttpClientActivities_SendsTheSdkGrpcSpan()
     {
-        // HttpClient's propagation-only activity: no ActivitySource, child of the gRPC client span.
-        var grpcSpan = new Activity("Grpc.Net.Client.GrpcOut").SetIdFormat(ActivityIdFormat.W3C).Start();
-        var httpActivity = new Activity(GrpcTraceContextPropagator.HttpClientActivityName).Start();
+        // The SDK's gRPC span, then the propagation-only activities of Grpc.Net.Client and HttpClient.
+        var sdkGrpcSpan = StartFallback("couchbase.kv.v1.KvService/Get");
+        var grpcActivity = StartFallback(GrpcTraceContextPropagator.GrpcClientActivityName);
+        var httpActivity = StartFallback(GrpcTraceContextPropagator.HttpClientActivityName);
         try
         {
-            var headers = Inject(httpActivity);
-
-            Assert.Equal(grpcSpan.Id, headers["traceparent"]);
+            Assert.Equal(sdkGrpcSpan.Id, Inject(httpActivity)["traceparent"]);
+            Assert.Equal(sdkGrpcSpan.Id, Inject(grpcActivity)["traceparent"]);
         }
         finally
         {
             httpActivity.Stop();
-            grpcSpan.Stop();
+            grpcActivity.Stop();
+            sdkGrpcSpan.Stop();
         }
     }
 
-    [Fact]
-    public void Inject_ListenedHttpClientActivity_IsSent()
+    [Theory]
+    [InlineData(GrpcTraceContextPropagator.GrpcClientActivityName)]
+    [InlineData(GrpcTraceContextPropagator.HttpClientActivityName)]
+    public void Inject_ListenedActivity_IsSent(string name)
     {
         using var listener = new ActivityListener
         {
-            ShouldListenTo = s => s.Name == HttpSourceName,
+            ShouldListenTo = s => s.Name == ListenedSourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
         };
         ActivitySource.AddActivityListener(listener);
 
-        var grpcSpan = new Activity("Grpc.Net.Client.GrpcOut").SetIdFormat(ActivityIdFormat.W3C).Start();
-        var httpActivity = HttpSource.StartActivity(GrpcTraceContextPropagator.HttpClientActivityName, ActivityKind.Client)!;
+        var sdkGrpcSpan = StartFallback("couchbase.kv.v1.KvService/Get");
+        var listened = ListenedSource.StartActivity(name, ActivityKind.Client)!;
         try
         {
-            var headers = Inject(httpActivity);
-
-            Assert.Equal(httpActivity.Id, headers["traceparent"]);
+            Assert.Equal(listened.Id, Inject(listened)["traceparent"]);
         }
         finally
         {
-            httpActivity.Stop();
-            grpcSpan.Stop();
+            listened.Stop();
+            sdkGrpcSpan.Stop();
         }
     }
 
     [Fact]
     public void Inject_OtherActivity_IsSentUnchanged()
     {
-        var activity = new Activity("some_operation").SetIdFormat(ActivityIdFormat.W3C).Start();
+        var activity = StartFallback("some_operation");
         try
         {
             Assert.Equal(activity.Id, Inject(activity)["traceparent"]);
@@ -86,7 +90,7 @@ public class GrpcTraceContextPropagatorTests
     {
         var previous = Activity.Current;
         Activity.Current = null;
-        var httpActivity = new Activity(GrpcTraceContextPropagator.HttpClientActivityName).SetIdFormat(ActivityIdFormat.W3C).Start();
+        var httpActivity = StartFallback(GrpcTraceContextPropagator.HttpClientActivityName);
         try
         {
             Assert.Equal(httpActivity.Id, Inject(httpActivity)["traceparent"]);
