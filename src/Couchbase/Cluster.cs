@@ -213,6 +213,8 @@ namespace Couchbase
                 $"{nameof(options)} must have a connection string.", nameof(options));
             var schema = connectionString.Scheme;
 
+            LoggingNotEnabledWarning.Instance.WarnOnce(options.Logging);
+
 #if NETCOREAPP3_1_OR_GREATER
             if (schema is Scheme.Couchbase2)
             {
