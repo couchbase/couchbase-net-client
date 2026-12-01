@@ -131,8 +131,10 @@ public class LookupInTests
     }
 
     [Fact]
-    public async Task Test_All_LookupIn_Should_Throw_InvalidArgument_If_Too_Many_Specs()
+    public async Task Test_All_LookupIn_Fail_If_Specs_Exceed_The_Server_Limit()
     {
+        // Assumes the server's default limit of 16 specs (subdoc_multi_max_paths). The SDK does not
+        // check the count; the server rejects it with SUBDOC_INVALID_COMBO (NCBC-4432).
         var id = "Test-" + Guid.NewGuid();
         var collection = await _fixture.GetDefaultCollection();
 
@@ -144,17 +146,18 @@ public class LookupInTests
             specs.Add(LookupInSpec.Get("name"));
         }
 
-        await Assert.ThrowsAsync<InvalidArgumentException>(() => collection.LookupInAnyReplicaAsync(id, specs));
         await Assert.ThrowsAsync<InvalidArgumentException>(() => collection.LookupInAsync(id, specs));
 
-        var allReplicas = collection.LookupInAllReplicasAsync(id, specs);
-        await Assert.ThrowsAsync<InvalidArgumentException>(async () =>
+        // Every replica lookup fails, so LookupInAnyReplica has nothing to return...
+        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.LookupInAnyReplicaAsync(id, specs));
+
+        // ...and LookupInAllReplicas leaves the failures out of the stream.
+        var results = 0;
+        await foreach (var _ in collection.LookupInAllReplicasAsync(id, specs))
         {
-            await foreach (var _ in allReplicas)
-            {
-                continue;
-            }
-        });
+            results++;
+        }
+        Assert.Equal(0, results);
 
         await collection.RemoveAsync(id);
     }
