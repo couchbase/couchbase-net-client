@@ -8,19 +8,12 @@ using Microsoft.Extensions.Logging;
 namespace Couchbase.Core.Logging
 {
     /// <summary>
-    /// Writes a warning to stderr, once per process, when the application has not given the SDK a logger
-    /// that writes anything.
+    /// Writes a warning to stderr, once per process, when the SDK has no logger that writes anything.
     /// </summary>
-    /// <remarks>
-    /// The warning goes to <see cref="Console.Error"/> and not through the SDK logger, because the SDK logger is the
-    /// thing that is not enabled. The first <see cref="Cluster.ConnectAsync(ClusterOptions, CancellationToken)"/> in
-    /// the process does the check, so the options of the first cluster decide.
-    /// </remarks>
     internal sealed class LoggingNotEnabledWarning
     {
         /// <summary>
-        /// The log category that is checked. Logger filters match by prefix, so a rule for "Couchbase" also applies
-        /// to every SDK logger.
+        /// The checked category; filter rules match by prefix, so this covers every SDK logger.
         /// </summary>
         internal const string LoggerCategory = "Couchbase";
 
@@ -52,7 +45,6 @@ namespace Couchbase.Core.Logging
 
         /// <summary>
         /// On the first call only, writes <see cref="Message"/> if <paramref name="loggerFactory"/> does not log.
-        /// Later calls do nothing. Never throws.
         /// </summary>
         /// <returns><c>true</c> if this call found that logging is not enabled.</returns>
         internal bool WarnOnce(ILoggerFactory? loggerFactory)
@@ -81,8 +73,7 @@ namespace Couchbase.Core.Logging
         }
 
         /// <summary>
-        /// Returns <c>true</c> if a logger from <paramref name="loggerFactory"/> for <see cref="LoggerCategory"/> is
-        /// enabled at <see cref="MinimumLevel"/>.
+        /// Returns <c>true</c> if the <see cref="LoggerCategory"/> logger is enabled at <see cref="MinimumLevel"/>.
         /// </summary>
         internal static bool IsLoggingEnabled(ILoggerFactory? loggerFactory)
         {
