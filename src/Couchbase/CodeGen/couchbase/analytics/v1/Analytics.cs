@@ -26,57 +26,76 @@ namespace Couchbase.Protostellar.Analytics.V1 {
           string.Concat(
             "CiZjb3VjaGJhc2UvYW5hbHl0aWNzL3YxL2FuYWx5dGljcy5wcm90bxIWY291",
             "Y2hiYXNlLmFuYWx5dGljcy52MRoeZ29vZ2xlL3Byb3RvYnVmL2R1cmF0aW9u",
-            "LnByb3RvIvwEChVBbmFseXRpY3NRdWVyeVJlcXVlc3QSGAoLYnVja2V0X25h",
-            "bWUYCCABKAlIAIgBARIXCgpzY29wZV9uYW1lGAkgASgJSAGIAQESEQoJc3Rh",
-            "dGVtZW50GAEgASgJEhYKCXJlYWRfb25seRgCIAEoCEgCiAEBEh4KEWNsaWVu",
-            "dF9jb250ZXh0X2lkGAMgASgJSAOIAQESFQoIcHJpb3JpdHkYBCABKAhIBIgB",
-            "ARJcChBzY2FuX2NvbnNpc3RlbmN5GAUgASgOMj0uY291Y2hiYXNlLmFuYWx5",
-            "dGljcy52MS5BbmFseXRpY3NRdWVyeVJlcXVlc3QuU2NhbkNvbnNpc3RlbmN5",
-            "SAWIAQESHQoVcG9zaXRpb25hbF9wYXJhbWV0ZXJzGAYgAygMElwKEG5hbWVk",
-            "X3BhcmFtZXRlcnMYByADKAsyQi5jb3VjaGJhc2UuYW5hbHl0aWNzLnYxLkFu",
-            "YWx5dGljc1F1ZXJ5UmVxdWVzdC5OYW1lZFBhcmFtZXRlcnNFbnRyeRo2ChRO",
-            "YW1lZFBhcmFtZXRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiAB",
-            "KAw6AjgBIlYKD1NjYW5Db25zaXN0ZW5jeRIgChxTQ0FOX0NPTlNJU1RFTkNZ",
-            "X05PVF9CT1VOREVEEAASIQodU0NBTl9DT05TSVNURU5DWV9SRVFVRVNUX1BM",
-            "VVMQAUIOCgxfYnVja2V0X25hbWVCDQoLX3Njb3BlX25hbWVCDAoKX3JlYWRf",
+            "LnByb3RvItwIChVBbmFseXRpY3NRdWVyeVJlcXVlc3QSIQoUYW5hbHl0aWNz",
+            "X3Njb3BlX25hbWUYCSABKAlIAIgBARIRCglzdGF0ZW1lbnQYASABKAkSFgoJ",
+            "cmVhZF9vbmx5GAIgASgISAGIAQESHgoRY2xpZW50X2NvbnRleHRfaWQYAyAB",
+            "KAlIAogBARIVCghwcmlvcml0eRgEIAEoCEgDiAEBElwKEHNjYW5fY29uc2lz",
+            "dGVuY3kYBSABKA4yPS5jb3VjaGJhc2UuYW5hbHl0aWNzLnYxLkFuYWx5dGlj",
+            "c1F1ZXJ5UmVxdWVzdC5TY2FuQ29uc2lzdGVuY3lIBIgBARIdChVwb3NpdGlv",
+            "bmFsX3BhcmFtZXRlcnMYBiADKAwSXAoQbmFtZWRfcGFyYW1ldGVycxgHIAMo",
+            "CzJCLmNvdWNoYmFzZS5hbmFseXRpY3MudjEuQW5hbHl0aWNzUXVlcnlSZXF1",
+            "ZXN0Lk5hbWVkUGFyYW1ldGVyc0VudHJ5ElIKC3BsYW5fZm9ybWF0GAogASgO",
+            "MjguY291Y2hiYXNlLmFuYWx5dGljcy52MS5BbmFseXRpY3NRdWVyeVJlcXVl",
+            "c3QuUGxhbkZvcm1hdEgFiAEBEiEKFGluY2x1ZGVfbG9naWNhbF9wbGFuGAsg",
+            "ASgISAaIAQESKwoeaW5jbHVkZV9vcmdhbml6ZWRfbG9naWNhbF9wbGFuGAwg",
+            "ASgISAeIAQESJAoXaW5jbHVkZV9leHByZXNzaW9uX3RyZWUYDSABKAhICIgB",
+            "ARIuCiFpbmNsdWRlX3Jld3JpdHRlbl9leHByZXNzaW9uX3RyZWUYDiABKAhI",
+            "CYgBARIZCgxtYXhfd2FybmluZ3MYDyABKAVICogBARo2ChROYW1lZFBhcmFt",
+            "ZXRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAw6AjgBIlYK",
+            "D1NjYW5Db25zaXN0ZW5jeRIgChxTQ0FOX0NPTlNJU1RFTkNZX05PVF9CT1VO",
+            "REVEEAASIQodU0NBTl9DT05TSVNURU5DWV9SRVFVRVNUX1BMVVMQASI6CgpQ",
+            "bGFuRm9ybWF0EhQKEFBMQU5fRk9STUFUX0pTT04QABIWChJQTEFOX0ZPUk1B",
+            "VF9TVFJJTkcQAUIXChVfYW5hbHl0aWNzX3Njb3BlX25hbWVCDAoKX3JlYWRf",
             "b25seUIUChJfY2xpZW50X2NvbnRleHRfaWRCCwoJX3ByaW9yaXR5QhMKEV9z",
-            "Y2FuX2NvbnNpc3RlbmN5IrgFChZBbmFseXRpY3NRdWVyeVJlc3BvbnNlEgwK",
-            "BHJvd3MYASADKAwSTwoJbWV0YV9kYXRhGAIgASgLMjcuY291Y2hiYXNlLmFu",
-            "YWx5dGljcy52MS5BbmFseXRpY3NRdWVyeVJlc3BvbnNlLk1ldGFEYXRhSACI",
-            "AQEaiwIKB01ldHJpY3MSLwoMZWxhcHNlZF90aW1lGAEgASgLMhkuZ29vZ2xl",
-            "LnByb3RvYnVmLkR1cmF0aW9uEjEKDmV4ZWN1dGlvbl90aW1lGAIgASgLMhku",
-            "Z29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhQKDHJlc3VsdF9jb3VudBgDIAEo",
-            "BBITCgtyZXN1bHRfc2l6ZRgEIAEoBBIWCg5tdXRhdGlvbl9jb3VudBgFIAEo",
-            "BBISCgpzb3J0X2NvdW50GAYgASgEEhMKC2Vycm9yX2NvdW50GAcgASgEEhUK",
-            "DXdhcm5pbmdfY291bnQYCCABKAQSGQoRcHJvY2Vzc2VkX29iamVjdHMYCSAB",
-            "KAQaogIKCE1ldGFEYXRhEhIKCnJlcXVlc3RfaWQYASABKAkSGQoRY2xpZW50",
-            "X2NvbnRleHRfaWQYAiABKAkSRwoHbWV0cmljcxgDIAEoCzI2LmNvdWNoYmFz",
-            "ZS5hbmFseXRpY3MudjEuQW5hbHl0aWNzUXVlcnlSZXNwb25zZS5NZXRyaWNz",
-            "EhEKCXNpZ25hdHVyZRgEIAEoDBJRCgh3YXJuaW5ncxgFIAMoCzI/LmNvdWNo",
-            "YmFzZS5hbmFseXRpY3MudjEuQW5hbHl0aWNzUXVlcnlSZXNwb25zZS5NZXRh",
-            "RGF0YS5XYXJuaW5nEg4KBnN0YXR1cxgGIAEoCRooCgdXYXJuaW5nEgwKBGNv",
-            "ZGUYASABKA0SDwoHbWVzc2FnZRgCIAEoCUIMCgpfbWV0YV9kYXRhMocBChBB",
-            "bmFseXRpY3NTZXJ2aWNlEnMKDkFuYWx5dGljc1F1ZXJ5Ei0uY291Y2hiYXNl",
-            "LmFuYWx5dGljcy52MS5BbmFseXRpY3NRdWVyeVJlcXVlc3QaLi5jb3VjaGJh",
-            "c2UuYW5hbHl0aWNzLnYxLkFuYWx5dGljc1F1ZXJ5UmVzcG9uc2UiADABQoQC",
-            "Ci5jb20uY291Y2hiYXNlLmNsaWVudC5wcm90b3N0ZWxsYXIuYW5hbHl0aWNz",
-            "LnYxUAFaRmdpdGh1Yi5jb20vY291Y2hiYXNlL2dvcHJvdG9zdGVsbGFyL2dl",
-            "bnByb3RvL2FuYWx5dGljc192MTthbmFseXRpY3NfdjGqAiNDb3VjaGJhc2Uu",
-            "UHJvdG9zdGVsbGFyLkFuYWx5dGljcy5WMcoCLUNvdWNoYmFzZVxQcm90b3N0",
-            "ZWxsYXJcR2VuZXJhdGVkXEFuYWx5dGljc1xWMeoCMUNvdWNoYmFzZTo6UHJv",
-            "dG9zdGVsbGFyOjpHZW5lcmF0ZWQ6OkFuYWx5dGljczo6VjFiBnByb3RvMw=="));
+            "Y2FuX2NvbnNpc3RlbmN5Qg4KDF9wbGFuX2Zvcm1hdEIXChVfaW5jbHVkZV9s",
+            "b2dpY2FsX3BsYW5CIQofX2luY2x1ZGVfb3JnYW5pemVkX2xvZ2ljYWxfcGxh",
+            "bkIaChhfaW5jbHVkZV9leHByZXNzaW9uX3RyZWVCJAoiX2luY2x1ZGVfcmV3",
+            "cml0dGVuX2V4cHJlc3Npb25fdHJlZUIPCg1fbWF4X3dhcm5pbmdzSgQICBAJ",
+            "IpwHChZBbmFseXRpY3NRdWVyeVJlc3BvbnNlEgwKBHJvd3MYASADKAwSTwoJ",
+            "bWV0YV9kYXRhGAIgASgLMjcuY291Y2hiYXNlLmFuYWx5dGljcy52MS5BbmFs",
+            "eXRpY3NRdWVyeVJlc3BvbnNlLk1ldGFEYXRhSACIAQEaiwIKB01ldHJpY3MS",
+            "LwoMZWxhcHNlZF90aW1lGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0",
+            "aW9uEjEKDmV4ZWN1dGlvbl90aW1lGAIgASgLMhkuZ29vZ2xlLnByb3RvYnVm",
+            "LkR1cmF0aW9uEhQKDHJlc3VsdF9jb3VudBgDIAEoBBITCgtyZXN1bHRfc2l6",
+            "ZRgEIAEoBBIWCg5tdXRhdGlvbl9jb3VudBgFIAEoBBISCgpzb3J0X2NvdW50",
+            "GAYgASgEEhMKC2Vycm9yX2NvdW50GAcgASgEEhUKDXdhcm5pbmdfY291bnQY",
+            "CCABKAQSGQoRcHJvY2Vzc2VkX29iamVjdHMYCSABKAQahgQKCE1ldGFEYXRh",
+            "EhIKCnJlcXVlc3RfaWQYASABKAkSGQoRY2xpZW50X2NvbnRleHRfaWQYAiAB",
+            "KAkSRwoHbWV0cmljcxgDIAEoCzI2LmNvdWNoYmFzZS5hbmFseXRpY3MudjEu",
+            "QW5hbHl0aWNzUXVlcnlSZXNwb25zZS5NZXRyaWNzEhEKCXNpZ25hdHVyZRgE",
+            "IAEoDBJRCgh3YXJuaW5ncxgFIAMoCzI/LmNvdWNoYmFzZS5hbmFseXRpY3Mu",
+            "djEuQW5hbHl0aWNzUXVlcnlSZXNwb25zZS5NZXRhRGF0YS5XYXJuaW5nEg4K",
+            "BnN0YXR1cxgGIAEoCRIZCgxsb2dpY2FsX3BsYW4YByABKAxIAIgBARIjChZv",
+            "cHRpbWl6ZWRfbG9naWNhbF9wbGFuGAggASgMSAGIAQESHAoPZXhwcmVzc2lv",
+            "bl90cmVlGAkgASgJSAKIAQESJgoZcmV3cml0dGVuX2V4cHJlc3Npb25fdHJl",
+            "ZRgKIAEoCUgDiAEBGigKB1dhcm5pbmcSDAoEY29kZRgBIAEoDRIPCgdtZXNz",
+            "YWdlGAIgASgJQg8KDV9sb2dpY2FsX3BsYW5CGQoXX29wdGltaXplZF9sb2dp",
+            "Y2FsX3BsYW5CEgoQX2V4cHJlc3Npb25fdHJlZUIcChpfcmV3cml0dGVuX2V4",
+            "cHJlc3Npb25fdHJlZUIMCgpfbWV0YV9kYXRhMocBChBBbmFseXRpY3NTZXJ2",
+            "aWNlEnMKDkFuYWx5dGljc1F1ZXJ5Ei0uY291Y2hiYXNlLmFuYWx5dGljcy52",
+            "MS5BbmFseXRpY3NRdWVyeVJlcXVlc3QaLi5jb3VjaGJhc2UuYW5hbHl0aWNz",
+            "LnYxLkFuYWx5dGljc1F1ZXJ5UmVzcG9uc2UiADABQoQCCi5jb20uY291Y2hi",
+            "YXNlLmNsaWVudC5wcm90b3N0ZWxsYXIuYW5hbHl0aWNzLnYxUAFaRmdpdGh1",
+            "Yi5jb20vY291Y2hiYXNlL2dvcHJvdG9zdGVsbGFyL2dlbnByb3RvL2FuYWx5",
+            "dGljc192MTthbmFseXRpY3NfdjGqAiNDb3VjaGJhc2UuUHJvdG9zdGVsbGFy",
+            "LkFuYWx5dGljcy5WMcoCLUNvdWNoYmFzZVxQcm90b3N0ZWxsYXJcR2VuZXJh",
+            "dGVkXEFuYWx5dGljc1xWMeoCMUNvdWNoYmFzZTo6UHJvdG9zdGVsbGFyOjpH",
+            "ZW5lcmF0ZWQ6OkFuYWx5dGljczo6VjFiBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.DurationReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Parser, new[]{ "BucketName", "ScopeName", "Statement", "ReadOnly", "ClientContextId", "Priority", "ScanConsistency", "PositionalParameters", "NamedParameters" }, new[]{ "BucketName", "ScopeName", "ReadOnly", "ClientContextId", "Priority", "ScanConsistency" }, new[]{ typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.ScanConsistency) }, null, new pbr::GeneratedClrTypeInfo[] { null, }),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Parser, new[]{ "AnalyticsScopeName", "Statement", "ReadOnly", "ClientContextId", "Priority", "ScanConsistency", "PositionalParameters", "NamedParameters", "PlanFormat", "IncludeLogicalPlan", "IncludeOrganizedLogicalPlan", "IncludeExpressionTree", "IncludeRewrittenExpressionTree", "MaxWarnings" }, new[]{ "AnalyticsScopeName", "ReadOnly", "ClientContextId", "Priority", "ScanConsistency", "PlanFormat", "IncludeLogicalPlan", "IncludeOrganizedLogicalPlan", "IncludeExpressionTree", "IncludeRewrittenExpressionTree", "MaxWarnings" }, new[]{ typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.ScanConsistency), typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.PlanFormat) }, null, new pbr::GeneratedClrTypeInfo[] { null, }),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Parser, new[]{ "Rows", "MetaData" }, new[]{ "MetaData" }, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.Metrics), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.Metrics.Parser, new[]{ "ElapsedTime", "ExecutionTime", "ResultCount", "ResultSize", "MutationCount", "SortCount", "ErrorCount", "WarningCount", "ProcessedObjects" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Parser, new[]{ "RequestId", "ClientContextId", "Metrics", "Signature", "Warnings", "Status" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning.Parser, new[]{ "Code", "Message" }, null, null, null, null)})})
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Parser, new[]{ "RequestId", "ClientContextId", "Metrics", "Signature", "Warnings", "Status", "LogicalPlan", "OptimizedLogicalPlan", "ExpressionTree", "RewrittenExpressionTree" }, new[]{ "LogicalPlan", "OptimizedLogicalPlan", "ExpressionTree", "RewrittenExpressionTree" }, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning), global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning.Parser, new[]{ "Code", "Message" }, null, null, null, null)})})
           }));
     }
     #endregion
 
   }
   #region Messages
+  /// <summary>
+  /// AnalyticsQueryRequest contains the analytics statement and execution options.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AnalyticsQueryRequest : pb::IMessage<AnalyticsQueryRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -114,8 +133,7 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public AnalyticsQueryRequest(AnalyticsQueryRequest other) : this() {
       _hasBits0 = other._hasBits0;
-      bucketName_ = other.bucketName_;
-      scopeName_ = other.scopeName_;
+      analyticsScopeName_ = other.analyticsScopeName_;
       statement_ = other.statement_;
       readOnly_ = other.readOnly_;
       clientContextId_ = other.clientContextId_;
@@ -123,6 +141,12 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       scanConsistency_ = other.scanConsistency_;
       positionalParameters_ = other.positionalParameters_.Clone();
       namedParameters_ = other.namedParameters_.Clone();
+      planFormat_ = other.planFormat_;
+      includeLogicalPlan_ = other.includeLogicalPlan_;
+      includeOrganizedLogicalPlan_ = other.includeOrganizedLogicalPlan_;
+      includeExpressionTree_ = other.includeExpressionTree_;
+      includeRewrittenExpressionTree_ = other.includeRewrittenExpressionTree_;
+      maxWarnings_ = other.maxWarnings_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -132,61 +156,41 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       return new AnalyticsQueryRequest(this);
     }
 
-    /// <summary>Field number for the "bucket_name" field.</summary>
-    public const int BucketNameFieldNumber = 8;
-    private readonly static string BucketNameDefaultValue = "";
+    /// <summary>Field number for the "analytics_scope_name" field.</summary>
+    public const int AnalyticsScopeNameFieldNumber = 9;
+    private readonly static string AnalyticsScopeNameDefaultValue = "";
 
-    private string bucketName_;
+    private string analyticsScopeName_;
+    /// <summary>
+    /// The analytics scope to execute the query against.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string BucketName {
-      get { return bucketName_ ?? BucketNameDefaultValue; }
+    public string AnalyticsScopeName {
+      get { return analyticsScopeName_ ?? AnalyticsScopeNameDefaultValue; }
       set {
-        bucketName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+        analyticsScopeName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
-    /// <summary>Gets whether the "bucket_name" field is set</summary>
+    /// <summary>Gets whether the "analytics_scope_name" field is set</summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasBucketName {
-      get { return bucketName_ != null; }
+    public bool HasAnalyticsScopeName {
+      get { return analyticsScopeName_ != null; }
     }
-    /// <summary>Clears the value of the "bucket_name" field</summary>
+    /// <summary>Clears the value of the "analytics_scope_name" field</summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearBucketName() {
-      bucketName_ = null;
-    }
-
-    /// <summary>Field number for the "scope_name" field.</summary>
-    public const int ScopeNameFieldNumber = 9;
-    private readonly static string ScopeNameDefaultValue = "";
-
-    private string scopeName_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string ScopeName {
-      get { return scopeName_ ?? ScopeNameDefaultValue; }
-      set {
-        scopeName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-    /// <summary>Gets whether the "scope_name" field is set</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasScopeName {
-      get { return scopeName_ != null; }
-    }
-    /// <summary>Clears the value of the "scope_name" field</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearScopeName() {
-      scopeName_ = null;
+    public void ClearAnalyticsScopeName() {
+      analyticsScopeName_ = null;
     }
 
     /// <summary>Field number for the "statement" field.</summary>
     public const int StatementFieldNumber = 1;
     private string statement_ = "";
+    /// <summary>
+    /// The SQL++ analytics statement to execute.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Statement {
@@ -201,6 +205,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     private readonly static bool ReadOnlyDefaultValue = false;
 
     private bool readOnly_;
+    /// <summary>
+    /// When true, the query is read-only and will not modify any data.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool ReadOnly {
@@ -228,6 +235,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     private readonly static string ClientContextIdDefaultValue = "";
 
     private string clientContextId_;
+    /// <summary>
+    /// An opaque identifier for client-side request correlation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string ClientContextId {
@@ -254,6 +264,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     private readonly static bool PriorityDefaultValue = false;
 
     private bool priority_;
+    /// <summary>
+    /// When true, this query receives priority scheduling on the analytics node.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Priority {
@@ -308,6 +321,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     private static readonly pb::FieldCodec<pb::ByteString> _repeated_positionalParameters_codec
         = pb::FieldCodec.ForBytes(50);
     private readonly pbc::RepeatedField<pb::ByteString> positionalParameters_ = new pbc::RepeatedField<pb::ByteString>();
+    /// <summary>
+    /// Positional parameters ($1, $2, etc.). Each element is JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<pb::ByteString> PositionalParameters {
@@ -319,10 +335,191 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     private static readonly pbc::MapField<string, pb::ByteString>.Codec _map_namedParameters_codec
         = new pbc::MapField<string, pb::ByteString>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForBytes(18, pb::ByteString.Empty), 58);
     private readonly pbc::MapField<string, pb::ByteString> namedParameters_ = new pbc::MapField<string, pb::ByteString>();
+    /// <summary>
+    /// Named parameters ($name). Keys are parameter names, values are
+    /// JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::MapField<string, pb::ByteString> NamedParameters {
       get { return namedParameters_; }
+    }
+
+    /// <summary>Field number for the "plan_format" field.</summary>
+    public const int PlanFormatFieldNumber = 10;
+    private readonly static global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.PlanFormat PlanFormatDefaultValue = global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.PlanFormat.Json;
+
+    private global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.PlanFormat planFormat_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.PlanFormat PlanFormat {
+      get { if ((_hasBits0 & 8) != 0) { return planFormat_; } else { return PlanFormatDefaultValue; } }
+      set {
+        _hasBits0 |= 8;
+        planFormat_ = value;
+      }
+    }
+    /// <summary>Gets whether the "plan_format" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasPlanFormat {
+      get { return (_hasBits0 & 8) != 0; }
+    }
+    /// <summary>Clears the value of the "plan_format" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearPlanFormat() {
+      _hasBits0 &= ~8;
+    }
+
+    /// <summary>Field number for the "include_logical_plan" field.</summary>
+    public const int IncludeLogicalPlanFieldNumber = 11;
+    private readonly static bool IncludeLogicalPlanDefaultValue = false;
+
+    private bool includeLogicalPlan_;
+    /// <summary>
+    /// When true, include the logical plan in the response metadata.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool IncludeLogicalPlan {
+      get { if ((_hasBits0 & 16) != 0) { return includeLogicalPlan_; } else { return IncludeLogicalPlanDefaultValue; } }
+      set {
+        _hasBits0 |= 16;
+        includeLogicalPlan_ = value;
+      }
+    }
+    /// <summary>Gets whether the "include_logical_plan" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasIncludeLogicalPlan {
+      get { return (_hasBits0 & 16) != 0; }
+    }
+    /// <summary>Clears the value of the "include_logical_plan" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearIncludeLogicalPlan() {
+      _hasBits0 &= ~16;
+    }
+
+    /// <summary>Field number for the "include_organized_logical_plan" field.</summary>
+    public const int IncludeOrganizedLogicalPlanFieldNumber = 12;
+    private readonly static bool IncludeOrganizedLogicalPlanDefaultValue = false;
+
+    private bool includeOrganizedLogicalPlan_;
+    /// <summary>
+    /// When true, include the organized (optimized) logical plan.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool IncludeOrganizedLogicalPlan {
+      get { if ((_hasBits0 & 32) != 0) { return includeOrganizedLogicalPlan_; } else { return IncludeOrganizedLogicalPlanDefaultValue; } }
+      set {
+        _hasBits0 |= 32;
+        includeOrganizedLogicalPlan_ = value;
+      }
+    }
+    /// <summary>Gets whether the "include_organized_logical_plan" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasIncludeOrganizedLogicalPlan {
+      get { return (_hasBits0 & 32) != 0; }
+    }
+    /// <summary>Clears the value of the "include_organized_logical_plan" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearIncludeOrganizedLogicalPlan() {
+      _hasBits0 &= ~32;
+    }
+
+    /// <summary>Field number for the "include_expression_tree" field.</summary>
+    public const int IncludeExpressionTreeFieldNumber = 13;
+    private readonly static bool IncludeExpressionTreeDefaultValue = false;
+
+    private bool includeExpressionTree_;
+    /// <summary>
+    /// When true, include the expression tree in the response metadata.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool IncludeExpressionTree {
+      get { if ((_hasBits0 & 64) != 0) { return includeExpressionTree_; } else { return IncludeExpressionTreeDefaultValue; } }
+      set {
+        _hasBits0 |= 64;
+        includeExpressionTree_ = value;
+      }
+    }
+    /// <summary>Gets whether the "include_expression_tree" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasIncludeExpressionTree {
+      get { return (_hasBits0 & 64) != 0; }
+    }
+    /// <summary>Clears the value of the "include_expression_tree" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearIncludeExpressionTree() {
+      _hasBits0 &= ~64;
+    }
+
+    /// <summary>Field number for the "include_rewritten_expression_tree" field.</summary>
+    public const int IncludeRewrittenExpressionTreeFieldNumber = 14;
+    private readonly static bool IncludeRewrittenExpressionTreeDefaultValue = false;
+
+    private bool includeRewrittenExpressionTree_;
+    /// <summary>
+    /// When true, include the rewritten expression tree.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool IncludeRewrittenExpressionTree {
+      get { if ((_hasBits0 & 128) != 0) { return includeRewrittenExpressionTree_; } else { return IncludeRewrittenExpressionTreeDefaultValue; } }
+      set {
+        _hasBits0 |= 128;
+        includeRewrittenExpressionTree_ = value;
+      }
+    }
+    /// <summary>Gets whether the "include_rewritten_expression_tree" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasIncludeRewrittenExpressionTree {
+      get { return (_hasBits0 & 128) != 0; }
+    }
+    /// <summary>Clears the value of the "include_rewritten_expression_tree" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearIncludeRewrittenExpressionTree() {
+      _hasBits0 &= ~128;
+    }
+
+    /// <summary>Field number for the "max_warnings" field.</summary>
+    public const int MaxWarningsFieldNumber = 15;
+    private readonly static int MaxWarningsDefaultValue = 0;
+
+    private int maxWarnings_;
+    /// <summary>
+    /// Maximum number of warnings to include in the response.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int MaxWarnings {
+      get { if ((_hasBits0 & 256) != 0) { return maxWarnings_; } else { return MaxWarningsDefaultValue; } }
+      set {
+        _hasBits0 |= 256;
+        maxWarnings_ = value;
+      }
+    }
+    /// <summary>Gets whether the "max_warnings" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasMaxWarnings {
+      get { return (_hasBits0 & 256) != 0; }
+    }
+    /// <summary>Clears the value of the "max_warnings" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearMaxWarnings() {
+      _hasBits0 &= ~256;
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -340,8 +537,7 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (BucketName != other.BucketName) return false;
-      if (ScopeName != other.ScopeName) return false;
+      if (AnalyticsScopeName != other.AnalyticsScopeName) return false;
       if (Statement != other.Statement) return false;
       if (ReadOnly != other.ReadOnly) return false;
       if (ClientContextId != other.ClientContextId) return false;
@@ -349,6 +545,12 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       if (ScanConsistency != other.ScanConsistency) return false;
       if(!positionalParameters_.Equals(other.positionalParameters_)) return false;
       if (!NamedParameters.Equals(other.NamedParameters)) return false;
+      if (PlanFormat != other.PlanFormat) return false;
+      if (IncludeLogicalPlan != other.IncludeLogicalPlan) return false;
+      if (IncludeOrganizedLogicalPlan != other.IncludeOrganizedLogicalPlan) return false;
+      if (IncludeExpressionTree != other.IncludeExpressionTree) return false;
+      if (IncludeRewrittenExpressionTree != other.IncludeRewrittenExpressionTree) return false;
+      if (MaxWarnings != other.MaxWarnings) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -356,8 +558,7 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (HasBucketName) hash ^= BucketName.GetHashCode();
-      if (HasScopeName) hash ^= ScopeName.GetHashCode();
+      if (HasAnalyticsScopeName) hash ^= AnalyticsScopeName.GetHashCode();
       if (Statement.Length != 0) hash ^= Statement.GetHashCode();
       if (HasReadOnly) hash ^= ReadOnly.GetHashCode();
       if (HasClientContextId) hash ^= ClientContextId.GetHashCode();
@@ -365,6 +566,12 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       if (HasScanConsistency) hash ^= ScanConsistency.GetHashCode();
       hash ^= positionalParameters_.GetHashCode();
       hash ^= NamedParameters.GetHashCode();
+      if (HasPlanFormat) hash ^= PlanFormat.GetHashCode();
+      if (HasIncludeLogicalPlan) hash ^= IncludeLogicalPlan.GetHashCode();
+      if (HasIncludeOrganizedLogicalPlan) hash ^= IncludeOrganizedLogicalPlan.GetHashCode();
+      if (HasIncludeExpressionTree) hash ^= IncludeExpressionTree.GetHashCode();
+      if (HasIncludeRewrittenExpressionTree) hash ^= IncludeRewrittenExpressionTree.GetHashCode();
+      if (HasMaxWarnings) hash ^= MaxWarnings.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -405,13 +612,33 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       }
       positionalParameters_.WriteTo(output, _repeated_positionalParameters_codec);
       namedParameters_.WriteTo(output, _map_namedParameters_codec);
-      if (HasBucketName) {
-        output.WriteRawTag(66);
-        output.WriteString(BucketName);
-      }
-      if (HasScopeName) {
+      if (HasAnalyticsScopeName) {
         output.WriteRawTag(74);
-        output.WriteString(ScopeName);
+        output.WriteString(AnalyticsScopeName);
+      }
+      if (HasPlanFormat) {
+        output.WriteRawTag(80);
+        output.WriteEnum((int) PlanFormat);
+      }
+      if (HasIncludeLogicalPlan) {
+        output.WriteRawTag(88);
+        output.WriteBool(IncludeLogicalPlan);
+      }
+      if (HasIncludeOrganizedLogicalPlan) {
+        output.WriteRawTag(96);
+        output.WriteBool(IncludeOrganizedLogicalPlan);
+      }
+      if (HasIncludeExpressionTree) {
+        output.WriteRawTag(104);
+        output.WriteBool(IncludeExpressionTree);
+      }
+      if (HasIncludeRewrittenExpressionTree) {
+        output.WriteRawTag(112);
+        output.WriteBool(IncludeRewrittenExpressionTree);
+      }
+      if (HasMaxWarnings) {
+        output.WriteRawTag(120);
+        output.WriteInt32(MaxWarnings);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -445,13 +672,33 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       }
       positionalParameters_.WriteTo(ref output, _repeated_positionalParameters_codec);
       namedParameters_.WriteTo(ref output, _map_namedParameters_codec);
-      if (HasBucketName) {
-        output.WriteRawTag(66);
-        output.WriteString(BucketName);
-      }
-      if (HasScopeName) {
+      if (HasAnalyticsScopeName) {
         output.WriteRawTag(74);
-        output.WriteString(ScopeName);
+        output.WriteString(AnalyticsScopeName);
+      }
+      if (HasPlanFormat) {
+        output.WriteRawTag(80);
+        output.WriteEnum((int) PlanFormat);
+      }
+      if (HasIncludeLogicalPlan) {
+        output.WriteRawTag(88);
+        output.WriteBool(IncludeLogicalPlan);
+      }
+      if (HasIncludeOrganizedLogicalPlan) {
+        output.WriteRawTag(96);
+        output.WriteBool(IncludeOrganizedLogicalPlan);
+      }
+      if (HasIncludeExpressionTree) {
+        output.WriteRawTag(104);
+        output.WriteBool(IncludeExpressionTree);
+      }
+      if (HasIncludeRewrittenExpressionTree) {
+        output.WriteRawTag(112);
+        output.WriteBool(IncludeRewrittenExpressionTree);
+      }
+      if (HasMaxWarnings) {
+        output.WriteRawTag(120);
+        output.WriteInt32(MaxWarnings);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -463,11 +710,8 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (HasBucketName) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(BucketName);
-      }
-      if (HasScopeName) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(ScopeName);
+      if (HasAnalyticsScopeName) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(AnalyticsScopeName);
       }
       if (Statement.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Statement);
@@ -486,6 +730,24 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       }
       size += positionalParameters_.CalculateSize(_repeated_positionalParameters_codec);
       size += namedParameters_.CalculateSize(_map_namedParameters_codec);
+      if (HasPlanFormat) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) PlanFormat);
+      }
+      if (HasIncludeLogicalPlan) {
+        size += 1 + 1;
+      }
+      if (HasIncludeOrganizedLogicalPlan) {
+        size += 1 + 1;
+      }
+      if (HasIncludeExpressionTree) {
+        size += 1 + 1;
+      }
+      if (HasIncludeRewrittenExpressionTree) {
+        size += 1 + 1;
+      }
+      if (HasMaxWarnings) {
+        size += 1 + pb::CodedOutputStream.ComputeInt32Size(MaxWarnings);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -498,11 +760,8 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       if (other == null) {
         return;
       }
-      if (other.HasBucketName) {
-        BucketName = other.BucketName;
-      }
-      if (other.HasScopeName) {
-        ScopeName = other.ScopeName;
+      if (other.HasAnalyticsScopeName) {
+        AnalyticsScopeName = other.AnalyticsScopeName;
       }
       if (other.Statement.Length != 0) {
         Statement = other.Statement;
@@ -521,6 +780,24 @@ namespace Couchbase.Protostellar.Analytics.V1 {
       }
       positionalParameters_.Add(other.positionalParameters_);
       namedParameters_.MergeFrom(other.namedParameters_);
+      if (other.HasPlanFormat) {
+        PlanFormat = other.PlanFormat;
+      }
+      if (other.HasIncludeLogicalPlan) {
+        IncludeLogicalPlan = other.IncludeLogicalPlan;
+      }
+      if (other.HasIncludeOrganizedLogicalPlan) {
+        IncludeOrganizedLogicalPlan = other.IncludeOrganizedLogicalPlan;
+      }
+      if (other.HasIncludeExpressionTree) {
+        IncludeExpressionTree = other.IncludeExpressionTree;
+      }
+      if (other.HasIncludeRewrittenExpressionTree) {
+        IncludeRewrittenExpressionTree = other.IncludeRewrittenExpressionTree;
+      }
+      if (other.HasMaxWarnings) {
+        MaxWarnings = other.MaxWarnings;
+      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -568,12 +845,32 @@ namespace Couchbase.Protostellar.Analytics.V1 {
             namedParameters_.AddEntriesFrom(input, _map_namedParameters_codec);
             break;
           }
-          case 66: {
-            BucketName = input.ReadString();
+          case 74: {
+            AnalyticsScopeName = input.ReadString();
             break;
           }
-          case 74: {
-            ScopeName = input.ReadString();
+          case 80: {
+            PlanFormat = (global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.PlanFormat) input.ReadEnum();
+            break;
+          }
+          case 88: {
+            IncludeLogicalPlan = input.ReadBool();
+            break;
+          }
+          case 96: {
+            IncludeOrganizedLogicalPlan = input.ReadBool();
+            break;
+          }
+          case 104: {
+            IncludeExpressionTree = input.ReadBool();
+            break;
+          }
+          case 112: {
+            IncludeRewrittenExpressionTree = input.ReadBool();
+            break;
+          }
+          case 120: {
+            MaxWarnings = input.ReadInt32();
             break;
           }
         }
@@ -623,12 +920,32 @@ namespace Couchbase.Protostellar.Analytics.V1 {
             namedParameters_.AddEntriesFrom(ref input, _map_namedParameters_codec);
             break;
           }
-          case 66: {
-            BucketName = input.ReadString();
+          case 74: {
+            AnalyticsScopeName = input.ReadString();
             break;
           }
-          case 74: {
-            ScopeName = input.ReadString();
+          case 80: {
+            PlanFormat = (global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryRequest.Types.PlanFormat) input.ReadEnum();
+            break;
+          }
+          case 88: {
+            IncludeLogicalPlan = input.ReadBool();
+            break;
+          }
+          case 96: {
+            IncludeOrganizedLogicalPlan = input.ReadBool();
+            break;
+          }
+          case 104: {
+            IncludeExpressionTree = input.ReadBool();
+            break;
+          }
+          case 112: {
+            IncludeRewrittenExpressionTree = input.ReadBool();
+            break;
+          }
+          case 120: {
+            MaxWarnings = input.ReadInt32();
             break;
           }
         }
@@ -641,9 +958,32 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// ScanConsistency controls data consistency for the analytics query.
+      /// </summary>
       public enum ScanConsistency {
+        /// <summary>
+        /// No consistency required — may return stale results.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_NOT_BOUNDED")] NotBounded = 0,
+        /// <summary>
+        /// Wait for all prior mutations to be ingested before executing.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_REQUEST_PLUS")] RequestPlus = 1,
+      }
+
+      /// <summary>
+      /// PlanFormat controls the output format for query execution plans.
+      /// </summary>
+      public enum PlanFormat {
+        /// <summary>
+        /// Return the plan as a JSON object.
+        /// </summary>
+        [pbr::OriginalName("PLAN_FORMAT_JSON")] Json = 0,
+        /// <summary>
+        /// Return the plan as a human-readable string.
+        /// </summary>
+        [pbr::OriginalName("PLAN_FORMAT_STRING")] String = 1,
       }
 
     }
@@ -651,6 +991,10 @@ namespace Couchbase.Protostellar.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// AnalyticsQueryResponse is streamed back to the client. Early responses
+  /// contain rows; the final response includes MetaData.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AnalyticsQueryResponse : pb::IMessage<AnalyticsQueryResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -702,6 +1046,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     private static readonly pb::FieldCodec<pb::ByteString> _repeated_rows_codec
         = pb::FieldCodec.ForBytes(10);
     private readonly pbc::RepeatedField<pb::ByteString> rows_ = new pbc::RepeatedField<pb::ByteString>();
+    /// <summary>
+    /// Result rows, each as a JSON-encoded byte array.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<pb::ByteString> Rows {
@@ -887,6 +1234,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Metrics contains execution timing and count statistics for the query.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Metrics : pb::IMessage<Metrics>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -943,6 +1293,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "elapsed_time" field.</summary>
         public const int ElapsedTimeFieldNumber = 1;
         private global::Google.Protobuf.WellKnownTypes.Duration elapsedTime_;
+        /// <summary>
+        /// Total wall-clock time for the query.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public global::Google.Protobuf.WellKnownTypes.Duration ElapsedTime {
@@ -955,6 +1308,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "execution_time" field.</summary>
         public const int ExecutionTimeFieldNumber = 2;
         private global::Google.Protobuf.WellKnownTypes.Duration executionTime_;
+        /// <summary>
+        /// Time spent executing (excludes queue wait).
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public global::Google.Protobuf.WellKnownTypes.Duration ExecutionTime {
@@ -967,6 +1323,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "result_count" field.</summary>
         public const int ResultCountFieldNumber = 3;
         private ulong resultCount_;
+        /// <summary>
+        /// Number of result rows returned.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong ResultCount {
@@ -979,6 +1338,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "result_size" field.</summary>
         public const int ResultSizeFieldNumber = 4;
         private ulong resultSize_;
+        /// <summary>
+        /// Total size of result rows in bytes.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong ResultSize {
@@ -991,6 +1353,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "mutation_count" field.</summary>
         public const int MutationCountFieldNumber = 5;
         private ulong mutationCount_;
+        /// <summary>
+        /// Number of mutations performed.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong MutationCount {
@@ -1003,6 +1368,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "sort_count" field.</summary>
         public const int SortCountFieldNumber = 6;
         private ulong sortCount_;
+        /// <summary>
+        /// Number of items sorted.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong SortCount {
@@ -1015,6 +1383,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "error_count" field.</summary>
         public const int ErrorCountFieldNumber = 7;
         private ulong errorCount_;
+        /// <summary>
+        /// Number of errors encountered.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong ErrorCount {
@@ -1027,6 +1398,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "warning_count" field.</summary>
         public const int WarningCountFieldNumber = 8;
         private ulong warningCount_;
+        /// <summary>
+        /// Number of warnings encountered.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong WarningCount {
@@ -1039,6 +1413,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "processed_objects" field.</summary>
         public const int ProcessedObjectsFieldNumber = 9;
         private ulong processedObjects_;
+        /// <summary>
+        /// Number of objects processed by the analytics engine.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong ProcessedObjects {
@@ -1399,6 +1776,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
 
       }
 
+      /// <summary>
+      /// MetaData is included in the final streamed response.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class MetaData : pb::IMessage<MetaData>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1440,6 +1820,10 @@ namespace Couchbase.Protostellar.Analytics.V1 {
           signature_ = other.signature_;
           warnings_ = other.warnings_.Clone();
           status_ = other.status_;
+          logicalPlan_ = other.logicalPlan_;
+          optimizedLogicalPlan_ = other.optimizedLogicalPlan_;
+          expressionTree_ = other.expressionTree_;
+          rewrittenExpressionTree_ = other.rewrittenExpressionTree_;
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -1452,6 +1836,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "request_id" field.</summary>
         public const int RequestIdFieldNumber = 1;
         private string requestId_ = "";
+        /// <summary>
+        /// The unique identifier assigned to this query by the server.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string RequestId {
@@ -1464,6 +1851,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "client_context_id" field.</summary>
         public const int ClientContextIdFieldNumber = 2;
         private string clientContextId_ = "";
+        /// <summary>
+        /// The client_context_id echoed back from the request.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string ClientContextId {
@@ -1476,6 +1866,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "metrics" field.</summary>
         public const int MetricsFieldNumber = 3;
         private global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.Metrics metrics_;
+        /// <summary>
+        /// Execution metrics for this query.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.Metrics Metrics {
@@ -1488,6 +1881,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "signature" field.</summary>
         public const int SignatureFieldNumber = 4;
         private pb::ByteString signature_ = pb::ByteString.Empty;
+        /// <summary>
+        /// The schema signature of the results. JSON-encoded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Signature {
@@ -1502,6 +1898,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning> _repeated_warnings_codec
             = pb::FieldCodec.ForMessage(42, global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning.Parser);
         private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning> warnings_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning>();
+        /// <summary>
+        /// Warnings encountered during execution.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::RepeatedField<global::Couchbase.Protostellar.Analytics.V1.AnalyticsQueryResponse.Types.MetaData.Types.Warning> Warnings {
@@ -1511,6 +1910,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         /// <summary>Field number for the "status" field.</summary>
         public const int StatusFieldNumber = 6;
         private string status_ = "";
+        /// <summary>
+        /// The analytics execution status string.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Status {
@@ -1518,6 +1920,122 @@ namespace Couchbase.Protostellar.Analytics.V1 {
           set {
             status_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
           }
+        }
+
+        /// <summary>Field number for the "logical_plan" field.</summary>
+        public const int LogicalPlanFieldNumber = 7;
+        private readonly static pb::ByteString LogicalPlanDefaultValue = pb::ByteString.Empty;
+
+        private pb::ByteString logicalPlan_;
+        /// <summary>
+        /// The logical plan, if requested. JSON-encoded.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public pb::ByteString LogicalPlan {
+          get { return logicalPlan_ ?? LogicalPlanDefaultValue; }
+          set {
+            logicalPlan_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+          }
+        }
+        /// <summary>Gets whether the "logical_plan" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasLogicalPlan {
+          get { return logicalPlan_ != null; }
+        }
+        /// <summary>Clears the value of the "logical_plan" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearLogicalPlan() {
+          logicalPlan_ = null;
+        }
+
+        /// <summary>Field number for the "optimized_logical_plan" field.</summary>
+        public const int OptimizedLogicalPlanFieldNumber = 8;
+        private readonly static pb::ByteString OptimizedLogicalPlanDefaultValue = pb::ByteString.Empty;
+
+        private pb::ByteString optimizedLogicalPlan_;
+        /// <summary>
+        /// The optimized logical plan, if requested. JSON-encoded.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public pb::ByteString OptimizedLogicalPlan {
+          get { return optimizedLogicalPlan_ ?? OptimizedLogicalPlanDefaultValue; }
+          set {
+            optimizedLogicalPlan_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+          }
+        }
+        /// <summary>Gets whether the "optimized_logical_plan" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasOptimizedLogicalPlan {
+          get { return optimizedLogicalPlan_ != null; }
+        }
+        /// <summary>Clears the value of the "optimized_logical_plan" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearOptimizedLogicalPlan() {
+          optimizedLogicalPlan_ = null;
+        }
+
+        /// <summary>Field number for the "expression_tree" field.</summary>
+        public const int ExpressionTreeFieldNumber = 9;
+        private readonly static string ExpressionTreeDefaultValue = "";
+
+        private string expressionTree_;
+        /// <summary>
+        /// The expression tree, if requested.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public string ExpressionTree {
+          get { return expressionTree_ ?? ExpressionTreeDefaultValue; }
+          set {
+            expressionTree_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+          }
+        }
+        /// <summary>Gets whether the "expression_tree" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasExpressionTree {
+          get { return expressionTree_ != null; }
+        }
+        /// <summary>Clears the value of the "expression_tree" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearExpressionTree() {
+          expressionTree_ = null;
+        }
+
+        /// <summary>Field number for the "rewritten_expression_tree" field.</summary>
+        public const int RewrittenExpressionTreeFieldNumber = 10;
+        private readonly static string RewrittenExpressionTreeDefaultValue = "";
+
+        private string rewrittenExpressionTree_;
+        /// <summary>
+        /// The rewritten expression tree, if requested.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public string RewrittenExpressionTree {
+          get { return rewrittenExpressionTree_ ?? RewrittenExpressionTreeDefaultValue; }
+          set {
+            rewrittenExpressionTree_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+          }
+        }
+        /// <summary>Gets whether the "rewritten_expression_tree" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasRewrittenExpressionTree {
+          get { return rewrittenExpressionTree_ != null; }
+        }
+        /// <summary>Clears the value of the "rewritten_expression_tree" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearRewrittenExpressionTree() {
+          rewrittenExpressionTree_ = null;
         }
 
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1541,6 +2059,10 @@ namespace Couchbase.Protostellar.Analytics.V1 {
           if (Signature != other.Signature) return false;
           if(!warnings_.Equals(other.warnings_)) return false;
           if (Status != other.Status) return false;
+          if (LogicalPlan != other.LogicalPlan) return false;
+          if (OptimizedLogicalPlan != other.OptimizedLogicalPlan) return false;
+          if (ExpressionTree != other.ExpressionTree) return false;
+          if (RewrittenExpressionTree != other.RewrittenExpressionTree) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -1554,6 +2076,10 @@ namespace Couchbase.Protostellar.Analytics.V1 {
           if (Signature.Length != 0) hash ^= Signature.GetHashCode();
           hash ^= warnings_.GetHashCode();
           if (Status.Length != 0) hash ^= Status.GetHashCode();
+          if (HasLogicalPlan) hash ^= LogicalPlan.GetHashCode();
+          if (HasOptimizedLogicalPlan) hash ^= OptimizedLogicalPlan.GetHashCode();
+          if (HasExpressionTree) hash ^= ExpressionTree.GetHashCode();
+          if (HasRewrittenExpressionTree) hash ^= RewrittenExpressionTree.GetHashCode();
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -1593,6 +2119,22 @@ namespace Couchbase.Protostellar.Analytics.V1 {
             output.WriteRawTag(50);
             output.WriteString(Status);
           }
+          if (HasLogicalPlan) {
+            output.WriteRawTag(58);
+            output.WriteBytes(LogicalPlan);
+          }
+          if (HasOptimizedLogicalPlan) {
+            output.WriteRawTag(66);
+            output.WriteBytes(OptimizedLogicalPlan);
+          }
+          if (HasExpressionTree) {
+            output.WriteRawTag(74);
+            output.WriteString(ExpressionTree);
+          }
+          if (HasRewrittenExpressionTree) {
+            output.WriteRawTag(82);
+            output.WriteString(RewrittenExpressionTree);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(output);
           }
@@ -1624,6 +2166,22 @@ namespace Couchbase.Protostellar.Analytics.V1 {
             output.WriteRawTag(50);
             output.WriteString(Status);
           }
+          if (HasLogicalPlan) {
+            output.WriteRawTag(58);
+            output.WriteBytes(LogicalPlan);
+          }
+          if (HasOptimizedLogicalPlan) {
+            output.WriteRawTag(66);
+            output.WriteBytes(OptimizedLogicalPlan);
+          }
+          if (HasExpressionTree) {
+            output.WriteRawTag(74);
+            output.WriteString(ExpressionTree);
+          }
+          if (HasRewrittenExpressionTree) {
+            output.WriteRawTag(82);
+            output.WriteString(RewrittenExpressionTree);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(ref output);
           }
@@ -1649,6 +2207,18 @@ namespace Couchbase.Protostellar.Analytics.V1 {
           size += warnings_.CalculateSize(_repeated_warnings_codec);
           if (Status.Length != 0) {
             size += 1 + pb::CodedOutputStream.ComputeStringSize(Status);
+          }
+          if (HasLogicalPlan) {
+            size += 1 + pb::CodedOutputStream.ComputeBytesSize(LogicalPlan);
+          }
+          if (HasOptimizedLogicalPlan) {
+            size += 1 + pb::CodedOutputStream.ComputeBytesSize(OptimizedLogicalPlan);
+          }
+          if (HasExpressionTree) {
+            size += 1 + pb::CodedOutputStream.ComputeStringSize(ExpressionTree);
+          }
+          if (HasRewrittenExpressionTree) {
+            size += 1 + pb::CodedOutputStream.ComputeStringSize(RewrittenExpressionTree);
           }
           if (_unknownFields != null) {
             size += _unknownFields.CalculateSize();
@@ -1680,6 +2250,18 @@ namespace Couchbase.Protostellar.Analytics.V1 {
           warnings_.Add(other.warnings_);
           if (other.Status.Length != 0) {
             Status = other.Status;
+          }
+          if (other.HasLogicalPlan) {
+            LogicalPlan = other.LogicalPlan;
+          }
+          if (other.HasOptimizedLogicalPlan) {
+            OptimizedLogicalPlan = other.OptimizedLogicalPlan;
+          }
+          if (other.HasExpressionTree) {
+            ExpressionTree = other.ExpressionTree;
+          }
+          if (other.HasRewrittenExpressionTree) {
+            RewrittenExpressionTree = other.RewrittenExpressionTree;
           }
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
@@ -1725,6 +2307,22 @@ namespace Couchbase.Protostellar.Analytics.V1 {
               }
               case 50: {
                 Status = input.ReadString();
+                break;
+              }
+              case 58: {
+                LogicalPlan = input.ReadBytes();
+                break;
+              }
+              case 66: {
+                OptimizedLogicalPlan = input.ReadBytes();
+                break;
+              }
+              case 74: {
+                ExpressionTree = input.ReadString();
+                break;
+              }
+              case 82: {
+                RewrittenExpressionTree = input.ReadString();
                 break;
               }
             }
@@ -1773,6 +2371,22 @@ namespace Couchbase.Protostellar.Analytics.V1 {
                 Status = input.ReadString();
                 break;
               }
+              case 58: {
+                LogicalPlan = input.ReadBytes();
+                break;
+              }
+              case 66: {
+                OptimizedLogicalPlan = input.ReadBytes();
+                break;
+              }
+              case 74: {
+                ExpressionTree = input.ReadString();
+                break;
+              }
+              case 82: {
+                RewrittenExpressionTree = input.ReadString();
+                break;
+              }
             }
           }
         }
@@ -1783,6 +2397,9 @@ namespace Couchbase.Protostellar.Analytics.V1 {
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public static partial class Types {
+          /// <summary>
+          /// Warning represents a non-fatal issue during query execution.
+          /// </summary>
           [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
           public sealed partial class Warning : pb::IMessage<Warning>
           #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE

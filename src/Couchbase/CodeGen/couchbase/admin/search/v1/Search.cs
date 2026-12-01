@@ -177,6 +177,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
   #region Messages
+  /// <summary>
+  /// Index represents a full-text search index definition.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Index : pb::IMessage<Index>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -233,6 +236,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "name" field.</summary>
     public const int NameFieldNumber = 1;
     private string name_ = "";
+    /// <summary>
+    /// The name of the index.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Name {
@@ -247,6 +253,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private static readonly pbc::MapField<string, pb::ByteString>.Codec _map_params_codec
         = new pbc::MapField<string, pb::ByteString>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForBytes(18, pb::ByteString.Empty), 18);
     private readonly pbc::MapField<string, pb::ByteString> params_ = new pbc::MapField<string, pb::ByteString>();
+    /// <summary>
+    /// Index parameters (type mappings, analyzers, etc.). Values are JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::MapField<string, pb::ByteString> Params {
@@ -258,6 +267,10 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private static readonly pbc::MapField<string, pb::ByteString>.Codec _map_planParams_codec
         = new pbc::MapField<string, pb::ByteString>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForBytes(18, pb::ByteString.Empty), 26);
     private readonly pbc::MapField<string, pb::ByteString> planParams_ = new pbc::MapField<string, pb::ByteString>();
+    /// <summary>
+    /// Plan parameters (num_replicas, partition settings). Values are
+    /// JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::MapField<string, pb::ByteString> PlanParams {
@@ -269,6 +282,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private readonly static string SourceNameDefaultValue = "";
 
     private string sourceName_;
+    /// <summary>
+    /// The data source name (typically the bucket name).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string SourceName {
@@ -295,6 +311,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private static readonly pbc::MapField<string, pb::ByteString>.Codec _map_sourceParams_codec
         = new pbc::MapField<string, pb::ByteString>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForBytes(18, pb::ByteString.Empty), 42);
     private readonly pbc::MapField<string, pb::ByteString> sourceParams_ = new pbc::MapField<string, pb::ByteString>();
+    /// <summary>
+    /// Source-specific parameters. Values are JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::MapField<string, pb::ByteString> SourceParams {
@@ -306,6 +325,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private readonly static string SourceTypeDefaultValue = "";
 
     private string sourceType_;
+    /// <summary>
+    /// The type of data source (e.g., "couchbase").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string SourceType {
@@ -332,6 +354,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private readonly static string SourceUuidDefaultValue = "";
 
     private string sourceUuid_;
+    /// <summary>
+    /// The UUID of the source.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string SourceUuid {
@@ -356,6 +381,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "type" field.</summary>
     public const int TypeFieldNumber = 8;
     private string type_ = "";
+    /// <summary>
+    /// The index type (e.g., "fulltext-index").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Type {
@@ -368,6 +396,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "uuid" field.</summary>
     public const int UuidFieldNumber = 9;
     private string uuid_ = "";
+    /// <summary>
+    /// The unique identifier for this index.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Uuid {
@@ -681,7 +712,8 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
   }
 
   /// <summary>
-  /// CreateIndexRequest does not use Index because of the uuid field.
+  /// CreateIndexRequest creates a new search index.
+  /// Does not reuse the Index message because uuid is server-assigned.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateIndexRequest : pb::IMessage<CreateIndexRequest>
@@ -777,6 +809,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private readonly static string PrevIndexUuidDefaultValue = "";
 
     private string prevIndexUuid_;
+    /// <summary>
+    /// UUID of a prior index version, for optimistic concurrency.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string PrevIndexUuid {
@@ -904,6 +939,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     private readonly static string BucketNameDefaultValue = "";
 
     private string bucketName_;
+    /// <summary>
+    /// Optional bucket/scope scoping for the index.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string BucketName {
@@ -1302,6 +1340,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// CreateIndexResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateIndexResponse : pb::IMessage<CreateIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1463,6 +1504,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// UpdateIndexRequest updates an existing search index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpdateIndexRequest : pb::IMessage<UpdateIndexRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1513,6 +1557,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "index" field.</summary>
     public const int IndexFieldNumber = 1;
     private global::Couchbase.Protostellar.Admin.Search.V1.Index index_;
+    /// <summary>
+    /// The full index definition with updated fields.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.Admin.Search.V1.Index Index {
@@ -1772,6 +1819,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// UpdateIndexResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpdateIndexResponse : pb::IMessage<UpdateIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1933,6 +1983,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GetIndexRequest retrieves a search index by name.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetIndexRequest : pb::IMessage<GetIndexRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2233,6 +2286,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GetIndexResponse contains the index definition.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetIndexResponse : pb::IMessage<GetIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2440,6 +2496,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// ListIndexesRequest lists search indexes, optionally scoped.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ListIndexesRequest : pb::IMessage<ListIndexesRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2703,6 +2762,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// ListIndexesResponse contains all matching indexes.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ListIndexesResponse : pb::IMessage<ListIndexesResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2890,6 +2952,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteIndexRequest deletes a search index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteIndexRequest : pb::IMessage<DeleteIndexRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3190,6 +3255,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteIndexResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteIndexResponse : pb::IMessage<DeleteIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3351,6 +3419,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// AnalyzeDocumentRequest analyzes a document against an index definition.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AnalyzeDocumentRequest : pb::IMessage<AnalyzeDocumentRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3402,6 +3473,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "name" field.</summary>
     public const int NameFieldNumber = 1;
     private string name_ = "";
+    /// <summary>
+    /// The index name to analyze against.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Name {
@@ -3414,6 +3488,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "doc" field.</summary>
     public const int DocFieldNumber = 2;
     private pb::ByteString doc_ = pb::ByteString.Empty;
+    /// <summary>
+    /// The document to analyze. JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Doc {
@@ -3688,6 +3765,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// AnalyzeDocumentResponse contains the analysis results.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AnalyzeDocumentResponse : pb::IMessage<AnalyzeDocumentResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3737,6 +3817,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "status" field.</summary>
     public const int StatusFieldNumber = 1;
     private string status_ = "";
+    /// <summary>
+    /// Status of the analysis operation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Status {
@@ -3749,6 +3832,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
     /// <summary>Field number for the "analyzed" field.</summary>
     public const int AnalyzedFieldNumber = 2;
     private pb::ByteString analyzed_ = pb::ByteString.Empty;
+    /// <summary>
+    /// The analysis results (tokens, etc.). JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Analyzed {
@@ -3923,6 +4009,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GetIndexedDocumentsCountRequest retrieves the indexed document count.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetIndexedDocumentsCountRequest : pb::IMessage<GetIndexedDocumentsCountRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4223,6 +4312,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GetIndexedDocumentsCountResponse returns the count.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetIndexedDocumentsCountResponse : pb::IMessage<GetIndexedDocumentsCountResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4421,6 +4513,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// PauseIndexIngestRequest pauses document ingestion for an index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PauseIndexIngestRequest : pb::IMessage<PauseIndexIngestRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4721,6 +4816,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// PauseIndexIngestResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PauseIndexIngestResponse : pb::IMessage<PauseIndexIngestResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4882,6 +4980,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// ResumeIndexIngestRequest resumes document ingestion for a paused index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ResumeIndexIngestRequest : pb::IMessage<ResumeIndexIngestRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5182,6 +5283,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// ResumeIndexIngestResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ResumeIndexIngestResponse : pb::IMessage<ResumeIndexIngestResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5343,6 +5447,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// AllowIndexQueryingRequest re-enables querying for an index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AllowIndexQueryingRequest : pb::IMessage<AllowIndexQueryingRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5643,6 +5750,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// AllowIndexQueryingResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AllowIndexQueryingResponse : pb::IMessage<AllowIndexQueryingResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5804,6 +5914,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DisallowIndexQueryingRequest disables querying for an index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DisallowIndexQueryingRequest : pb::IMessage<DisallowIndexQueryingRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6104,6 +6217,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DisallowIndexQueryingResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DisallowIndexQueryingResponse : pb::IMessage<DisallowIndexQueryingResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6265,6 +6381,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// FreezeIndexPlanRequest freezes the index plan, preventing reassignment.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class FreezeIndexPlanRequest : pb::IMessage<FreezeIndexPlanRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6565,6 +6684,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// FreezeIndexPlanResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class FreezeIndexPlanResponse : pb::IMessage<FreezeIndexPlanResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6726,6 +6848,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// UnfreezeIndexPlanRequest unfreezes the index plan, allowing reassignment.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UnfreezeIndexPlanRequest : pb::IMessage<UnfreezeIndexPlanRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7026,6 +7151,9 @@ namespace Couchbase.Protostellar.Admin.Search.V1 {
 
   }
 
+  /// <summary>
+  /// UnfreezeIndexPlanResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UnfreezeIndexPlanResponse : pb::IMessage<UnfreezeIndexPlanResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE

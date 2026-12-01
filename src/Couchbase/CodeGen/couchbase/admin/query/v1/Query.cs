@@ -129,24 +129,60 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
   #region Enums
+  /// <summary>
+  /// IndexType specifies the underlying index technology.
+  /// </summary>
   public enum IndexType {
+    /// <summary>
+    /// A MapReduce view-based index.
+    /// </summary>
     [pbr::OriginalName("INDEX_TYPE_VIEW")] View = 0,
+    /// <summary>
+    /// A Global Secondary Index (GSI).
+    /// </summary>
     [pbr::OriginalName("INDEX_TYPE_GSI")] Gsi = 1,
   }
 
+  /// <summary>
+  /// IndexState represents the current lifecycle state of an index.
+  /// </summary>
   public enum IndexState {
+    /// <summary>
+    /// The index was created with deferred=true and has not been built yet.
+    /// </summary>
     [pbr::OriginalName("INDEX_STATE_DEFERRED")] Deferred = 0,
+    /// <summary>
+    /// The index is currently being built.
+    /// </summary>
     [pbr::OriginalName("INDEX_STATE_BUILDING")] Building = 1,
+    /// <summary>
+    /// The index build is pending (queued).
+    /// </summary>
     [pbr::OriginalName("INDEX_STATE_PENDING")] Pending = 2,
+    /// <summary>
+    /// The index is online and ready for queries.
+    /// </summary>
     [pbr::OriginalName("INDEX_STATE_ONLINE")] Online = 3,
+    /// <summary>
+    /// The index is offline.
+    /// </summary>
     [pbr::OriginalName("INDEX_STATE_OFFLINE")] Offline = 4,
+    /// <summary>
+    /// The index is in an abridged state.
+    /// </summary>
     [pbr::OriginalName("INDEX_STATE_ABRIDGED")] Abridged = 5,
+    /// <summary>
+    /// The index build is scheduled but not yet started.
+    /// </summary>
     [pbr::OriginalName("INDEX_STATE_SCHEDULED")] Scheduled = 6,
   }
 
   #endregion
 
   #region Messages
+  /// <summary>
+  /// GetAllIndexesRequest lists indexes, optionally filtered by scope.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAllIndexesRequest : pb::IMessage<GetAllIndexesRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -461,6 +497,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// GetAllIndexesResponse contains all matching indexes.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAllIndexesResponse : pb::IMessage<GetAllIndexesResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -651,6 +690,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Index describes a single N1QL index.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Index : pb::IMessage<Index>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -794,6 +836,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
         private static readonly pb::FieldCodec<string> _repeated_fields_codec
             = pb::FieldCodec.ForString(66);
         private readonly pbc::RepeatedField<string> fields_ = new pbc::RepeatedField<string>();
+        /// <summary>
+        /// The indexed field expressions.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::RepeatedField<string> Fields {
@@ -805,6 +850,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
         private readonly static string ConditionDefaultValue = "";
 
         private string condition_;
+        /// <summary>
+        /// The WHERE clause condition, if any.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Condition {
@@ -831,6 +879,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
         private readonly static string PartitionDefaultValue = "";
 
         private string partition_;
+        /// <summary>
+        /// The PARTITION BY expression, if any.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Partition {
@@ -1204,6 +1255,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// CreatePrimaryIndexRequest creates a primary index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreatePrimaryIndexRequest : pb::IMessage<CreatePrimaryIndexRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1326,6 +1380,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static string NameDefaultValue = "";
 
     private string name_;
+    /// <summary>
+    /// Optional custom name for the primary index.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Name {
@@ -1352,6 +1409,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static int NumReplicasDefaultValue = 0;
 
     private int numReplicas_;
+    /// <summary>
+    /// Number of index replicas.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int NumReplicas {
@@ -1379,6 +1439,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static bool DeferredDefaultValue = false;
 
     private bool deferred_;
+    /// <summary>
+    /// When true, create the index in deferred state (must be built later).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Deferred {
@@ -1406,6 +1469,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static bool IgnoreIfExistsDefaultValue = false;
 
     private bool ignoreIfExists_;
+    /// <summary>
+    /// When true, do not error if the index already exists.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool IgnoreIfExists {
@@ -1713,6 +1779,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// CreatePrimaryIndexResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreatePrimaryIndexResponse : pb::IMessage<CreatePrimaryIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1874,6 +1943,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// CreateIndexRequest creates a secondary index on specified fields.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateIndexRequest : pb::IMessage<CreateIndexRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2036,6 +2108,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private static readonly pb::FieldCodec<string> _repeated_fields_codec
         = pb::FieldCodec.ForString(50);
     private readonly pbc::RepeatedField<string> fields_ = new pbc::RepeatedField<string>();
+    /// <summary>
+    /// The field expressions to index.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<string> Fields {
@@ -2047,6 +2122,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static bool DeferredDefaultValue = false;
 
     private bool deferred_;
+    /// <summary>
+    /// When true, create the index in deferred state.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Deferred {
@@ -2074,6 +2152,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static bool IgnoreIfExistsDefaultValue = false;
 
     private bool ignoreIfExists_;
+    /// <summary>
+    /// When true, do not error if the index already exists.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool IgnoreIfExists {
@@ -2395,6 +2476,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// CreateIndexResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateIndexResponse : pb::IMessage<CreateIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2556,6 +2640,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// DropPrimaryIndexRequest drops a primary index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DropPrimaryIndexRequest : pb::IMessage<DropPrimaryIndexRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2702,6 +2789,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static bool IgnoreIfMissingDefaultValue = false;
 
     private bool ignoreIfMissing_;
+    /// <summary>
+    /// When true, do not error if the index does not exist.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool IgnoreIfMissing {
@@ -2961,6 +3051,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// DropPrimaryIndexResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DropPrimaryIndexResponse : pb::IMessage<DropPrimaryIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3122,6 +3215,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// DropIndexRequest drops a named secondary index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DropIndexRequest : pb::IMessage<DropIndexRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3254,6 +3350,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     private readonly static bool IgnoreIfMissingDefaultValue = false;
 
     private bool ignoreIfMissing_;
+    /// <summary>
+    /// When true, do not error if the index does not exist.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool IgnoreIfMissing {
@@ -3513,6 +3612,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// DropIndexResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DropIndexResponse : pb::IMessage<DropIndexResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3674,6 +3776,10 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// BuildDeferredIndexesRequest triggers the build of all deferred indexes
+  /// in the specified scope.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class BuildDeferredIndexesRequest : pb::IMessage<BuildDeferredIndexesRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3974,6 +4080,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// BuildDeferredIndexesResponse returns the indexes that will be built.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class BuildDeferredIndexesResponse : pb::IMessage<BuildDeferredIndexesResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4164,6 +4273,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Index identifies an index that is being built.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Index : pb::IMessage<Index>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4506,6 +4618,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// WaitForIndexOnlineRequest blocks until the named index is online.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class WaitForIndexOnlineRequest : pb::IMessage<WaitForIndexOnlineRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4815,6 +4930,9 @@ namespace Couchbase.Protostellar.Admin.Query.V1 {
 
   }
 
+  /// <summary>
+  /// WaitForIndexOnlineResponse is empty on success (the index is online).
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class WaitForIndexOnlineResponse : pb::IMessage<WaitForIndexOnlineResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
