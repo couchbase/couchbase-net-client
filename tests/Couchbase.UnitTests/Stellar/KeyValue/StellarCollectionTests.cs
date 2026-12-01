@@ -95,6 +95,26 @@ public class StellarCollectionTests
     #endregion
 
     [Fact]
+    public async Task UpsertAsync_CompressesUnderTheRequestEncodingSpan()
+    {
+        var encodingSpan = new Mock<IRequestSpan>().Object;
+        var opSpan = new Mock<IRequestSpan>();
+        opSpan.SetupGet(s => s.CanWrite).Returns(true);
+        opSpan.Setup(s => s.SetAttribute(It.IsAny<string>(), It.IsAny<string>())).Returns(opSpan.Object);
+        opSpan.Setup(s => s.ChildSpan(InnerRequestSpans.EncodingSpan.Name)).Returns(encodingSpan);
+        opSpan.Setup(s => s.ChildSpan(It.IsNotIn(InnerRequestSpans.EncodingSpan.Name))).Returns(new NoopRequestSpan());
+        var tracer = new Mock<IRequestTracer>();
+        tracer.Setup(t => t.RequestSpan(It.IsAny<string>(), It.IsAny<IRequestSpan>())).Returns(opSpan.Object);
+        var compressor = new Mock<IOperationCompressor>();
+        var cluster = StellarMocks.CreateClusterFromMocks(compressor.Object, tracer.Object);
+        var collection = (StellarCollection)((StellarBucket)await cluster.BucketAsync("test")).DefaultCollection();
+
+        await collection.UpsertAsync("key", new { foo = "bar" });
+
+        compressor.Verify(c => c.Compress(It.IsAny<ReadOnlyMemory<byte>>(), encodingSpan), Times.Once);
+    }
+
+    [Fact]
     public async Task InsertAsync_InvokesOperationCompressor()
     {
         // Arrange

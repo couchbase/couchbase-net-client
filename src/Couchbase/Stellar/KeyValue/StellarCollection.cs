@@ -966,7 +966,7 @@ internal class StellarCollection : ICouchbaseCollection, IBinaryCollection
 
         if (_stellarCluster.IsCompressionEnabled)
         {
-            using var compressed = _stellarCluster.OperationCompressor.Compress(bytes, span);
+            using var compressed = _stellarCluster.OperationCompressor.Compress(bytes, encodingSpan);
             if (compressed != null)
             {
                 request.ContentCompressed = ByteString.CopyFrom(compressed.Memory.Span);
