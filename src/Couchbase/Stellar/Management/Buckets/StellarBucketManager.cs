@@ -29,7 +29,7 @@ internal class StellarBucketManager : IBucketManager
     public StellarBucketManager(StellarCluster stellarCluster)
     {
         _stellarCluster = stellarCluster;
-        _bucketAdminClient = new BucketAdminService.BucketAdminServiceClient(stellarCluster.GrpcChannel);
+        _bucketAdminClient = new BucketAdminService.BucketAdminServiceClient(stellarCluster.CallInvoker);
         _retryHandler = stellarCluster.RetryHandler;
     }
 

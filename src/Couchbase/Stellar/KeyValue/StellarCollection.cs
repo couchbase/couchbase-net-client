@@ -68,7 +68,7 @@ internal class StellarCollection : ICouchbaseCollection, IBinaryCollection
         IsDefaultCollection = Name == DefaultCollectionName;
         _stellarScope = stellarScope;
         _stellarCluster = stellarCluster;
-        _kvClient = new KvService.KvServiceClient(_stellarCluster.GrpcChannel);
+        _kvClient = new KvService.KvServiceClient(_stellarCluster.CallInvoker);
         _bucketName = _stellarScope.Bucket.Name;
         _scopeName = _stellarScope.Name;
         _stellarCollectionQueryIndexes = new StellarCollectionQueryIndexManager(stellarCluster.QueryIndexes, _bucketName, _scopeName, Name);

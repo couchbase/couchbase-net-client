@@ -26,7 +26,7 @@ internal class StellarSearchIndexManager : ISearchIndexManager
     public StellarSearchIndexManager(StellarCluster stellarCluster)
     {
         _stellarCluster = stellarCluster;
-        _stellarSearchAdminClient = new SearchAdminService.SearchAdminServiceClient(_stellarCluster.GrpcChannel);
+        _stellarSearchAdminClient = new SearchAdminService.SearchAdminServiceClient(_stellarCluster.CallInvoker);
         _retryHandler = stellarCluster.RetryHandler;
     }
 

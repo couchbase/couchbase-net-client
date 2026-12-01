@@ -33,7 +33,7 @@ namespace Couchbase.Stellar.Search
         {
             _stellarCluster = stellarCluster;
             _serializer = stellarCluster.TypeSerializer;
-            _searchClient = new SearchService.SearchServiceClient(_stellarCluster.GrpcChannel);
+            _searchClient = new SearchService.SearchServiceClient(_stellarCluster.CallInvoker);
             _dataMapper = new StellarSearchDataMapper();
             _retryHandler = stellarCluster.RetryHandler;
         }

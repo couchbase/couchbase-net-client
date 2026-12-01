@@ -27,7 +27,7 @@ internal class StellarQueryIndexManager : IQueryIndexManager
 
     public StellarQueryIndexManager(StellarCluster stellarCluster)
     {
-        _stellarQueryAdminClient = new QueryAdminService.QueryAdminServiceClient(stellarCluster.GrpcChannel);
+        _stellarQueryAdminClient = new QueryAdminService.QueryAdminServiceClient(stellarCluster.CallInvoker);
         _stellarCluster = stellarCluster;
         _retryHandler = stellarCluster.RetryHandler;
     }

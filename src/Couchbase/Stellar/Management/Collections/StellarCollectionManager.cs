@@ -26,7 +26,7 @@ internal class StellarCollectionManager : ICouchbaseCollectionManager
     public StellarCollectionManager(StellarCluster stellarCluster, string bucketName)
     {
         _bucketName = bucketName;
-        _collectionAdminClient = new CollectionAdminService.CollectionAdminServiceClient(stellarCluster.GrpcChannel);
+        _collectionAdminClient = new CollectionAdminService.CollectionAdminServiceClient(stellarCluster.CallInvoker);
         _stellarCluster = stellarCluster;
         _retryHandler = stellarCluster.RetryHandler;
     }
