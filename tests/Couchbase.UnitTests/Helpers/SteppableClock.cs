@@ -40,6 +40,7 @@ internal sealed class SteppableClock : TimeProvider
     private readonly Dictionary<TimeSpan, AsyncCounter> _sleeps = new();
     private readonly Dictionary<TimeSpan, long> _awaited = new();
     private long _timersCreated;
+    private long _liveTimers;
 
     public override DateTimeOffset GetUtcNow() => _clock.GetUtcNow();
     public override long GetTimestamp() => _clock.GetTimestamp();
@@ -61,6 +62,11 @@ internal sealed class SteppableClock : TimeProvider
     }
 
     /// <summary>
+    /// How many timers were created on this clock and not yet disposed.
+    /// </summary>
+    public long LiveTimers => Interlocked.Read(ref _liveTimers);
+
+    /// <summary>
     /// Every sleep on this clock arrives here, whether it was taken through <c>Delay</c> or by
     /// creating a timer directly.
     /// </summary>
@@ -68,7 +74,8 @@ internal sealed class SteppableClock : TimeProvider
     {
         // Created before it is counted, so a test woken by the count cannot advance the clock before
         // the timer it means to fire exists.
-        var timer = _clock.CreateTimer(callback, state, dueTime, period);
+        var timer = new TrackedTimer(_clock.CreateTimer(callback, state, dueTime, period), this);
+        Interlocked.Increment(ref _liveTimers);
 
         AsyncCounter sleeps;
         lock (_lock)
@@ -118,5 +125,28 @@ internal sealed class SteppableClock : TimeProvider
         }
 
         return sleeps;
+    }
+
+    private sealed class TrackedTimer(ITimer inner, SteppableClock owner) : ITimer
+    {
+        private int _disposed;
+
+        public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Interlocked.Decrement(ref owner._liveTimers);
+            }
+
+            inner.Dispose();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return default;
+        }
     }
 }
