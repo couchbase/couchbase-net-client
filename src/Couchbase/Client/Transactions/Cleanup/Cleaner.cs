@@ -194,19 +194,8 @@ namespace Couchbase.Client.Transactions.Cleanup
                 await CleanupDoc(dr, requireCrc32ToMatchStaging: true, attemptId: cleanupRequest.AttemptId,
                     perDoc: async (op) =>
                     {
-                        // NOTE: we could do this more compactly, but this insures we reify the
-                        // content with the correct runtime type.
                         await TestHooks.BeforeCommitDoc(dr.Id).CAF();
-                        if (op.StagedContent!.IsBinary)
-                        {
-                            var content = op.StagedContent.ContentAs<byte[]>();
-                            await UnstageInsertOrRemove(op, content, durabilityLevel).CAF();
-                        }
-                        else
-                        {
-                            var content = op.StagedContent.ContentAs<object>();
-                            await UnstageInsertOrRemove(op, content, durabilityLevel).CAF();
-                        }
+                        await CommitStagedDoc(op, durabilityLevel).CAF();
                     }).CAF();
             }
 
@@ -225,7 +214,22 @@ namespace Couchbase.Client.Transactions.Cleanup
             }
         }
 
-        private async Task UnstageInsertOrRemove<T>(DocumentLookupResult op, T content,
+        /// <summary>
+        /// Commits one staged insert or replace from a COMMITTED attempt.
+        /// </summary>
+        /// <remarks>
+        /// The staged bytes are written exactly as they were staged, JSON or binary. Decoding and
+        /// encoding them again can change the document (number and date formats, for example), and
+        /// this cleaner may not have the serializer that staged them.
+        /// </remarks>
+        internal Task CommitStagedDoc(DocumentLookupResult op, DurabilityLevel durabilityLevel)
+        {
+            var content = op.StagedContent?.ContentAs<byte[]>()
+                ?? throw new InvalidOperationException("The document has no staged content to commit.");
+            return UnstageInsertOrRemove(op, content, durabilityLevel);
+        }
+
+        private async Task UnstageInsertOrRemove(DocumentLookupResult op, byte[] content,
             DurabilityLevel durabilityLevel)
         {
             var coll = op.DocumentCollection;
@@ -238,7 +242,8 @@ namespace Couchbase.Client.Transactions.Cleanup
                     options =>
                     {
                         options.Durability(durabilityLevel)
-                            .Transcoder(new FixedFlagsTranscoder(op.StagedContent!.Transcoder, op.StagedContent.Flags));
+                            // RawBinaryTranscoder writes the staged bytes unchanged, whatever the flags.
+                            .Transcoder(new FixedFlagsTranscoder(new RawBinaryTranscoder(), op.StagedContent!.Flags));
                         if (op.Expiry.HasValue) options.Expiry(op.Expiry.Value.RemainingTtl());
                     }).CAF();
             }
