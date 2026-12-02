@@ -1,11 +1,6 @@
 <Project>
   <PropertyGroup>
     <LangVersion>14</LangVersion>
-    <!-- Turns off NETSDK1138 (out-of-support target framework) for this repository's own builds only.
-         With TreatWarningsAsErrors, it would fail every net8.0 build once the .NET SDK lists net8.0 as
-         out of support. Customers on net8.0 get warning CBNET1001 from buildTransitive instead.
-         Remove this when NCBC-4430 drops the net8.0 target. -->
-    <CheckEolTargetFramework>false</CheckEolTargetFramework>
 
     <Authors>Couchbase, Inc.</Authors>
     <Company>Couchbase, Inc.</Company>
