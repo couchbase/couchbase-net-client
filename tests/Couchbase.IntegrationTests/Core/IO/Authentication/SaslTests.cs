@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.Metrics;
@@ -40,7 +41,8 @@ namespace Couchbase.IntegrationTests.Core.IO.Authentication
                 new Mock<ILogger<MultiplexingConnection>>().Object,
                 new Mock<ILogger<SslConnection>>().Object,
                 new Redactor(RedactionLevel.None),
-                new Mock<CertificateValidationCallbackFactory>().Object);
+                new Mock<CertificateValidationCallbackFactory>().Object,
+                TimeProvider.System);
 
             var endPoint = options.ConnectionStringValue.GetBootstrapEndpoints().First();
 
