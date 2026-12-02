@@ -17,7 +17,7 @@ namespace Couchbase.UnitTests.KeyValue
     {
         private const string DocId = "thekey";
 
-        // 17 was rejected by the client before NCBC-4432; 33 is above any limit the FIT tests set.
+        // 17 is one above the default server limit, and 33 is above twice that.
         public static TheoryData<int> SpecCounts => new() { 17, 33 };
 
         private static LookupInSpec[] LookupSpecs(int count) =>

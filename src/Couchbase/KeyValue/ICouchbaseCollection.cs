@@ -236,7 +236,7 @@ namespace Couchbase.KeyValue
         /// Allows the chaining of Sub-Document mutation operations on a specific document in a single atomic transaction.
         /// </summary>
         /// <param name="id">The id of the document.</param>
-        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
+        /// <param name="specs">An array of mutation operations - requires at least one. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="options">Any optional parameters.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the mutation as an <see cref="IMutateInResult"/> object.</returns>
         Task<IMutateInResult> MutateInAsync(string id, IEnumerable<MutateInSpec> specs, MutateInOptions? options = null);
