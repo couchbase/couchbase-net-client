@@ -65,10 +65,8 @@ namespace Couchbase.UnitTests
 
             mockNode.Setup(n => n.GetClusterMap(null, null, It.IsAny<CancellationToken>())).Throws(() => new CouchbaseException(errorContext));
             var nodeFactory = new Mock<Couchbase.Core.DI.IClusterNodeFactory>();
-            // The bootstrap makes two connects to each seed. The first gets the node, and the second a spare.
-            var connects = 0;
             nodeFactory.Setup(nf => nf.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
-                .Returns(() => Task.FromResult(connects++ % 2 == 0 ? mockNode.Object : Mock.Of<Couchbase.Core.IClusterNode>()));
+                .Returns(Task.FromResult(mockNode.Object));
 
 #pragma warning disable CS0618 // Type or member is obsolete
             using var cluster = new Cluster(ClusterOptions.Default
