@@ -129,7 +129,7 @@ public class StellarBucketManagerTests
     }
 
     [Fact]
-    public void Magma_Bucket_Keeps_Zero_History_Retention_On_Read_Then_Update()
+    public void Magma_Bucket_With_Zero_Bytes_Can_Be_Read_Then_Updated()
     {
         var bucket = new ListBucketsResponse.Types.Bucket
         {
@@ -140,13 +140,28 @@ public class StellarBucketManagerTests
             HistoryRetentionDurationSecs = 0
         };
 
-        var update = StellarBucketManager.BuildUpdateBucketRequest(StellarBucketManager.ToBucketSettings(bucket));
+        var settings = StellarBucketManager.ToBucketSettings(bucket);
+        Assert.Equal(0UL, settings.HistoryRetentionBytes);
 
+        var update = StellarBucketManager.BuildUpdateBucketRequest(settings);
+
+        // The gateway rejects bytes below 2048 MB on Magma, so 0 (no limit) is not sent, as in classic mode.
         Assert.True(update.HistoryRetentionCollectionDefault);
-        Assert.True(update.HasHistoryRetentionBytes);
-        Assert.Equal(0UL, update.HistoryRetentionBytes);
+        Assert.False(update.HasHistoryRetentionBytes);
         Assert.True(update.HasHistoryRetentionDurationSecs);
         Assert.Equal(0U, update.HistoryRetentionDurationSecs);
+    }
+
+    [Fact]
+    public void CreateRequest_Omits_Zero_Bytes()
+    {
+        var settings = SettingsWithHistory();
+        settings.HistoryRetentionBytes = 0;
+
+        var create = StellarBucketManager.BuildCreateBucketRequest(settings);
+
+        Assert.False(create.HasHistoryRetentionBytes);
+        Assert.True(create.HasHistoryRetentionDurationSecs);
     }
 
     [Fact]

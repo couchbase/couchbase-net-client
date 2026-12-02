@@ -158,7 +158,7 @@ internal class StellarBucketManager : IBucketManager
         if (settings.ConflictResolutionType.HasValue) createBucketRequest.ConflictResolutionType = settings.ConflictResolutionType.Value.ToProto();
         if (settings.IsSet(nameof(BucketSettings.DurabilityMinimumLevel)) && settings.DurabilityMinimumLevel.TryConvertToProto(out var protoDurability)) createBucketRequest.MinimumDurabilityLevel = protoDurability;
         if (settings.HistoryRetentionCollectionDefault.HasValue) createBucketRequest.HistoryRetentionCollectionDefault = settings.HistoryRetentionCollectionDefault.Value;
-        if (settings.HistoryRetentionBytes.HasValue) createBucketRequest.HistoryRetentionBytes = settings.HistoryRetentionBytes.Value;
+        if (settings.HistoryRetentionBytes is > 0) createBucketRequest.HistoryRetentionBytes = settings.HistoryRetentionBytes.Value;
         if (settings.HistoryRetentionDuration.HasValue) createBucketRequest.HistoryRetentionDurationSecs = ToDurationSecs(settings.HistoryRetentionDuration.Value);
 
         return createBucketRequest;
@@ -179,7 +179,7 @@ internal class StellarBucketManager : IBucketManager
         if (settings.CompressionMode.HasValue) updateBucketRequest.CompressionMode = settings.CompressionMode.Value.ToProto();
         if (settings.IsSet(nameof(BucketSettings.DurabilityMinimumLevel)) && settings.DurabilityMinimumLevel.TryConvertToProto(out var protoDurability)) updateBucketRequest.MinimumDurabilityLevel = protoDurability;
         if (settings.HistoryRetentionCollectionDefault.HasValue) updateBucketRequest.HistoryRetentionCollectionDefault = settings.HistoryRetentionCollectionDefault.Value;
-        if (settings.HistoryRetentionBytes.HasValue) updateBucketRequest.HistoryRetentionBytes = settings.HistoryRetentionBytes.Value;
+        if (settings.HistoryRetentionBytes is > 0) updateBucketRequest.HistoryRetentionBytes = settings.HistoryRetentionBytes.Value;
         if (settings.HistoryRetentionDuration.HasValue) updateBucketRequest.HistoryRetentionDurationSecs = ToDurationSecs(settings.HistoryRetentionDuration.Value);
 
         return updateBucketRequest;
