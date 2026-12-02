@@ -234,6 +234,46 @@ public class GrpcTracingInterceptorTests : IDisposable
         Assert.Same(later, Activity.Current);
     }
 
+    [Fact]
+    public async Task Unary_ForwardsHeadersStatusTrailersAndDispose_ToTheInnerCall()
+    {
+        using var op = CouchbaseSource.StartActivity("get", ActivityKind.Client)!;
+        var headers = new Metadata();
+        var status = new Status(StatusCode.OK, "inner");
+        var trailers = new Metadata();
+        var disposed = false;
+
+        var call = _interceptor.AsyncUnaryCall("req", Context(UnaryMethod), (_, _) =>
+            new AsyncUnaryCall<string>(Task.FromResult("ok"), Task.FromResult(headers),
+                () => status, () => trailers, () => disposed = true));
+
+        Assert.Equal("ok", await call.ResponseAsync);
+        Assert.Same(headers, await call.ResponseHeadersAsync);
+        Assert.Equal(status, call.GetStatus());
+        Assert.Same(trailers, call.GetTrailers());
+        call.Dispose();
+        Assert.True(disposed);
+    }
+
+    [Fact]
+    public async Task ServerStreaming_ForwardsHeadersStatusAndTrailers_ToTheInnerCall()
+    {
+        using var op = CouchbaseSource.StartActivity("query", ActivityKind.Client)!;
+        var headers = new Metadata();
+        var status = new Status(StatusCode.OK, "inner");
+        var trailers = new Metadata();
+
+        using var call = _interceptor.AsyncServerStreamingCall("req", Context(StreamingMethod),
+            (_, _) => new AsyncServerStreamingCall<string>(new FakeReader("a"), Task.FromResult(headers),
+                () => status, () => trailers, () => { }));
+
+        Assert.True(await call.ResponseStream.MoveNext(CancellationToken.None));
+        Assert.Equal("a", call.ResponseStream.Current);
+        Assert.Same(headers, await call.ResponseHeadersAsync);
+        Assert.Equal(status, call.GetStatus());
+        Assert.Same(trailers, call.GetTrailers());
+    }
+
     private sealed class FakeReader(params string[] items) : IAsyncStreamReader<string>
     {
         private int _index = -1;

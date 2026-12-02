@@ -77,8 +77,15 @@ internal sealed class GrpcTracingInterceptor : Interceptor
         }
 
         span.RestoreCurrent();
-        return new AsyncUnaryCall<TResponse>(EndWhenDone(call.ResponseAsync, span), call.ResponseHeadersAsync,
-            call.GetStatus, call.GetTrailers, call.Dispose);
+
+        // The inner call is the state, so the static lambdas allocate no delegates per call. Dispose
+        // need not end the span: it cancels ResponseAsync, and EndWhenDone ends the span then.
+        return new AsyncUnaryCall<TResponse>(EndWhenDone(call.ResponseAsync, span),
+            static state => ((AsyncUnaryCall<TResponse>)state).ResponseHeadersAsync,
+            static state => ((AsyncUnaryCall<TResponse>)state).GetStatus(),
+            static state => ((AsyncUnaryCall<TResponse>)state).GetTrailers(),
+            static state => ((AsyncUnaryCall<TResponse>)state).Dispose(),
+            call);
     }
 
     public override AsyncServerStreamingCall<TResponse> AsyncServerStreamingCall<TRequest, TResponse>(TRequest request,
@@ -104,13 +111,15 @@ internal sealed class GrpcTracingInterceptor : Interceptor
         }
 
         span.RestoreCurrent();
-        return new AsyncServerStreamingCall<TResponse>(new TracingStreamReader<TResponse>(call.ResponseStream, span),
-            call.ResponseHeadersAsync, call.GetStatus, call.GetTrailers,
-            () =>
-            {
-                call.Dispose();
-                span.EndAbandoned();
-            });
+
+        // The reader holds the call and the span and is the state, so the static lambdas allocate no delegates.
+        var reader = new TracingStreamReader<TResponse>(call, span);
+        return new AsyncServerStreamingCall<TResponse>(reader,
+            static state => ((TracingStreamReader<TResponse>)state).Call.ResponseHeadersAsync,
+            static state => ((TracingStreamReader<TResponse>)state).Call.GetStatus(),
+            static state => ((TracingStreamReader<TResponse>)state).Call.GetTrailers(),
+            static state => ((TracingStreamReader<TResponse>)state).Dispose(),
+            reader);
     }
 
     private static async Task<TResponse> EndWhenDone<TResponse>(Task<TResponse> response, GrpcSpan span)
@@ -128,15 +137,23 @@ internal sealed class GrpcTracingInterceptor : Interceptor
         }
     }
 
-    private sealed class TracingStreamReader<T>(IAsyncStreamReader<T> inner, GrpcSpan span) : IAsyncStreamReader<T>
+    private sealed class TracingStreamReader<T>(AsyncServerStreamingCall<T> call, GrpcSpan span) : IAsyncStreamReader<T>
     {
-        public T Current => inner.Current;
+        public AsyncServerStreamingCall<T> Call => call;
+
+        public T Current => call.ResponseStream.Current;
+
+        public void Dispose()
+        {
+            call.Dispose();
+            span.EndAbandoned();
+        }
 
         public async Task<bool> MoveNext(CancellationToken cancellationToken)
         {
             try
             {
-                var hasNext = await inner.MoveNext(cancellationToken).ConfigureAwait(false);
+                var hasNext = await call.ResponseStream.MoveNext(cancellationToken).ConfigureAwait(false);
                 if (!hasNext)
                 {
                     span.End(null);
