@@ -209,6 +209,9 @@ namespace Couchbase.UnitTests.Core
         // Bounds each wait on a background rebootstrap, so a regression fails instead of hanging.
         private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+        // The bootstrap makes this many connects to each seed it tries.
+        private const int SeedConnectsPerTry = 2;
+
         [Fact]
         public async Task SignalConfigRefreshFailed_WhileARebootstrapRuns_DoesNothing()
         {
@@ -279,7 +282,7 @@ namespace Couchbase.UnitTests.Core
             context.SignalConfigRefreshFailed();
             await context.LastRebootstrap.WaitAsync(Deadline);
 
-            Assert.Equal(expectedBootstraps, bootstraps.Count);
+            Assert.Equal(expectedBootstraps * SeedConnectsPerTry, bootstraps.Count);
         }
 
         // NCBC-4423
@@ -296,12 +299,12 @@ namespace Couchbase.UnitTests.Core
             clock.Advance(ClusterContext.MinTimeBetweenRebootstraps - TimeSpan.FromMilliseconds(1));
             context.SignalConfigRefreshFailed();
             await context.LastRebootstrap.WaitAsync(Deadline);
-            Assert.Equal(1, bootstraps.Count);
+            Assert.Equal(1 * SeedConnectsPerTry, bootstraps.Count);
 
             clock.Advance(TimeSpan.FromMilliseconds(1));
             context.SignalConfigRefreshFailed();
             await context.LastRebootstrap.WaitAsync(Deadline);
-            Assert.Equal(2, bootstraps.Count);
+            Assert.Equal(2 * SeedConnectsPerTry, bootstraps.Count);
         }
 
         // NCBC-4423. With no DNS SRV the rebootstrap starts only while no bucket is open, and it bootstraps the cluster
@@ -314,9 +317,11 @@ namespace Couchbase.UnitTests.Core
             var seedGate = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
             var seedConnects = new AsyncCounter();
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            // The second connect of the seed try never ends, so the seed wins the race.
+            var hanging = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
             factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
                 .Callback(() => seedConnects.Increment())
-                .Returns(() => seedGate.Task);
+                .Returns(() => seedConnects.Count == 1 ? seedGate.Task : hanging.Task);
             var options = PlainOptions(factory.Object);
             options.EnableDnsSrvResolution = false;
             using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
@@ -330,18 +335,20 @@ namespace Couchbase.UnitTests.Core
 
             Assert.True(context.HasOpenBuckets);
             Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Never);
             factory.Verify(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
                 It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         /// <summary>
-        /// A context whose bootstrap counts each seed connect in <paramref name="bootstraps"/> and then fails.
+        /// A context whose bootstrap counts each seed connect in <paramref name="connects"/> and then fails. A bootstrap
+        /// makes <see cref="SeedConnectsPerTry"/> connects.
         /// </summary>
-        private static ClusterContext RefreshFailureContext(bool dnsSrv, TimeProvider clock, AsyncCounter bootstraps)
+        private static ClusterContext RefreshFailureContext(bool dnsSrv, TimeProvider clock, AsyncCounter connects)
         {
             var nodeFactory = new Mock<IClusterNodeFactory>();
             nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
-                .Callback(() => bootstraps.Increment())
+                .Callback(() => connects.Increment())
                 .ThrowsAsync(new InvalidOperationException("No node in this test."));
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             options.AddClusterService(nodeFactory.Object);
@@ -2029,8 +2036,7 @@ namespace Couchbase.UnitTests.Core
             var nodes = context.Nodes.ToList();
             var newer = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true));
             var secondSeed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), newer);
-            Mock.Get(factory).Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(secondSeed.Object);
+            SetupSeedConnects(Mock.Get(factory), secondSeed.Object);
 
             await AssertCompleted(context.BootstrapGlobalAsync());
 
@@ -2617,8 +2623,7 @@ namespace Couchbase.UnitTests.Core
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             if (seed != null)
             {
-                factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(seed);
+                SetupSeedConnects(factory, seed);
             }
 
             Task<IClusterNode> Create(HostEndpointWithPort endPoint, NodeAdapter nodeAdapter, List<IClusterNode> list)
@@ -2648,6 +2653,27 @@ namespace Couchbase.UnitTests.Core
                 .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter, string _, bool _, CancellationToken _) =>
                     Create(endPoint, nodeAdapter, bucketNodes));
             return factory.Object;
+        }
+
+        /// <summary>
+        /// A seed try makes two connects. The first returns <paramref name="seed"/> and wins the race, and the second
+        /// returns a new spare node, which the bootstrap disposes.
+        /// </summary>
+        private static void SetupSeedConnects(Mock<IClusterNodeFactory> factory, IClusterNode seed)
+        {
+            var calls = 0;
+            factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort endPoint, CancellationToken _) =>
+                {
+                    if (calls++ % SeedConnectsPerTry == 0)
+                    {
+                        return Task.FromResult(seed);
+                    }
+
+                    var spare = new Mock<IClusterNode>();
+                    spare.SetupGet(n => n.EndPoint).Returns(endPoint);
+                    return Task.FromResult(spare.Object);
+                });
         }
 
         /// <summary>
@@ -2872,6 +2898,211 @@ namespace Couchbase.UnitTests.Core
             seed.Verify(node => node.Dispose(), Times.Once);
             Assert.Empty(context.Nodes);
             Assert.Empty(created);
+        }
+
+        #endregion
+
+        #region Seed connect race (NCBC-4423)
+
+        // Each seed try makes two connects at once. The tasks of the mock factory ignore the token, as the real factory
+        // does.
+
+        private static readonly HostEndpointWithPort RaceSeedEndPoint = new(PlainHost(0), 11210);
+
+        [Fact]
+        public async Task BootstrapGlobal_FirstSeedConnectHangs_UsesTheSecondAndDisposesTheFirstWhenItEnds()
+        {
+            var config = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
+            var first = SeedNode(RaceSeedEndPoint, config);
+            var firstDisposed = DisposedSignal(first);
+            var second = SeedNode(RaceSeedEndPoint, config);
+            var hanging = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var created = new List<IClusterNode>();
+            using var context = SeedRaceContext(SeedRaceFactory(created, hanging.Task, Task.FromResult(second.Object)));
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, second.Object));
+            second.Verify(node => node.Dispose(), Times.Never);
+            first.Verify(node => node.Dispose(), Times.Never);
+
+            hanging.SetResult(first.Object);
+            await firstDisposed.WaitAsync(Deadline);
+
+            first.Verify(node => node.Dispose(), Times.Once);
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, first.Object));
+            Assert.Equal(PlainHost(1), Assert.Single(created).EndPoint.Host);
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_BothSeedConnectsSucceed_KeepsOneNodeAndDisposesTheOther()
+        {
+            var config = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
+            var first = SeedNode(RaceSeedEndPoint, config);
+            var second = SeedNode(RaceSeedEndPoint, config);
+            using var context = SeedRaceContext(SeedRaceFactory([],
+                Task.FromResult(first.Object), Task.FromResult(second.Object)));
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.Same(first.Object, Assert.Single(context.Nodes, node => node.EndPoint == RaceSeedEndPoint));
+            first.Verify(node => node.Dispose(), Times.Never);
+            second.Verify(node => node.Dispose(), Times.Once);
+            second.Verify(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_OneSeedConnectFails_WaitsForTheOther()
+        {
+            var config = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
+            var seed = SeedNode(RaceSeedEndPoint, config);
+            var gate = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var context = SeedRaceContext(SeedRaceFactory([],
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.TimedOut)), gate.Task));
+
+            var bootstrap = context.BootstrapGlobalAsync();
+            Assert.False(bootstrap.IsCompleted);
+            gate.SetResult(seed.Object);
+            await bootstrap.WaitAsync(Deadline);
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Never);
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_BothSeedConnectsFail_MovesToTheNextSeed()
+        {
+            var config = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
+            var nextEndPoint = new HostEndpointWithPort(PlainHost(1), 11210);
+            var seed = SeedNode(nextEndPoint, config);
+            var spare = SeedNode(nextEndPoint, config);
+            var factory = Mock.Get(SeedRaceFactory([],
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.TimedOut)),
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.TimedOut))));
+            factory.SetupSequence(f => f.CreateAndConnectAsync(nextEndPoint, It.IsAny<CancellationToken>()))
+                .Returns(Task.FromResult(seed.Object))
+                .Returns(Task.FromResult(spare.Object));
+            using var context = SeedRaceContext(factory.Object, $"couchbase://{PlainHost(0)},{PlainHost(1)}");
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            spare.Verify(node => node.Dispose(), Times.Once);
+            VerifySeedConnects(factory.Object);
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_BothSeedConnectsFailWithNoNextSeed_ThrowsOneErrorForTheTry()
+        {
+            var factory = SeedRaceFactory([],
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.TimedOut)),
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.TimedOut)));
+            using var context = SeedRaceContext(factory);
+
+            var error = await Assert.ThrowsAsync<AggregateException>(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            Assert.IsType<SocketException>(Assert.Single(error.InnerExceptions));
+            Assert.Empty(context.Nodes);
+            VerifySeedConnects(factory);
+        }
+
+        // Both connects use the same credentials. When only one reports the auth failure, the caller still gets it.
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public async Task BootstrapGlobal_BothSeedConnectsFailWithAuthFailure_ThrowsTheAuthFailure(bool firstAuth,
+            bool secondAuth)
+        {
+            static Task<IClusterNode> Fail(bool auth) => Task.FromException<IClusterNode>(auth
+                ? new AuthenticationFailureException()
+                : new SocketException((int)SocketError.TimedOut));
+            var factory = SeedRaceFactory([], Fail(firstAuth), Fail(secondAuth));
+            using var context = SeedRaceContext(factory);
+
+            await Assert.ThrowsAsync<AuthenticationFailureException>(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            Assert.Empty(context.Nodes);
+            VerifySeedConnects(factory);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task BootstrapGlobal_CancelOrDisposeWhileBothSeedConnectsHang_DisposesBothNodesAndAddsNone(
+            bool disposeContext)
+        {
+            var config = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
+            var first = SeedNode(RaceSeedEndPoint, config);
+            var firstDisposed = DisposedSignal(first);
+            var second = SeedNode(RaceSeedEndPoint, config);
+            var secondDisposed = DisposedSignal(second);
+            var firstConnect = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondConnect = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var created = new List<IClusterNode>();
+            using var context = SeedRaceContext(SeedRaceFactory(created, firstConnect.Task, secondConnect.Task));
+            using var cts = new CancellationTokenSource();
+
+            var bootstrap = context.BootstrapGlobalAsync(cts.Token);
+            Assert.False(bootstrap.IsCompleted);
+            if (disposeContext)
+            {
+                context.Dispose();
+                await Assert.ThrowsAsync<AggregateException>(() => bootstrap.WaitAsync(Deadline));
+            }
+            else
+            {
+                cts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => bootstrap.WaitAsync(Deadline));
+            }
+
+            firstConnect.SetResult(first.Object);
+            secondConnect.SetResult(second.Object);
+            await Task.WhenAll(firstDisposed, secondDisposed).WaitAsync(Deadline);
+
+            first.Verify(node => node.Dispose(), Times.Once);
+            second.Verify(node => node.Dispose(), Times.Once);
+            Assert.Empty(context.Nodes);
+            Assert.Empty(created);
+        }
+
+        /// <summary>
+        /// A strict factory whose connects to <see cref="RaceSeedEndPoint"/> return <paramref name="connects"/> in order.
+        /// </summary>
+        private static IClusterNodeFactory SeedRaceFactory(List<IClusterNode> created, params Task<IClusterNode>[] connects)
+        {
+            var factory = Mock.Get(NodeFactory(created));
+            var sequence = factory.SetupSequence(f => f.CreateAndConnectAsync(RaceSeedEndPoint, It.IsAny<CancellationToken>()));
+            foreach (var connect in connects)
+            {
+                sequence = sequence.Returns(connect);
+            }
+
+            return factory.Object;
+        }
+
+        private static ClusterContext SeedRaceContext(IClusterNodeFactory factory, string connectionString = null)
+        {
+            var options = PlainOptions(factory);
+            options.EnableDnsSrvResolution = false;
+            if (connectionString != null)
+            {
+                options.WithConnectionString(connectionString + "?random_seed_nodes=false");
+            }
+
+            return new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+        }
+
+        private static void VerifySeedConnects(IClusterNodeFactory factory) =>
+            Mock.Get(factory).Verify(f => f.CreateAndConnectAsync(RaceSeedEndPoint, It.IsAny<CancellationToken>()),
+                Times.Exactly(SeedConnectsPerTry));
+
+        private static Task DisposedSignal(Mock<IClusterNode> node)
+        {
+            var disposed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            node.Setup(n => n.Dispose()).Callback(() => disposed.TrySetResult(true));
+            return disposed.Task;
         }
 
         #endregion
@@ -3826,8 +4057,9 @@ namespace Couchbase.UnitTests.Core
             var mockClusterNode = new Mock<IClusterNode>();
             mockClusterNode.Setup(cn => cn.GetClusterMap(null, null, It.IsAny<CancellationToken>())).Returns(Task.FromResult(config));
 
-            mockNodeFactory.Setup(cnf => cnf.CreateAndConnectAsync(new HostEndpointWithPort("localhost2", 11210), It.IsAny<CancellationToken>()))
-               .Returns(Task.FromResult(mockClusterNode.Object));
+            mockNodeFactory.SetupSequence(cnf => cnf.CreateAndConnectAsync(new HostEndpointWithPort("localhost2", 11210), It.IsAny<CancellationToken>()))
+               .Returns(Task.FromResult(mockClusterNode.Object))
+               .Returns(Task.FromResult(Mock.Of<IClusterNode>()));
 
             options.AddClusterService(mockNodeFactory.Object);
             using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
