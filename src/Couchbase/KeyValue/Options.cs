@@ -278,10 +278,12 @@ namespace Couchbase.KeyValue
         /// <remarks>
         /// For <see cref="ICouchbaseCollection.GetAllReplicasStreamAsync(string, GetAllReplicasOptions?)"/>,
         /// prefer to pass the token with <c>WithCancellation</c> on the stream. The stream sends no reads until
-        /// it is enumerated, so either token cancels the same reads. A future version will deprecate this method.
+        /// it is enumerated, so either token cancels the same reads. This method will be removed in the next major
+        /// version, together with the obsolete GetAllReplicasAsync.
         /// </remarks>
         /// <param name="token"></param>
         /// <returns>A <see cref="GetAllReplicasOptions"/> instance for chaining.</returns>
+        [Obsolete("Use GetAllReplicasStreamAsync and pass the token with WithCancellation on the stream. This method will be removed in the next major version.")]
         public GetAllReplicasOptions CancellationToken(CancellationToken token)
         {
             if (ReferenceEquals(this, Default) && token != default)
@@ -908,11 +910,12 @@ namespace Couchbase.KeyValue
         /// <remarks>
         /// Prefer to pass the token with <c>WithCancellation</c> on the stream that
         /// <see cref="ICouchbaseCollection.LookupInAllReplicasAsync"/> returns. The stream sends no lookups
-        /// until it is enumerated, so either token cancels the same lookups. A future version will deprecate
-        /// this method.
+        /// until it is enumerated, so either token cancels the same lookups. This method will be removed in the
+        /// next major version.
         /// </remarks>
         /// <param name="token"></param>
         /// <returns>An options instance for chaining.</returns>
+        [Obsolete("Pass the token with WithCancellation on the stream that LookupInAllReplicasAsync returns. This method will be removed in the next major version.")]
         public LookupInAllReplicasOptions CancellationToken(CancellationToken token)
         {
             Debug.Assert(!ReferenceEquals(this, Default), "Default should be immutable");

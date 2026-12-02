@@ -64,7 +64,9 @@ namespace Couchbase.UnitTests.KeyValue
             var (collection, bucket) = CouchbaseCollectionGetAllReplicasStreamTests.CreateCollection(preferredServerGroup: null);
             using var optionsCts = new CancellationTokenSource();
             using var cts = new CancellationTokenSource();
+#pragma warning disable CS0618 // Obsolete, but must work until the next major version
             var options = new LookupInAllReplicasOptions().CancellationToken(optionsCts.Token);
+#pragma warning restore CS0618
 
             await using var stream = collection.LookupInAllReplicasAsync(DocId, Specs, options)
                 .WithCancellation(cts.Token).GetAsyncEnumerator();
@@ -85,8 +87,10 @@ namespace Couchbase.UnitTests.KeyValue
             var (collection, bucket) = CouchbaseCollectionGetAllReplicasStreamTests.CreateCollection(preferredServerGroup: null);
             using var cts = new CancellationTokenSource();
 
+#pragma warning disable CS0618 // Obsolete, but must work until the next major version
             await using var stream = collection.LookupInAllReplicasAsync(DocId, Specs,
                 new LookupInAllReplicasOptions().CancellationToken(cts.Token)).GetAsyncEnumerator();
+#pragma warning restore CS0618
             var moved = stream.MoveNextAsync();
 
             cts.Cancel();
