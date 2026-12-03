@@ -189,6 +189,7 @@ namespace Couchbase.FitPerformer
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkSetAuthenticator);
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkJwt);
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkQuery2120);
+                response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkSubdocIncreasedMaxPaths);
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkSearchScoreFusion);
                 response.SdkImplementationCaps.Add(Grpc.Protocol.Sdk.Caps.SdkHttp400InvalidArgument);
 

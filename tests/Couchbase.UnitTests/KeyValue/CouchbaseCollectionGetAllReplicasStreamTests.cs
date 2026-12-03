@@ -352,6 +352,11 @@ namespace Couchbase.UnitTests.KeyValue
             /// </summary>
             public Task<ResponseStatus> Read(short? replicaIndex) => _reads[Key(replicaIndex)].Read.Task;
 
+            /// <summary>
+            /// The operation sent to this replica, null for the primary.
+            /// </summary>
+            public IOperation Operation(short? replicaIndex) => _reads[Key(replicaIndex)].Operation;
+
             public void Succeed(short? replicaIndex) =>
                 Succeed(replicaIndex, SuccessResponse(CasFor(replicaIndex)));
 

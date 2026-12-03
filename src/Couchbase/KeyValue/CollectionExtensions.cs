@@ -52,7 +52,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="configureOptions">The <see cref="LookupInOptions"/> to be passed into the server.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ITryLookupInResult"/> object with its DocumentExists property set; note that if false and
         /// ContentAs() is called, a <see cref="DocumentNotFoundException"/></returns>
@@ -73,7 +73,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ITryLookupInResult"/> object with its DocumentExists property set; note that if false and
         /// ContentAs() is called, a <see cref="DocumentNotFoundException"/></returns>
         public static async Task<ITryLookupInResult> TryLookupInAsync(this ICouchbaseCollection collection, string id, IEnumerable<LookupInSpec> specs)
@@ -893,7 +893,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="configureBuilder">The builder for chaining sub doc operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="configureBuilder">The builder for chaining sub doc operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ILookupInResult"/> object.</returns>
         public static Task<ILookupInResult> LookupInAsync(this ICouchbaseCollection collection, string id,
             Action<LookupInSpecBuilder> configureBuilder)
@@ -909,7 +909,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="configureBuilder">The builder for chaining sub doc operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="configureBuilder">The builder for chaining sub doc operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="configureOptions">Any optional parameters.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ILookupInResult"/> object.</returns>
         public static Task<ILookupInResult> LookupInAsync(this ICouchbaseCollection collection, string id,
@@ -929,7 +929,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="configureBuilder">The builder for chaining sub doc operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="configureBuilder">The builder for chaining sub doc operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="options">Any optional parameters.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ILookupInResult"/> object.</returns>
         public static Task<ILookupInResult> LookupInAsync(this ICouchbaseCollection collection, string id,
@@ -946,7 +946,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ILookupInResult"/> object.</returns>
         public static Task<ILookupInResult> LookupInAsync(this ICouchbaseCollection collection, string id,
             IEnumerable<LookupInSpec> specs)
@@ -959,7 +959,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="configureOptions">Any optional parameters.</param>
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ILookupInResult"/> object.</returns>
         public static Task<ILookupInResult> LookupInAsync(this ICouchbaseCollection collection, string id,
@@ -1025,7 +1025,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="configureOptions">Any optional parameters.</param>
         [InterfaceStability(Level.Volatile)]
         public static Task<ILookupInReplicaResult> LookupInAnyReplicaAsync(this ICouchbaseCollection collection,
@@ -1042,7 +1042,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="options">Any optional parameters.</param>
         [InterfaceStability(Level.Volatile)]
         public static Task<ILookupInReplicaResult> LookupInAnyReplicaAsync(this ICouchbaseCollection collection,
@@ -1058,7 +1058,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="configureOptions">Any optional parameters.</param>
         [InterfaceStability(Level.Volatile)]
         public static Task<ILookupInReplicaResult> LookupInAnyReplicaAsync(this ICouchbaseCollection collection,
@@ -1076,7 +1076,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="options">Any optional parameters.</param>
         public static IAsyncEnumerable<ILookupInReplicaResult> LookupInAllReplicasAsync(this ICouchbaseCollection collection,
             string id, Action<LookupInSpecBuilder> configureBuilder,
@@ -1092,7 +1092,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="specs">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="configureOptions">Any optional parameters.</param>
         [InterfaceStability(Level.Volatile)]
         public static IAsyncEnumerable<ILookupInReplicaResult> LookupInAllReplicasAsync(this ICouchbaseCollection collection,
@@ -1109,7 +1109,7 @@ namespace Couchbase.KeyValue
         /// </summary>
         /// <param name="collection">Couchbase collection.</param>
         /// <param name="id">The id of the document.</param>
-        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. There is a server enforced maximum of 16 sub document operations allowed per call.</param>
+        /// <param name="configureBuilder">An array of fetch operations - requires at least one: exists, get, count. The server sets the maximum number of sub document operations per call. The default is 16; on Couchbase Server 8.5 and later an administrator can raise it.</param>
         /// <param name="configureOptions">Any optional parameters.</param>
         [InterfaceStability(Level.Volatile)]
         public static IAsyncEnumerable<ILookupInReplicaResult> LookupInAllReplicasAsync(this ICouchbaseCollection collection,

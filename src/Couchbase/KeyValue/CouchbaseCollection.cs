@@ -735,7 +735,6 @@ namespace Couchbase.KeyValue
         {
             //sanity check for deferred bootstrapping errors
             _bucket.ThrowIfBootStrapFailed();
-            if (specs.Count() > 16) throw new InvalidArgumentException("Too many specs in Lookup operation (Limited to 16)");
             var opts = options?.AsReadOnly() ?? LookupInOptions.DefaultReadOnly;
 
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.LookupIn, opts.RequestSpan);
@@ -808,10 +807,6 @@ namespace Couchbase.KeyValue
             int[]? indexesInGroup,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            // A top-level failure of the lookup (here, too many specs) must produce an empty stream
-            // rather than throwing - unlike LookupIn/LookupInAnyReplica.
-            if (specs.Count() > 16) yield break;
-
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.LookupInAllReplicas, opts.RequestSpan);
             var enumeratedSpecs = specs.ToList();
 
@@ -838,7 +833,8 @@ namespace Couchbase.KeyValue
                     catch (CouchbaseException)
                     {
                         // A replica (or the active) failed this lookup at the top level - e.g. an invalid
-                        // or too-long path. Per the lookupInAllReplicas contract such failures are omitted
+                        // or too-long path, or more specs than the server allows. Unlike LookupIn and
+                        // LookupInAnyReplica, per the lookupInAllReplicas contract such failures are omitted
                         // from the stream (yielding an empty stream when they all fail) rather than
                         // faulting it.
                         continue;
