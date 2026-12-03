@@ -1,7 +1,6 @@
 <Project>
   <PropertyGroup>
     <LangVersion>14</LangVersion>
-    <CheckEolTargetFramework>false</CheckEolTargetFramework> <!-- Don't warn about EOL target frameworks like netcoreapp2.1 -->
 
     <Authors>Couchbase, Inc.</Authors>
     <Company>Couchbase, Inc.</Company>
