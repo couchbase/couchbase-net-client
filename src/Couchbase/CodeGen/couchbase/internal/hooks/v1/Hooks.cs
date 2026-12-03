@@ -68,34 +68,43 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
             "V2F0Y2hCYXJyaWVyUmVzcG9uc2USDwoHd2FpdF9pZBgCIAEoCSJmChRTaWdu",
             "YWxCYXJyaWVyUmVxdWVzdBIYChBob29rc19jb250ZXh0X2lkGAEgASgJEhIK",
             "CmJhcnJpZXJfaWQYAiABKAkSFAoHd2FpdF9pZBgDIAEoCUgAiAEBQgoKCF93",
-            "YWl0X2lkIhcKFVNpZ25hbEJhcnJpZXJSZXNwb25zZSr6AQoSQ29tcGFyaXNv",
-            "bk9wZXJhdG9yEh0KGUNPTVBBUklTT05fT1BFUkFUT1JfRVFVQUwQABIhCh1D",
-            "T01QQVJJU09OX09QRVJBVE9SX05PVF9FUVVBTBABEiQKIENPTVBBUklTT05f",
-            "T1BFUkFUT1JfR1JFQVRFUl9USEFOEAISLQopQ09NUEFSSVNPTl9PUEVSQVRP",
-            "Ul9HUkVBVEVSX1RIQU5fT1JfRVFVQUwQAxIhCh1DT01QQVJJU09OX09QRVJB",
-            "VE9SX0xFU1NfVEhBThAEEioKJkNPTVBBUklTT05fT1BFUkFUT1JfTEVTU19U",
-            "SEFOX09SX0VRVUFMEAUygwUKDEhvb2tzU2VydmljZRKHAQoSQ3JlYXRlSG9v",
-            "a3NDb250ZXh0EjYuY291Y2hiYXNlLmludGVybmFsLmhvb2tzLnYxLkNyZWF0",
-            "ZUhvb2tzQ29udGV4dFJlcXVlc3QaNy5jb3VjaGJhc2UuaW50ZXJuYWwuaG9v",
-            "a3MudjEuQ3JlYXRlSG9va3NDb250ZXh0UmVzcG9uc2UiABKKAQoTRGVzdHJv",
-            "eUhvb2tzQ29udGV4dBI3LmNvdWNoYmFzZS5pbnRlcm5hbC5ob29rcy52MS5E",
-            "ZXN0cm95SG9va3NDb250ZXh0UmVxdWVzdBo4LmNvdWNoYmFzZS5pbnRlcm5h",
-            "bC5ob29rcy52MS5EZXN0cm95SG9va3NDb250ZXh0UmVzcG9uc2UiABJpCghB",
-            "ZGRIb29rcxIsLmNvdWNoYmFzZS5pbnRlcm5hbC5ob29rcy52MS5BZGRIb29r",
-            "c1JlcXVlc3QaLS5jb3VjaGJhc2UuaW50ZXJuYWwuaG9va3MudjEuQWRkSG9v",
-            "a3NSZXNwb25zZSIAEncKDFdhdGNoQmFycmllchIwLmNvdWNoYmFzZS5pbnRl",
-            "cm5hbC5ob29rcy52MS5XYXRjaEJhcnJpZXJSZXF1ZXN0GjEuY291Y2hiYXNl",
-            "LmludGVybmFsLmhvb2tzLnYxLldhdGNoQmFycmllclJlc3BvbnNlIgAwARJ4",
-            "Cg1TaWduYWxCYXJyaWVyEjEuY291Y2hiYXNlLmludGVybmFsLmhvb2tzLnYx",
-            "LlNpZ25hbEJhcnJpZXJSZXF1ZXN0GjIuY291Y2hiYXNlLmludGVybmFsLmhv",
-            "b2tzLnYxLlNpZ25hbEJhcnJpZXJSZXNwb25zZSIAQqMCCjNjb20uY291Y2hi",
-            "YXNlLmNsaWVudC5wcm90b3N0ZWxsYXIuaW50ZXJuYWwuaG9va3MudjFQAVpQ",
-            "Z2l0aHViLmNvbS9jb3VjaGJhc2UvZ29wcm90b3N0ZWxsYXIvZ2VucHJvdG8v",
-            "aW50ZXJuYWxfaG9va3NfdjE7aW50ZXJuYWxfaG9va3NfdjGqAihDb3VjaGJh",
-            "c2UuUHJvdG9zdGVsbGFyLkludGVybmFsLkhvb2tzLlYxygIyQ291Y2hiYXNl",
-            "XFByb3Rvc3RlbGxhclxHZW5lcmF0ZWRcSW50ZXJuYWxcSG9va3NcVjHqAjdD",
-            "b3VjaGJhc2U6OlByb3Rvc3RlbGxhcjo6R2VuZXJhdGVkOjpJbnRlcm5hbDo6",
-            "SG9va3M6OlYxYgZwcm90bzM="));
+            "YWl0X2lkIhcKFVNpZ25hbEJhcnJpZXJSZXNwb25zZSIwChRXYXRjaFJlcXVl",
+            "c3RzUmVxdWVzdBIYChBob29rc19jb250ZXh0X2lkGAEgASgJItUBChVXYXRj",
+            "aFJlcXVlc3RzUmVzcG9uc2USUwoJbWV0YV9kYXRhGAEgAygLMkAuY291Y2hi",
+            "YXNlLmludGVybmFsLmhvb2tzLnYxLldhdGNoUmVxdWVzdHNSZXNwb25zZS5N",
+            "ZXRhRGF0YUVudHJ5EhMKC2Z1bGxfbWV0aG9kGAIgASgJEiUKB3BheWxvYWQY",
+            "AyABKAsyFC5nb29nbGUucHJvdG9idWYuQW55GisKDU1ldGFEYXRhRW50cnkS",
+            "CwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJKvoBChJDb21wYXJpc29uT3Bl",
+            "cmF0b3ISHQoZQ09NUEFSSVNPTl9PUEVSQVRPUl9FUVVBTBAAEiEKHUNPTVBB",
+            "UklTT05fT1BFUkFUT1JfTk9UX0VRVUFMEAESJAogQ09NUEFSSVNPTl9PUEVS",
+            "QVRPUl9HUkVBVEVSX1RIQU4QAhItCilDT01QQVJJU09OX09QRVJBVE9SX0dS",
+            "RUFURVJfVEhBTl9PUl9FUVVBTBADEiEKHUNPTVBBUklTT05fT1BFUkFUT1Jf",
+            "TEVTU19USEFOEAQSKgomQ09NUEFSSVNPTl9PUEVSQVRPUl9MRVNTX1RIQU5f",
+            "T1JfRVFVQUwQBTL/BQoMSG9va3NTZXJ2aWNlEocBChJDcmVhdGVIb29rc0Nv",
+            "bnRleHQSNi5jb3VjaGJhc2UuaW50ZXJuYWwuaG9va3MudjEuQ3JlYXRlSG9v",
+            "a3NDb250ZXh0UmVxdWVzdBo3LmNvdWNoYmFzZS5pbnRlcm5hbC5ob29rcy52",
+            "MS5DcmVhdGVIb29rc0NvbnRleHRSZXNwb25zZSIAEooBChNEZXN0cm95SG9v",
+            "a3NDb250ZXh0EjcuY291Y2hiYXNlLmludGVybmFsLmhvb2tzLnYxLkRlc3Ry",
+            "b3lIb29rc0NvbnRleHRSZXF1ZXN0GjguY291Y2hiYXNlLmludGVybmFsLmhv",
+            "b2tzLnYxLkRlc3Ryb3lIb29rc0NvbnRleHRSZXNwb25zZSIAEmkKCEFkZEhv",
+            "b2tzEiwuY291Y2hiYXNlLmludGVybmFsLmhvb2tzLnYxLkFkZEhvb2tzUmVx",
+            "dWVzdBotLmNvdWNoYmFzZS5pbnRlcm5hbC5ob29rcy52MS5BZGRIb29rc1Jl",
+            "c3BvbnNlIgASdwoMV2F0Y2hCYXJyaWVyEjAuY291Y2hiYXNlLmludGVybmFs",
+            "Lmhvb2tzLnYxLldhdGNoQmFycmllclJlcXVlc3QaMS5jb3VjaGJhc2UuaW50",
+            "ZXJuYWwuaG9va3MudjEuV2F0Y2hCYXJyaWVyUmVzcG9uc2UiADABEngKDVNp",
+            "Z25hbEJhcnJpZXISMS5jb3VjaGJhc2UuaW50ZXJuYWwuaG9va3MudjEuU2ln",
+            "bmFsQmFycmllclJlcXVlc3QaMi5jb3VjaGJhc2UuaW50ZXJuYWwuaG9va3Mu",
+            "djEuU2lnbmFsQmFycmllclJlc3BvbnNlIgASegoNV2F0Y2hSZXF1ZXN0cxIx",
+            "LmNvdWNoYmFzZS5pbnRlcm5hbC5ob29rcy52MS5XYXRjaFJlcXVlc3RzUmVx",
+            "dWVzdBoyLmNvdWNoYmFzZS5pbnRlcm5hbC5ob29rcy52MS5XYXRjaFJlcXVl",
+            "c3RzUmVzcG9uc2UiADABQqMCCjNjb20uY291Y2hiYXNlLmNsaWVudC5wcm90",
+            "b3N0ZWxsYXIuaW50ZXJuYWwuaG9va3MudjFQAVpQZ2l0aHViLmNvbS9jb3Vj",
+            "aGJhc2UvZ29wcm90b3N0ZWxsYXIvZ2VucHJvdG8vaW50ZXJuYWxfaG9va3Nf",
+            "djE7aW50ZXJuYWxfaG9va3NfdjGqAihDb3VjaGJhc2UuUHJvdG9zdGVsbGFy",
+            "LkludGVybmFsLkhvb2tzLlYxygIyQ291Y2hiYXNlXFByb3Rvc3RlbGxhclxH",
+            "ZW5lcmF0ZWRcSW50ZXJuYWxcSG9va3NcVjHqAjdDb3VjaGJhc2U6OlByb3Rv",
+            "c3RlbGxhcjo6R2VuZXJhdGVkOjpJbnRlcm5hbDo6SG9va3M6OlYxYgZwcm90",
+            "bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.AnyReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.ComparisonOperator), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -118,13 +127,18 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.WatchBarrierRequest), global::Couchbase.Protostellar.Internal.Hooks.V1.WatchBarrierRequest.Parser, new[]{ "HooksContextId", "BarrierId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.WatchBarrierResponse), global::Couchbase.Protostellar.Internal.Hooks.V1.WatchBarrierResponse.Parser, new[]{ "WaitId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.SignalBarrierRequest), global::Couchbase.Protostellar.Internal.Hooks.V1.SignalBarrierRequest.Parser, new[]{ "HooksContextId", "BarrierId", "WaitId" }, new[]{ "WaitId" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.SignalBarrierResponse), global::Couchbase.Protostellar.Internal.Hooks.V1.SignalBarrierResponse.Parser, null, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.SignalBarrierResponse), global::Couchbase.Protostellar.Internal.Hooks.V1.SignalBarrierResponse.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsRequest), global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsRequest.Parser, new[]{ "HooksContextId" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse), global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Parser, new[]{ "MetaData", "FullMethod", "Payload" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Types.MetaDataEntry), global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Types.MetaDataEntry.Parser, new[]{ "Key", "Value" }, null, null, null, null)})
           }));
     }
     #endregion
 
   }
   #region Enums
+  /// <summary>
+  /// ComparisonOperator defines comparison operations for hook conditions.
+  /// </summary>
   public enum ComparisonOperator {
     [pbr::OriginalName("COMPARISON_OPERATOR_EQUAL")] Equal = 0,
     [pbr::OriginalName("COMPARISON_OPERATOR_NOT_EQUAL")] NotEqual = 1,
@@ -137,6 +151,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
   #endregion
 
   #region Messages
+  /// <summary>
+  /// CreateHooksContextRequest creates a new hooks context.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateHooksContextRequest : pb::IMessage<CreateHooksContextRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -185,6 +202,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
     /// <summary>Field number for the "id" field.</summary>
     public const int IdFieldNumber = 1;
     private string id_ = "";
+    /// <summary>
+    /// Unique identifier for this hooks context.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Id {
@@ -335,6 +355,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// CreateHooksContextResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateHooksContextResponse : pb::IMessage<CreateHooksContextResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -496,6 +519,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// DestroyHooksContextRequest tears down a hooks context.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DestroyHooksContextRequest : pb::IMessage<DestroyHooksContextRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -694,6 +720,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// DestroyHooksContextResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DestroyHooksContextResponse : pb::IMessage<DestroyHooksContextResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -855,6 +884,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// ValueRef references a value: a request field, a counter, or a literal.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ValueRef : pb::IMessage<ValueRef>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -913,6 +945,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
     /// <summary>Field number for the "request_field" field.</summary>
     public const int RequestFieldFieldNumber = 1;
+    /// <summary>
+    /// A field path in the incoming gRPC request message.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string RequestField {
@@ -939,6 +974,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
     /// <summary>Field number for the "counter_value" field.</summary>
     public const int CounterValueFieldNumber = 2;
+    /// <summary>
+    /// The current value of a named counter.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string CounterValue {
@@ -965,6 +1003,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
     /// <summary>Field number for the "json_value" field.</summary>
     public const int JsonValueFieldNumber = 3;
+    /// <summary>
+    /// A literal JSON value for comparison.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString JsonValue {
@@ -1205,6 +1246,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// HookCondition defines a comparison between two ValueRefs.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class HookCondition : pb::IMessage<HookCondition>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1495,6 +1539,10 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// HookAction defines a single action in the hook execution pipeline.
+  /// Actions form a small DSL for test control flow.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class HookAction : pb::IMessage<HookAction>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2057,6 +2105,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// If conditionally executes actions based on conditions.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class If : pb::IMessage<If>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2120,6 +2171,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
         private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> _repeated_match_codec
             = pb::FieldCodec.ForMessage(18, global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction.Parser);
         private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> match_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction>();
+        /// <summary>
+        /// Actions when all conditions are true.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> Match {
@@ -2131,6 +2185,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
         private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> _repeated_noMatch_codec
             = pb::FieldCodec.ForMessage(26, global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction.Parser);
         private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> noMatch_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction>();
+        /// <summary>
+        /// Actions when any condition is false.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> NoMatch {
@@ -2296,6 +2353,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
       }
 
+      /// <summary>
+      /// Counter increments or decrements a named counter.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Counter : pb::IMessage<Counter>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2531,6 +2591,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
       }
 
+      /// <summary>
+      /// WaitOnBarrier pauses execution until the named barrier is signaled.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class WaitOnBarrier : pb::IMessage<WaitOnBarrier>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2729,6 +2792,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
       }
 
+      /// <summary>
+      /// SignalBarrier signals a named barrier to release waiters.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class SignalBarrier : pb::IMessage<SignalBarrier>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2964,6 +3030,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
       }
 
+      /// <summary>
+      /// ReturnResponse short-circuits the RPC and returns a custom response.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class ReturnResponse : pb::IMessage<ReturnResponse>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3171,6 +3240,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
       }
 
+      /// <summary>
+      /// ReturnError short-circuits the RPC and returns a gRPC error.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class ReturnError : pb::IMessage<ReturnError>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3432,6 +3504,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
       }
 
+      /// <summary>
+      /// Execute proceeds with normal RPC execution (passthrough).
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Execute : pb::IMessage<Execute>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3598,6 +3673,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// Hook defines a named hook targeting a gRPC method with a pipeline of actions.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Hook : pb::IMessage<Hook>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3649,6 +3727,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
     /// <summary>Field number for the "name" field.</summary>
     public const int NameFieldNumber = 1;
     private string name_ = "";
+    /// <summary>
+    /// A descriptive name for this hook.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Name {
@@ -3661,6 +3742,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
     /// <summary>Field number for the "description" field.</summary>
     public const int DescriptionFieldNumber = 2;
     private string description_ = "";
+    /// <summary>
+    /// A human-readable description of what this hook does.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Description {
@@ -3673,6 +3757,10 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
     /// <summary>Field number for the "target_method" field.</summary>
     public const int TargetMethodFieldNumber = 3;
     private string targetMethod_ = "";
+    /// <summary>
+    /// The full gRPC method name to intercept (e.g.,
+    /// "/couchbase.kv.v1.KvService/Get").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string TargetMethod {
@@ -3687,6 +3775,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> _repeated_actions_codec
         = pb::FieldCodec.ForMessage(34, global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> actions_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction>();
+    /// <summary>
+    /// The ordered list of actions to execute when the method is called.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.HookAction> Actions {
@@ -3896,6 +3987,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// AddHooksRequest registers hooks within a context.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AddHooksRequest : pb::IMessage<AddHooksRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4120,6 +4214,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// AddHooksResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AddHooksResponse : pb::IMessage<AddHooksResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4281,6 +4378,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// WatchBarrierRequest opens a stream for a specific barrier.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class WatchBarrierRequest : pb::IMessage<WatchBarrierRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4516,6 +4616,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// WatchBarrierResponse emits the wait_id of each request at the barrier.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class WatchBarrierResponse : pb::IMessage<WatchBarrierResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4714,6 +4817,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// SignalBarrierRequest signals a barrier to release waiters.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class SignalBarrierRequest : pb::IMessage<SignalBarrierRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4790,6 +4896,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
     private readonly static string WaitIdDefaultValue = "";
 
     private string waitId_;
+    /// <summary>
+    /// When specified, only the waiter with this ID is released.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string WaitId {
@@ -5000,6 +5109,9 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
 
   }
 
+  /// <summary>
+  /// SignalBarrierResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class SignalBarrierResponse : pb::IMessage<SignalBarrierResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5158,6 +5270,735 @@ namespace Couchbase.Protostellar.Internal.Hooks.V1 {
       }
     }
     #endif
+
+  }
+
+  /// <summary>
+  /// WatchRequestsRequest opens a stream of intercepted requests.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class WatchRequestsRequest : pb::IMessage<WatchRequestsRequest>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<WatchRequestsRequest> _parser = new pb::MessageParser<WatchRequestsRequest>(() => new WatchRequestsRequest());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<WatchRequestsRequest> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Couchbase.Protostellar.Internal.Hooks.V1.HooksReflection.Descriptor.MessageTypes[14]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public WatchRequestsRequest() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public WatchRequestsRequest(WatchRequestsRequest other) : this() {
+      hooksContextId_ = other.hooksContextId_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public WatchRequestsRequest Clone() {
+      return new WatchRequestsRequest(this);
+    }
+
+    /// <summary>Field number for the "hooks_context_id" field.</summary>
+    public const int HooksContextIdFieldNumber = 1;
+    private string hooksContextId_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string HooksContextId {
+      get { return hooksContextId_; }
+      set {
+        hooksContextId_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as WatchRequestsRequest);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(WatchRequestsRequest other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (HooksContextId != other.HooksContextId) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (HooksContextId.Length != 0) hash ^= HooksContextId.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (HooksContextId.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(HooksContextId);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (HooksContextId.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(HooksContextId);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (HooksContextId.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(HooksContextId);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(WatchRequestsRequest other) {
+      if (other == null) {
+        return;
+      }
+      if (other.HooksContextId.Length != 0) {
+        HooksContextId = other.HooksContextId;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            HooksContextId = input.ReadString();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            HooksContextId = input.ReadString();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// WatchRequestsResponse contains details of an intercepted request.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class WatchRequestsResponse : pb::IMessage<WatchRequestsResponse>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<WatchRequestsResponse> _parser = new pb::MessageParser<WatchRequestsResponse>(() => new WatchRequestsResponse());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<WatchRequestsResponse> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Couchbase.Protostellar.Internal.Hooks.V1.HooksReflection.Descriptor.MessageTypes[15]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public WatchRequestsResponse() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public WatchRequestsResponse(WatchRequestsResponse other) : this() {
+      metaData_ = other.metaData_.Clone();
+      fullMethod_ = other.fullMethod_;
+      payload_ = other.payload_ != null ? other.payload_.Clone() : null;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public WatchRequestsResponse Clone() {
+      return new WatchRequestsResponse(this);
+    }
+
+    /// <summary>Field number for the "meta_data" field.</summary>
+    public const int MetaDataFieldNumber = 1;
+    private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Types.MetaDataEntry> _repeated_metaData_codec
+        = pb::FieldCodec.ForMessage(10, global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Types.MetaDataEntry.Parser);
+    private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Types.MetaDataEntry> metaData_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Types.MetaDataEntry>();
+    /// <summary>
+    /// The gRPC metadata headers from the intercepted request.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Types.MetaDataEntry> MetaData {
+      get { return metaData_; }
+    }
+
+    /// <summary>Field number for the "full_method" field.</summary>
+    public const int FullMethodFieldNumber = 2;
+    private string fullMethod_ = "";
+    /// <summary>
+    /// The full gRPC method name.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string FullMethod {
+      get { return fullMethod_; }
+      set {
+        fullMethod_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "payload" field.</summary>
+    public const int PayloadFieldNumber = 3;
+    private global::Google.Protobuf.WellKnownTypes.Any payload_;
+    /// <summary>
+    /// The request message payload.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Google.Protobuf.WellKnownTypes.Any Payload {
+      get { return payload_; }
+      set {
+        payload_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as WatchRequestsResponse);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(WatchRequestsResponse other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if(!metaData_.Equals(other.metaData_)) return false;
+      if (FullMethod != other.FullMethod) return false;
+      if (!object.Equals(Payload, other.Payload)) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      hash ^= metaData_.GetHashCode();
+      if (FullMethod.Length != 0) hash ^= FullMethod.GetHashCode();
+      if (payload_ != null) hash ^= Payload.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      metaData_.WriteTo(output, _repeated_metaData_codec);
+      if (FullMethod.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(FullMethod);
+      }
+      if (payload_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Payload);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      metaData_.WriteTo(ref output, _repeated_metaData_codec);
+      if (FullMethod.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(FullMethod);
+      }
+      if (payload_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Payload);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      size += metaData_.CalculateSize(_repeated_metaData_codec);
+      if (FullMethod.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(FullMethod);
+      }
+      if (payload_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Payload);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(WatchRequestsResponse other) {
+      if (other == null) {
+        return;
+      }
+      metaData_.Add(other.metaData_);
+      if (other.FullMethod.Length != 0) {
+        FullMethod = other.FullMethod;
+      }
+      if (other.payload_ != null) {
+        if (payload_ == null) {
+          Payload = new global::Google.Protobuf.WellKnownTypes.Any();
+        }
+        Payload.MergeFrom(other.Payload);
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            metaData_.AddEntriesFrom(input, _repeated_metaData_codec);
+            break;
+          }
+          case 18: {
+            FullMethod = input.ReadString();
+            break;
+          }
+          case 26: {
+            if (payload_ == null) {
+              Payload = new global::Google.Protobuf.WellKnownTypes.Any();
+            }
+            input.ReadMessage(Payload);
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            metaData_.AddEntriesFrom(ref input, _repeated_metaData_codec);
+            break;
+          }
+          case 18: {
+            FullMethod = input.ReadString();
+            break;
+          }
+          case 26: {
+            if (payload_ == null) {
+              Payload = new global::Google.Protobuf.WellKnownTypes.Any();
+            }
+            input.ReadMessage(Payload);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+    #region Nested types
+    /// <summary>Container for nested types declared in the WatchRequestsResponse message type.</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static partial class Types {
+      /// <summary>
+      /// MetaDataEntry is a key-value pair from gRPC request metadata.
+      /// </summary>
+      [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+      public sealed partial class MetaDataEntry : pb::IMessage<MetaDataEntry>
+      #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+          , pb::IBufferMessage
+      #endif
+      {
+        private static readonly pb::MessageParser<MetaDataEntry> _parser = new pb::MessageParser<MetaDataEntry>(() => new MetaDataEntry());
+        private pb::UnknownFieldSet _unknownFields;
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public static pb::MessageParser<MetaDataEntry> Parser { get { return _parser; } }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public static pbr::MessageDescriptor Descriptor {
+          get { return global::Couchbase.Protostellar.Internal.Hooks.V1.WatchRequestsResponse.Descriptor.NestedTypes[0]; }
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        pbr::MessageDescriptor pb::IMessage.Descriptor {
+          get { return Descriptor; }
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public MetaDataEntry() {
+          OnConstruction();
+        }
+
+        partial void OnConstruction();
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public MetaDataEntry(MetaDataEntry other) : this() {
+          key_ = other.key_;
+          value_ = other.value_;
+          _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public MetaDataEntry Clone() {
+          return new MetaDataEntry(this);
+        }
+
+        /// <summary>Field number for the "key" field.</summary>
+        public const int KeyFieldNumber = 1;
+        private string key_ = "";
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public string Key {
+          get { return key_; }
+          set {
+            key_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+          }
+        }
+
+        /// <summary>Field number for the "value" field.</summary>
+        public const int ValueFieldNumber = 2;
+        private string value_ = "";
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public string Value {
+          get { return value_; }
+          set {
+            value_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+          }
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public override bool Equals(object other) {
+          return Equals(other as MetaDataEntry);
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool Equals(MetaDataEntry other) {
+          if (ReferenceEquals(other, null)) {
+            return false;
+          }
+          if (ReferenceEquals(other, this)) {
+            return true;
+          }
+          if (Key != other.Key) return false;
+          if (Value != other.Value) return false;
+          return Equals(_unknownFields, other._unknownFields);
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public override int GetHashCode() {
+          int hash = 1;
+          if (Key.Length != 0) hash ^= Key.GetHashCode();
+          if (Value.Length != 0) hash ^= Value.GetHashCode();
+          if (_unknownFields != null) {
+            hash ^= _unknownFields.GetHashCode();
+          }
+          return hash;
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public override string ToString() {
+          return pb::JsonFormatter.ToDiagnosticString(this);
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void WriteTo(pb::CodedOutputStream output) {
+        #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+          output.WriteRawMessage(this);
+        #else
+          if (Key.Length != 0) {
+            output.WriteRawTag(10);
+            output.WriteString(Key);
+          }
+          if (Value.Length != 0) {
+            output.WriteRawTag(18);
+            output.WriteString(Value);
+          }
+          if (_unknownFields != null) {
+            _unknownFields.WriteTo(output);
+          }
+        #endif
+        }
+
+        #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+          if (Key.Length != 0) {
+            output.WriteRawTag(10);
+            output.WriteString(Key);
+          }
+          if (Value.Length != 0) {
+            output.WriteRawTag(18);
+            output.WriteString(Value);
+          }
+          if (_unknownFields != null) {
+            _unknownFields.WriteTo(ref output);
+          }
+        }
+        #endif
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public int CalculateSize() {
+          int size = 0;
+          if (Key.Length != 0) {
+            size += 1 + pb::CodedOutputStream.ComputeStringSize(Key);
+          }
+          if (Value.Length != 0) {
+            size += 1 + pb::CodedOutputStream.ComputeStringSize(Value);
+          }
+          if (_unknownFields != null) {
+            size += _unknownFields.CalculateSize();
+          }
+          return size;
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void MergeFrom(MetaDataEntry other) {
+          if (other == null) {
+            return;
+          }
+          if (other.Key.Length != 0) {
+            Key = other.Key;
+          }
+          if (other.Value.Length != 0) {
+            Value = other.Value;
+          }
+          _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void MergeFrom(pb::CodedInputStream input) {
+        #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+          input.ReadRawMessage(this);
+        #else
+          uint tag;
+          while ((tag = input.ReadTag()) != 0) {
+          if ((tag & 7) == 4) {
+            // Abort on any end group tag.
+            return;
+          }
+          switch(tag) {
+              default:
+                _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+                break;
+              case 10: {
+                Key = input.ReadString();
+                break;
+              }
+              case 18: {
+                Value = input.ReadString();
+                break;
+              }
+            }
+          }
+        #endif
+        }
+
+        #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+          uint tag;
+          while ((tag = input.ReadTag()) != 0) {
+          if ((tag & 7) == 4) {
+            // Abort on any end group tag.
+            return;
+          }
+          switch(tag) {
+              default:
+                _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+                break;
+              case 10: {
+                Key = input.ReadString();
+                break;
+              }
+              case 18: {
+                Value = input.ReadString();
+                break;
+              }
+            }
+          }
+        }
+        #endif
+
+      }
+
+    }
+    #endregion
 
   }
 

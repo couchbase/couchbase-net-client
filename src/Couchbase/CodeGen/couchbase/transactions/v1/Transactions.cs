@@ -105,6 +105,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
   #region Messages
+  /// <summary>
+  /// TransactionBeginAttemptRequest starts a new transaction attempt.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionBeginAttemptRequest : pb::IMessage<TransactionBeginAttemptRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -154,6 +157,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "bucket_name" field.</summary>
     public const int BucketNameFieldNumber = 1;
     private string bucketName_ = "";
+    /// <summary>
+    /// The bucket to use for transaction metadata storage.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string BucketName {
@@ -168,6 +174,10 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     private readonly static string TransactionIdDefaultValue = "";
 
     private string transactionId_;
+    /// <summary>
+    /// Optional. When provided, this begins a retry attempt for an existing
+    /// transaction rather than starting a brand-new transaction.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string TransactionId {
@@ -354,6 +364,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionBeginAttemptResponse contains the identifiers for the new attempt.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionBeginAttemptResponse : pb::IMessage<TransactionBeginAttemptResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -403,6 +416,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "transaction_id" field.</summary>
     public const int TransactionIdFieldNumber = 1;
     private string transactionId_ = "";
+    /// <summary>
+    /// The unique identifier for this transaction.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string TransactionId {
@@ -415,6 +431,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "attempt_id" field.</summary>
     public const int AttemptIdFieldNumber = 2;
     private string attemptId_ = "";
+    /// <summary>
+    /// The unique identifier for this specific attempt within the transaction.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string AttemptId {
@@ -589,6 +608,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionCommitRequest commits a transaction attempt.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionCommitRequest : pb::IMessage<TransactionCommitRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -861,6 +883,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionCommitResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionCommitResponse : pb::IMessage<TransactionCommitResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1022,6 +1047,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionRollbackRequest rolls back a transaction attempt.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionRollbackRequest : pb::IMessage<TransactionRollbackRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1294,6 +1322,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionRollbackResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionRollbackResponse : pb::IMessage<TransactionRollbackResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1455,6 +1486,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionGetRequest retrieves a document within a transaction.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionGetRequest : pb::IMessage<TransactionGetRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1843,6 +1877,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionGetResponse returns the document content and CAS.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionGetResponse : pb::IMessage<TransactionGetResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1892,6 +1929,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 1;
     private ulong cas_;
+    /// <summary>
+    /// The CAS value, required for subsequent Replace or Remove operations.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -1904,6 +1944,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "value" field.</summary>
     public const int ValueFieldNumber = 2;
     private pb::ByteString value_ = pb::ByteString.Empty;
+    /// <summary>
+    /// The document body as raw bytes.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Value {
@@ -2078,6 +2121,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionInsertRequest creates a new document within the transaction.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionInsertRequest : pb::IMessage<TransactionInsertRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2204,6 +2250,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "value" field.</summary>
     public const int ValueFieldNumber = 7;
     private pb::ByteString value_ = pb::ByteString.Empty;
+    /// <summary>
+    /// The document body to store.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Value {
@@ -2498,6 +2547,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionInsertResponse returns the CAS of the new document.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionInsertResponse : pb::IMessage<TransactionInsertResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2696,6 +2748,10 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionReplaceRequest replaces an existing document within the
+  /// transaction.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionReplaceRequest : pb::IMessage<TransactionReplaceRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2823,6 +2879,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 7;
     private ulong cas_;
+    /// <summary>
+    /// The CAS from a prior TransactionGet. Required for concurrency control.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -2835,6 +2894,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "value" field.</summary>
     public const int ValueFieldNumber = 8;
     private pb::ByteString value_ = pb::ByteString.Empty;
+    /// <summary>
+    /// The new document body.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Value {
@@ -3153,6 +3215,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionReplaceResponse returns the new CAS.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionReplaceResponse : pb::IMessage<TransactionReplaceResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3351,6 +3416,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionRemoveRequest removes a document within the transaction.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionRemoveRequest : pb::IMessage<TransactionRemoveRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3477,6 +3545,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 7;
     private ulong cas_;
+    /// <summary>
+    /// The CAS from a prior TransactionGet. Required for concurrency control.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -3771,6 +3842,9 @@ namespace Couchbase.Protostellar.Transactions.V1 {
 
   }
 
+  /// <summary>
+  /// TransactionRemoveResponse returns the resulting CAS.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransactionRemoveResponse : pb::IMessage<TransactionRemoveResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
