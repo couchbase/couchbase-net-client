@@ -135,10 +135,11 @@ namespace Couchbase.KeyValue.RangeScan
         /// <remarks>
         /// Prefer to pass the token with <c>WithCancellation</c> on the stream that
         /// <see cref="ICouchbaseCollection.ScanAsync"/> returns. The scan starts only when the stream is
-        /// enumerated, so either token cancels the same scan. A future version will deprecate this method.
+        /// enumerated, so either token cancels the same scan. This method will be removed in the next major version.
         /// </remarks>
         /// <param name="token"></param>
         /// <returns>A <see cref="ScanOptions"/> instance for chaining.</returns>
+        [Obsolete("Pass the token with WithCancellation on the stream that ScanAsync returns. This method will be removed in the next major version.")]
         public ScanOptions Token(CancellationToken token)
         {
             TokenValue = token;

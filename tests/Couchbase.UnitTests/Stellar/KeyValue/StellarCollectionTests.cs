@@ -428,8 +428,10 @@ public class StellarCollectionTests
         var collection = await CreateCollectionAsync(channel);
         using var cts = new CancellationTokenSource();
 
+#pragma warning disable CS0618 // Obsolete, but must work until the next major version
         await using var stream = collection.GetAllReplicasStreamAsync("key",
             new GetAllReplicasOptions().CancellationToken(cts.Token)).GetAsyncEnumerator();
+#pragma warning restore CS0618
         var moved = stream.MoveNextAsync();
         await handler.Sent;
 

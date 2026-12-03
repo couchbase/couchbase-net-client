@@ -93,8 +93,10 @@ namespace Couchbase.UnitTests.KeyValue
             var (collection, bucket) = CreateCollection();
             using var cts = new CancellationTokenSource();
 
+#pragma warning disable CS0618 // Obsolete, but must work until the next major version
             await using var stream = collection.ScanAsync(new RangeScan(), new ScanOptions().Token(cts.Token))
                 .GetAsyncEnumerator();
+#pragma warning restore CS0618
 
             // Awaited as a ValueTask, as in the other tests: on .NET Framework, ValueTask.AsTask() completes the
             // task as cancelled without the exception's token, so the token could not be checked.
@@ -163,7 +165,9 @@ namespace Couchbase.UnitTests.KeyValue
             var (collection, bucket) = CreateCollection();
             using var optionsCts = new CancellationTokenSource();
             using var cts = new CancellationTokenSource();
+#pragma warning disable CS0618 // Obsolete, but must work until the next major version
             var options = new ScanOptions().Token(optionsCts.Token);
+#pragma warning restore CS0618
 
             await using var stream = collection.ScanAsync(new RangeScan(), options)
                 .WithCancellation(cts.Token).GetAsyncEnumerator();
