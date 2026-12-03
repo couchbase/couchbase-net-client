@@ -11,7 +11,11 @@ namespace Couchbase.Client.Transactions.Components
     internal class StagedMutation
     {
         public TransactionGetResult Doc { get; }
-        public object? Content { get; }
+        /// <summary>
+        /// The content exactly as it was staged (the bytes in <c>txn.op.stgd</c> or <c>txn.op.bin</c>).
+        /// Null for removes. The commit writes these bytes as they are and must never re-encode them.
+        /// </summary>
+        public byte[]? Content { get; }
         public StagedMutationType Type { get; }
         public MutationToken MutationToken { get; }
 
@@ -19,7 +23,7 @@ namespace Couchbase.Client.Transactions.Components
 
         public DateTimeOffset? Expiry { get; }
 
-        public StagedMutation(TransactionGetResult doc, object? content, Flags? flags, StagedMutationType type, MutationToken? mutationToken = null, DateTimeOffset? expiry = null)
+        public StagedMutation(TransactionGetResult doc, byte[]? content, Flags? flags, StagedMutationType type, MutationToken? mutationToken = null, DateTimeOffset? expiry = null)
         {
             Doc = doc;
             Content = content;
