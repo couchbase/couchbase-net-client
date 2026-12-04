@@ -125,7 +125,7 @@ internal sealed class Chat : IChat
         var owner = _owner;
         if (owner is not { Length: > 0 })
         {
-            throw new ChatCurrentlyUnavailableException(
+            throw new ConversationalChatCurrentlyUnavailableException(
                 new ConversationalRequest(operation, _chatId, TargetNodeUuid: null), context: null);
         }
 

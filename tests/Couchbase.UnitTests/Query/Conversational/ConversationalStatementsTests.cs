@@ -128,9 +128,10 @@ public class ConversationalStatementsTests
     }
 
     [Fact]
-    public void ChatTurn_EmptyHint_IsOmitted()
+    public void ChatTurn_EmptyHint_IsSent()
     {
-        Assert.Equal("USING AI WITH {} and in Lyon?", ConversationalStatements.ChatTurn("and in Lyon?", hint: ""));
+        Assert.Equal("USING AI WITH {\"hint\":\"\"} and in Lyon?",
+            ConversationalStatements.ChatTurn("and in Lyon?", hint: ""));
     }
 
     [Fact]
@@ -174,9 +175,9 @@ public class ConversationalStatementsTests
     }
 
     [Fact]
-    public void BeginChat_ZeroTimeout_IsOmitted()
+    public void BeginChat_ZeroTimeout_IsSent()
     {
-        Assert.Equal("BEGIN CHAT WITH {" + HotelJson + "}",
+        Assert.Equal("BEGIN CHAT WITH {" + HotelJson + ",\"timeout\":0}",
             ConversationalStatements.BeginChat(Hotel, timeout: TimeSpan.Zero));
     }
 

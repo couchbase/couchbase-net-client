@@ -164,8 +164,14 @@ namespace Couchbase.Query
                     return new RateLimitedException(RateLimitedReason.ConcurrentRequestLimitReached, context);
                 case 19222:
                     return new FeatureNotAvailableException(context.Message ?? "Feature Not Available") { Context = context };
-                case 19236 when ChatCurrentlyUnavailableException.AppliesTo(context.Conversational.Operation):
-                    return new ChatCurrentlyUnavailableException(context.Conversational, context);
+                // Invalid model or chat settings that the SDK sends as supplied.
+                case 19226:
+                case 19228:
+                case 19246:
+                case 19257:
+                    return new InvalidArgumentException(context);
+                case 19236 when ConversationalChatCurrentlyUnavailableException.AppliesTo(context.Conversational.Operation):
+                    return new ConversationalChatCurrentlyUnavailableException(context.Conversational, context);
                 case 19241:
                     return new AuthenticationFailureException(context);
                 case 19243:

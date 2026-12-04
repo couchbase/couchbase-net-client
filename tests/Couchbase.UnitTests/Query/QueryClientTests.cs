@@ -442,9 +442,9 @@ namespace Couchbase.UnitTests.Query
         }
 
         [Theory]
-        [InlineData(nameof(ConversationalOperation.Ask), typeof(ChatCurrentlyUnavailableException))]
-        [InlineData(nameof(ConversationalOperation.Pause), typeof(ChatCurrentlyUnavailableException))]
-        [InlineData(nameof(ConversationalOperation.End), typeof(ChatCurrentlyUnavailableException))]
+        [InlineData(nameof(ConversationalOperation.Ask), typeof(ConversationalChatCurrentlyUnavailableException))]
+        [InlineData(nameof(ConversationalOperation.Pause), typeof(ConversationalChatCurrentlyUnavailableException))]
+        [InlineData(nameof(ConversationalOperation.End), typeof(ConversationalChatCurrentlyUnavailableException))]
         [InlineData(nameof(ConversationalOperation.BeginChat), typeof(ServiceNotAvailableException))]
         [InlineData(nameof(ConversationalOperation.Resume), typeof(ServiceNotAvailableException))]
         [InlineData(nameof(ConversationalOperation.Query), typeof(ServiceNotAvailableException))]
@@ -474,7 +474,7 @@ namespace Couchbase.UnitTests.Query
                     return client.QueryAsync<dynamic>(request.Statement, options, request);
                 }, request));
 
-            if (ex is ChatCurrentlyUnavailableException chat)
+            if (ex is ConversationalChatCurrentlyUnavailableException chat)
             {
                 Assert.Equal("chat-1", chat.ChatId);
                 Assert.Equal("uuid-gone", chat.OwnerNodeUuid);
@@ -545,7 +545,7 @@ namespace Couchbase.UnitTests.Query
                 Timeout = TimeSpan.FromSeconds(30)
             };
 
-            var ex = await Assert.ThrowsAsync<ChatCurrentlyUnavailableException>(() =>
+            var ex = await Assert.ThrowsAsync<ConversationalChatCurrentlyUnavailableException>(() =>
                 CreateRetryOrchestrator().RetryAsync(
                     () => client.QueryAsync<dynamic>(request.Statement, options, request), request));
 
@@ -909,7 +909,7 @@ namespace Couchbase.UnitTests.Query
 
             var options = new QueryOptions { Conversational = Conversational(nameof(ConversationalOperation.Ask)) };
 
-            var ex = await Assert.ThrowsAsync<ChatCurrentlyUnavailableException>(() =>
+            var ex = await Assert.ThrowsAsync<ConversationalChatCurrentlyUnavailableException>(() =>
                 client.QueryAsync<dynamic>("USING AI hello", options));
 
             Assert.Equal("chat-1", ex.ChatId);
@@ -957,7 +957,7 @@ namespace Couchbase.UnitTests.Query
                 JsonResponse("""{"requestID":"r-1","errors":[{"code":19241,"msg":"model auth failed"}],"status":"fatal"}"""));
 
             var exceptions = new List<CouchbaseException>();
-            foreach (var expected in new[] { typeof(ChatCurrentlyUnavailableException), typeof(AuthenticationFailureException) })
+            foreach (var expected in new[] { typeof(ConversationalChatCurrentlyUnavailableException), typeof(AuthenticationFailureException) })
             {
                 var options = new QueryOptions().Parameter("p", 1).Raw("r", 2);
                 options.Conversational = new ConversationalRequest(ConversationalOperation.Ask, "chat-1", "uuid-a", model);

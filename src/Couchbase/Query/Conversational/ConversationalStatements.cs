@@ -51,9 +51,8 @@ internal static class ConversationalStatements
                 ThrowHelper.ThrowInvalidArgumentException("The chat timeout cannot be negative.");
             }
 
-            // Round up to whole seconds. Zero leaves the server default.
-            var seconds = value.Ticks / TimeSpan.TicksPerSecond + (value.Ticks % TimeSpan.TicksPerSecond == 0 ? 0 : 1);
-            timeoutSeconds = seconds == 0 ? null : seconds;
+            // Round up to whole seconds.
+            timeoutSeconds = value.Ticks / TimeSpan.TicksPerSecond + (value.Ticks % TimeSpan.TicksPerSecond == 0 ? 0 : 1);
         }
 
         return "BEGIN CHAT WITH " + WriteWith(keyspaces, knowledge, timeoutSeconds: timeoutSeconds);
@@ -105,7 +104,7 @@ internal static class ConversationalStatements
                 writer.WriteBoolean("knowledge", knowledge.Value);
             }
 
-            if (!string.IsNullOrEmpty(hint))
+            if (hint is not null)
             {
                 writer.WriteString("hint", hint);
             }

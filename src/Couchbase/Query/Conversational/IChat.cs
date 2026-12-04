@@ -11,7 +11,7 @@ namespace Couchbase.Query.Conversational;
 /// A chat that lives on one Query node. Each prompt uses the history of the earlier prompts.
 /// </summary>
 /// <remarks>
-/// The chat keeps the node that owns it. Ask, pause and end fail with <see cref="ChatCurrentlyUnavailableException"/>
+/// The chat keeps the node that owns it. Ask, pause and end fail with <see cref="ConversationalChatCurrentlyUnavailableException"/>
 /// when no owner is known. After <see cref="EndAsync"/> succeeds, every method throws <see cref="InvalidArgumentException"/>.
 /// Ask, pause, resume and end throw <see cref="FeatureNotAvailableException"/> when the cluster does not support chats,
 /// or when Query nodes share one address, for example with Capella Private Link.

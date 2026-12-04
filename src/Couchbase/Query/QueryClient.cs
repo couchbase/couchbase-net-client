@@ -512,8 +512,8 @@ namespace Couchbase.Query
 
         // BEGIN, RESUME and one-shot queries report the Query service as unreachable.
         private static CouchbaseException CreateTargetNodeUnavailableException(ConversationalRequest conversational) =>
-            ChatCurrentlyUnavailableException.AppliesTo(conversational.Operation)
-                ? new ChatCurrentlyUnavailableException(conversational, context: null)
+            ConversationalChatCurrentlyUnavailableException.AppliesTo(conversational.Operation)
+                ? new ConversationalChatCurrentlyUnavailableException(conversational, context: null)
                 : new ServiceNotAvailableException(ServiceType.Query);
 
         private string GetErrorMessage<T>(QueryResultBase<T> queryResult, string requestId, HttpStatusCode statusCodeFallback)

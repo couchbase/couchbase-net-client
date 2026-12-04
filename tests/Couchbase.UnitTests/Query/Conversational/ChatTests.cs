@@ -61,7 +61,7 @@ public class ChatTests
         var context = WithNodes("uuid-a");
         var chat = new Chat(context, ChatId, owner: null, Model);
 
-        var ex = await Assert.ThrowsAsync<ChatCurrentlyUnavailableException>(() => chat.AskAsync<dynamic>("hello"));
+        var ex = await Assert.ThrowsAsync<ConversationalChatCurrentlyUnavailableException>(() => chat.AskAsync<dynamic>("hello"));
 
         Assert.Equal(ChatId, ex.ChatId);
         Assert.Null(ex.OwnerNodeUuid);
@@ -89,15 +89,15 @@ public class ChatTests
     [InlineData("ask", 3, typeof(InvalidOperationException))]
     [InlineData("ask", 2, typeof(FeatureNotAvailableException))]
     [InlineData("ask", 1, typeof(FeatureNotAvailableException))]
-    [InlineData("ask", 0, typeof(ChatCurrentlyUnavailableException))]
+    [InlineData("ask", 0, typeof(ConversationalChatCurrentlyUnavailableException))]
     [InlineData("pause", 3, typeof(InvalidOperationException))]
     [InlineData("pause", 2, typeof(FeatureNotAvailableException))]
     [InlineData("pause", 1, typeof(FeatureNotAvailableException))]
-    [InlineData("pause", 0, typeof(ChatCurrentlyUnavailableException))]
+    [InlineData("pause", 0, typeof(ConversationalChatCurrentlyUnavailableException))]
     [InlineData("end", 3, typeof(InvalidOperationException))]
     [InlineData("end", 2, typeof(FeatureNotAvailableException))]
     [InlineData("end", 1, typeof(FeatureNotAvailableException))]
-    [InlineData("end", 0, typeof(ChatCurrentlyUnavailableException))]
+    [InlineData("end", 0, typeof(ConversationalChatCurrentlyUnavailableException))]
     [InlineData("resume", 3, typeof(InvalidOperationException))]
     [InlineData("resume", 2, typeof(FeatureNotAvailableException))]
     [InlineData("resume", 1, typeof(FeatureNotAvailableException))]
@@ -164,10 +164,10 @@ public class ChatTests
     [Theory]
     [InlineData("uuid-a", "The owner node is uuid-a.")]
     [InlineData(null, "No owner node is known.")]
-    public void ChatCurrentlyUnavailableException_PublicConstructor_SetsTheFieldsAndNamesTheOwner(string? owner,
+    public void ConversationalChatCurrentlyUnavailableException_PublicConstructor_SetsTheFieldsAndNamesTheOwner(string? owner,
         string ownerText)
     {
-        var ex = new ChatCurrentlyUnavailableException(ChatId, owner, "ask");
+        var ex = new ConversationalChatCurrentlyUnavailableException(ChatId, owner, "ask");
 
         Assert.Equal(ChatId, ex.ChatId);
         Assert.Equal(owner, ex.OwnerNodeUuid);
@@ -215,7 +215,7 @@ public class ChatTests
 
         Assert.Equal(QueryStatus.Success, metaData.Status);
         Assert.Null(chat.GetHandle().Owner);
-        await Assert.ThrowsAsync<ChatCurrentlyUnavailableException>(() => chat.AskAsync<dynamic>("hello"));
+        await Assert.ThrowsAsync<ConversationalChatCurrentlyUnavailableException>(() => chat.AskAsync<dynamic>("hello"));
         Assert.Single(context.Requests);
     }
 

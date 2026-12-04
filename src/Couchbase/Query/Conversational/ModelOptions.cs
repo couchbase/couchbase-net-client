@@ -29,40 +29,40 @@ public sealed class ModelOptions
     internal IReadOnlyDictionary<string, JsonNode?> RawValues => _raw;
 
     /// <summary>
-    /// Sets the model provider, for example "openai". An empty value leaves it unset.
+    /// Sets the model provider, for example "openai".
     /// </summary>
     /// <param name="provider">The provider name.</param>
     /// <returns>A <see cref="ModelOptions"/> instance for chaining.</returns>
     public ModelOptions Provider(string provider)
     {
-        ProviderValue = NullIfEmpty(provider);
+        ProviderValue = provider;
         return this;
     }
 
     /// <summary>
-    /// Sets the model name. An empty value leaves it unset.
+    /// Sets the model name.
     /// </summary>
     /// <param name="name">The model name.</param>
     /// <returns>A <see cref="ModelOptions"/> instance for chaining.</returns>
     public ModelOptions Name(string name)
     {
-        NameValue = NullIfEmpty(name);
+        NameValue = name;
         return this;
     }
 
     /// <summary>
-    /// Sets the URL of the model endpoint. An empty value leaves it unset.
+    /// Sets the URL of the model endpoint.
     /// </summary>
     /// <param name="endpoint">The endpoint URL.</param>
     /// <returns>A <see cref="ModelOptions"/> instance for chaining.</returns>
     public ModelOptions Endpoint(string endpoint)
     {
-        EndpointValue = NullIfEmpty(endpoint);
+        EndpointValue = endpoint;
         return this;
     }
 
     /// <summary>
-    /// Sets the maximum number of tokens the model can generate. Zero leaves it unset.
+    /// Sets the maximum number of tokens the model can generate.
     /// </summary>
     /// <param name="limit">The token limit. It cannot be negative.</param>
     /// <returns>A <see cref="ModelOptions"/> instance for chaining.</returns>
@@ -73,7 +73,7 @@ public sealed class ModelOptions
             ThrowHelper.ThrowInvalidArgumentException("The output token limit cannot be negative.");
         }
 
-        OutputTokenLimitValue = limit == 0 ? null : limit;
+        OutputTokenLimitValue = limit;
         return this;
     }
 
@@ -117,7 +117,6 @@ public sealed class ModelOptions
     /// </summary>
     public override string ToString() => $"ModelOptions {{ Provider = {ProviderValue}, Name = {NameValue} }}";
 
-    private static string? NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;
 }
 
 

@@ -13,26 +13,26 @@ namespace Couchbase.Core.Exceptions.Query;
 /// It is null when the SDK failed before it sent the request.
 /// </remarks>
 [InterfaceStability(Level.Volatile)]
-public class ChatCurrentlyUnavailableException : CouchbaseException
+public class ConversationalChatCurrentlyUnavailableException : CouchbaseException
 {
-    internal ChatCurrentlyUnavailableException(ConversationalRequest request, QueryErrorContext? context)
+    internal ConversationalChatCurrentlyUnavailableException(ConversationalRequest request, QueryErrorContext? context)
         : this(request.ChatId ?? string.Empty, request.TargetNodeUuid,
             request.Operation.ToString().ToLowerInvariant(), context)
     {
     }
 
     /// <summary>
-    /// Creates a new <see cref="ChatCurrentlyUnavailableException"/>.
+    /// Creates a new <see cref="ConversationalChatCurrentlyUnavailableException"/>.
     /// </summary>
     /// <param name="chatId">The ID of the chat.</param>
     /// <param name="ownerNodeUuid">The node UUID of the Query node that owns the chat, if known.</param>
     /// <param name="operation">The chat operation that failed, for example <c>ask</c>.</param>
-    public ChatCurrentlyUnavailableException(string chatId, string? ownerNodeUuid, string operation)
+    public ConversationalChatCurrentlyUnavailableException(string chatId, string? ownerNodeUuid, string operation)
         : this(chatId, ownerNodeUuid, operation, context: null)
     {
     }
 
-    private ChatCurrentlyUnavailableException(string chatId, string? ownerNodeUuid, string operation,
+    private ConversationalChatCurrentlyUnavailableException(string chatId, string? ownerNodeUuid, string operation,
         QueryErrorContext? context)
         : base($"Chat {chatId} is currently unavailable for {operation}. " +
                (ownerNodeUuid is null ? "No owner node is known. " : $"The owner node is {ownerNodeUuid}. ") +

@@ -38,20 +38,12 @@ public class ModelParametersTests
         Assert.Null(parameters.Config);
     }
 
-    [Fact]
-    public void Capella_UnsetOptions_AreAllowed()
-    {
-        var model = new ModelOptions().Endpoint("").OutputTokenLimit(0);
-
-        var parameters = ModelParameters.Create(model, ModelCredential.Capella("user@example.com", Password, "org-1"));
-
-        Assert.Null(parameters.Config);
-    }
-
     public static TheoryData<Func<ModelOptions, ModelOptions>> CapellaUnsupported => new()
     {
         m => m.Endpoint("https://models.example.com"),
+        m => m.Endpoint(""),
         m => m.OutputTokenLimit(100),
+        m => m.OutputTokenLimit(0),
         m => m.Moderation(false),
         m => m.Raw("temperature", 0.2)
     };
@@ -122,11 +114,12 @@ public class ModelParametersTests
     }
 
     [Fact]
-    public void OnlyUnsetOptions_ConfigIsNull()
+    public void EmptyAndZeroOptions_AreSent()
     {
         var model = new ModelOptions().Provider("").Name("").Endpoint("").OutputTokenLimit(0);
 
-        Assert.Null(ModelParameters.Create(model, null).Config);
+        AssertConfig("{\"provider\":\"\",\"model\":\"\",\"endpoint\":\"\",\"output_token_limit\":0}",
+            ModelParameters.Create(model, null));
     }
 
     [Fact]
@@ -143,8 +136,6 @@ public class ModelParametersTests
     public void UnsetTypedOption_KeepsRaw()
     {
         var model = new ModelOptions()
-            .Name("")
-            .OutputTokenLimit(0)
             .Raw("model", "raw-model")
             .Raw("output_token_limit", 64);
 

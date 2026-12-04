@@ -268,9 +268,13 @@ public class QueryResultExtensionsTests
     [InlineData(19220, nameof(ConversationalOperation.Ask), typeof(RateLimitedException))]
     [InlineData(19221, nameof(ConversationalOperation.Query), typeof(RateLimitedException))]
     [InlineData(19222, nameof(ConversationalOperation.BeginChat), typeof(FeatureNotAvailableException))]
-    [InlineData(19236, nameof(ConversationalOperation.Ask), typeof(ChatCurrentlyUnavailableException))]
-    [InlineData(19236, nameof(ConversationalOperation.Pause), typeof(ChatCurrentlyUnavailableException))]
-    [InlineData(19236, nameof(ConversationalOperation.End), typeof(ChatCurrentlyUnavailableException))]
+    [InlineData(19226, nameof(ConversationalOperation.Query), typeof(InvalidArgumentException))]
+    [InlineData(19228, nameof(ConversationalOperation.Ask), typeof(InvalidArgumentException))]
+    [InlineData(19246, nameof(ConversationalOperation.BeginChat), typeof(InvalidArgumentException))]
+    [InlineData(19257, nameof(ConversationalOperation.Pause), typeof(InvalidArgumentException))]
+    [InlineData(19236, nameof(ConversationalOperation.Ask), typeof(ConversationalChatCurrentlyUnavailableException))]
+    [InlineData(19236, nameof(ConversationalOperation.Pause), typeof(ConversationalChatCurrentlyUnavailableException))]
+    [InlineData(19236, nameof(ConversationalOperation.End), typeof(ConversationalChatCurrentlyUnavailableException))]
     [InlineData(19236, nameof(ConversationalOperation.BeginChat), typeof(CouchbaseException))]
     [InlineData(19236, nameof(ConversationalOperation.Resume), typeof(CouchbaseException))]
     [InlineData(19236, nameof(ConversationalOperation.Query), typeof(CouchbaseException))]
@@ -295,7 +299,7 @@ public class QueryResultExtensionsTests
         {
             Assert.Equal(RateLimitedReason.ConcurrentRequestLimitReached, rateLimited.Reason);
         }
-        if (ex is ChatCurrentlyUnavailableException chat)
+        if (ex is ConversationalChatCurrentlyUnavailableException chat)
         {
             Assert.Equal("chat-1", chat.ChatId);
             Assert.Equal("uuid-a", chat.OwnerNodeUuid);
