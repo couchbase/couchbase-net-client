@@ -56,6 +56,9 @@ namespace Couchbase.Test.Common.Configuration
         // The buckets that one node refuses to select, with the reply to SELECT_BUCKET.
         private readonly Dictionary<(string Host, string Bucket), ResponseStatus> _refusedOnHost = new();
 
+        // The buckets whose config fetches every node fails.
+        private readonly HashSet<string> _failedBucketFetches = new(StringComparer.Ordinal);
+
         // The node name at each alternate address endpoint, from every map set so far. So a node keeps its endpoint
         // after it leaves the maps, and the last map to name an endpoint wins.
         private readonly Dictionary<(string Host, int Port), string> _plainEndpoints = new();
@@ -418,6 +421,19 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
+        /// While on, every node fails each config fetch on a connection that selected the bucket with a temporary
+        /// failure. Fetches of the cluster map and of other buckets work.
+        /// </summary>
+        public void FailBucketFetches(string bucket, bool fail)
+        {
+            lock (_lock)
+            {
+                if (fail) _failedBucketFetches.Add(bucket);
+                else _failedBucketFetches.Remove(bucket);
+            }
+        }
+
+        /// <summary>
         /// True from <see cref="Leave"/> until the node serves a bucket map that lists it as a bucket node.
         /// </summary>
         public bool HasLeft(string host)
@@ -607,6 +623,12 @@ namespace Couchbase.Test.Common.Configuration
                 if (known is not null && !connection.Has(ServerFeatures.GetClusterConfigWithKnownVersion))
                 {
                     return Response(request, ResponseStatus.InvalidArguments);
+                }
+
+                if (connection.Bucket is { } fetched && _failedBucketFetches.Contains(fetched))
+                {
+                    _fetches.Add(new ConfigFetch(connection.Host, connection.Bucket, known, null, connection.IsSeed));
+                    return Response(request, ResponseStatus.TemporaryFailure);
                 }
 
                 if (_answersLeft.TryGetValue(connection.Host, out var answersLeft))
