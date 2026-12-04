@@ -256,19 +256,26 @@ namespace Couchbase.Core.IO.Connections.Channels
         private IConnection? GetRandomLiveConnection()
         {
             var connections = Volatile.Read(ref _connections);
-            if (connections.Length == 0)
+            while (connections.Length > 0)
             {
-                return null;
-            }
-
-            var start = ArrayExtensions.GetRandomInt32(connections.Length);
-            for (var i = 0; i < connections.Length; i++)
-            {
-                var processor = connections[(start + i) % connections.Length];
-                if (!processor.IsComplete && !processor.Connection.IsDead)
+                var start = ArrayExtensions.GetRandomInt32(connections.Length);
+                for (var i = 0; i < connections.Length; i++)
                 {
-                    return processor.Connection;
+                    var processor = connections[(start + i) % connections.Length];
+                    if (!processor.IsComplete && !processor.Connection.IsDead)
+                    {
+                        return processor.Connection;
+                    }
                 }
+
+                // A connection can join while the scanned ones complete, so scan again when the array changed.
+                var latest = Volatile.Read(ref _connections);
+                if (ReferenceEquals(latest, connections))
+                {
+                    return null;
+                }
+
+                connections = latest;
             }
 
             return null;

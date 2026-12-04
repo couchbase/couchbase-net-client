@@ -2055,6 +2055,71 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
             await reader.WaitAsync(deadline.Token);
         }
 
+        // A send can read the array just before a connection joins and its only member leaves. It must then use the
+        // connection that joined instead of failing.
+        [Fact]
+        public async Task TrySendImmediatelyAsync_ArrayChangesDuringTheScan_SendsOnTheNewConnection()
+        {
+            // Arrange
+
+            using var deadline = new CancellationTokenSource(Deadline);
+            var dead = false;
+            var hookRuns = 0;
+            Action armedHook = null;
+
+            var first = new Mock<IConnection>();
+            first.SetupGet(m => m.IdleTime).Returns(TimeSpan.FromMinutes(1));
+            first.SetupGet(m => m.IsDead).Returns(() =>
+            {
+                // Runs once, while the send scans the array that holds only this connection.
+                Interlocked.Exchange(ref armedHook, null)?.Invoke();
+                return Volatile.Read(ref dead);
+            });
+
+            var joined = new Mock<IConnection>().Object;
+            var created = 0;
+            var connectionFactory = new Mock<IConnectionFactory>();
+            connectionFactory
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Interlocked.Increment(ref created) == 1 ? first.Object : joined);
+
+            var pool = CreatePool(connectionFactory: connectionFactory.Object);
+            pool.MinimumSize = 1;
+            pool.MaximumSize = 2;
+            await pool.InitializeAsync().WaitAsync(deadline.Token);
+
+            armedHook = () =>
+            {
+                Interlocked.Increment(ref hookRuns);
+
+                // The send already read IsComplete for this connection, so only a dead connection makes the scan miss it.
+                Volatile.Write(ref dead, true);
+
+                // A connection joins, and the first one is completed and removed as the most idle.
+                var change = Task.Run(async () =>
+                {
+                    await pool.ScaleAsync(1);
+                    await pool.ScaleAsync(-1);
+                });
+                Assert.True(change.Wait(Deadline), "The pool did not change in time.");
+            };
+
+            var sentOn = new ConcurrentBag<IConnection>();
+            var operation = new FakeOperation { SendStarted = sentOn.Add };
+
+            // Act
+
+            var sentImmediately = await pool.TrySendImmediatelyAsync(operation).WaitAsync(deadline.Token);
+
+            // Assert
+
+            Assert.True(sentImmediately);
+            Assert.Equal(1, hookRuns);
+            Assert.Equal(new[] { joined }, sentOn);
+            Assert.Equal(1, pool.Size);
+            Assert.Equal(new[] { joined }, pool.GetConnections());
+        }
+
         /// <summary>
         /// Starts each connect when the pool asks and completes it when the test calls <see cref="OpenAsync"/>.
         /// </summary>
