@@ -910,6 +910,43 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         }
     }
 
+    // NCBC-4423. The switch to HTTP streaming needs KeyNotFound from every live KV node, and a node with no connection
+    // yet cannot answer.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Poll_WhenOneNodeAnswersKeyNotFoundAndAnotherHasNoConnection_KeepsPollingOverKv(
+        bool firstConnectFailed)
+    {
+        var clock = new SteppableClock();
+        var streaming = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bucket = CreateBucketMock(initialConfig: Version(2),
+            onStartHttpStreaming: name => streaming.TrySetResult(name));
+        using var context = bucket.Context;
+        var connected = AddNode(bucket, "node-0", push: true);
+        connected.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DocumentNotFoundException());
+        var connecting = AddNode(bucket, "node-1", push: true);
+        connecting.SetupGet(x => x.IsAwaitingFirstConnection).Returns(true);
+        connecting.SetupGet(x => x.HasFailedFirstConnect).Returns(firstConnectFailed);
+
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        for (var pass = 1; pass <= 2; pass++)
+        {
+            clock.Advance(PollInterval);
+            var done = await Task.WhenAny(streaming.Task, clock.WaitForSleepAsync(PollInterval)).WaitAsync(Deadline);
+            Assert.NotSame(streaming.Task, done);
+        }
+
+        connected.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+        connecting.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     // NCBC-4423. A node that refused the bucket at each connect counts as a failed fetch. The refusal is the KeyNotFound
     // of a select, not of a config fetch, so it does not switch the bucket to HTTP streaming.
     [Fact]

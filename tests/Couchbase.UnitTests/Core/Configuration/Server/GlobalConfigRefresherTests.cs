@@ -123,6 +123,41 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Poll_WhenOneNodeAnswersKeyNotFoundAndAnotherHasNoConnection_KeepsPollingOverKv(
+        bool firstConnectFailed)
+    {
+        var pollInterval = TimeSpan.FromSeconds(10);
+        var clock = new SteppableClock();
+        var streaming = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var context = CreateContext(out var configHandler);
+        context.ClusterOptions.ConfigPollInterval = pollInterval;
+        configHandler.Setup(x => x.StartHttpStreaming(It.IsAny<string?>()))
+            .Callback((string? name) => streaming.TrySetResult(name));
+        var connected = AddNode(context, "host1", owner: null);
+        connected.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DocumentNotFoundException());
+        var connecting = AddNode(context, "host2", owner: null);
+        connecting.SetupGet(x => x.IsAwaitingFirstConnection).Returns(true);
+        connecting.SetupGet(x => x.HasFailedFirstConnect).Returns(firstConnectFailed);
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+
+        for (var pass = 1; pass <= 2; pass++)
+        {
+            clock.Advance(pollInterval);
+            var done = await Task.WhenAny(streaming.Task, clock.WaitForSleepAsync(pollInterval)).WaitAsync(Deadline);
+            Assert.NotSame(streaming.Task, done);
+        }
+
+        connected.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
     [Fact]
     public async Task Fetch_WhenOneNodeAnswersKeyNotFound_PublishesFromAnotherNodeAndGoesOn()
     {

@@ -392,7 +392,8 @@ internal abstract partial class ConfigRefresher : IDisposable
     /// Each of <paramref name="failedFirstConnects"/> is a node not asked whose first connect failed, and it counts as
     /// a failed fetch. Each of <paramref name="firstAttempts"/> is a node not asked that is still in its first connect
     /// attempt. The pass signals a failed refresh when no node answered, at least one fetch failed, and no node is
-    /// still in its first connect attempt.
+    /// still in its first connect attempt. The pass switches to HTTP streaming only when every live KV node was asked
+    /// and each answered KeyNotFound.
     /// </remarks>
     /// <returns>Whether a node answered, and the newest config the nodes returned.</returns>
     private async Task<(bool Answered, BucketConfig? Config)> FetchAsync(List<IClusterNode> nodes,
@@ -425,8 +426,10 @@ internal abstract partial class ConfigRefresher : IDisposable
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
-                // One KeyNotFound counts as a failed node. The switch needs that answer from every node asked in the pass.
-                if (ex is DocumentNotFoundException && ++keyNotFound == nodes.Count)
+                // The switch needs KeyNotFound from every live KV node, which means a node not asked in this pass blocks
+                // it and the answer counts as a failed fetch.
+                if (ex is DocumentNotFoundException && ++keyNotFound == nodes.Count
+                    && failedFirstConnects == 0 && firstAttempts == 0)
                 {
                     // KV does not serve the config, so the loop ends and switches to HTTP streaming.
                     throw;
