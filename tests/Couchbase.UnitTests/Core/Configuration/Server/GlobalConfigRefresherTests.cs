@@ -293,10 +293,8 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         var served = Version(100);
         node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(served));
-        // The bootstrap makes two connects to the seed. The first wins, and the bootstrap disposes the second.
-        nodeFactory.SetupSequence(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(node.Object)
-            .ReturnsAsync(Mock.Of<IClusterNode>());
+        nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(node.Object);
         context.GlobalConfig = Version(99);
         var refresher = context.GlobalConfigRefresher;
         refresher.Start();

@@ -1250,10 +1250,8 @@ public class BucketConfigExtensionTests
         seed.Setup(x => x.EndPoint).Returns(seedEndPoint);
         seed.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => ClusterQueryConfig(rev: 2, queryPort: 8093));
-        // The bootstrap makes two connects to the seed. The first wins, and the bootstrap disposes the second.
-        nodeFactory.SetupSequence(x => x.CreateAndConnectAsync(seedEndPoint, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(seed.Object)
-            .ReturnsAsync(Mock.Of<IClusterNode>());
+        nodeFactory.Setup(x => x.CreateAndConnectAsync(seedEndPoint, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(seed.Object);
         SetupCreateNode(nodeFactory, context, NodeA);
 
         await context.BootstrapGlobalAsync().WaitAsync(Deadline);

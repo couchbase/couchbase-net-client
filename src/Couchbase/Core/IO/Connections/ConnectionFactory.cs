@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -18,21 +19,26 @@ namespace Couchbase.Core.IO.Connections
     /// <summary>
     ///     Default implementation for <see cref="IConnectionFactory" />.
     /// </summary>
-    internal class ConnectionFactory : IConnectionFactory
+    internal partial class ConnectionFactory : IConnectionFactory
     {
+        internal static readonly TimeSpan ConnectAttemptInterval = TimeSpan.FromSeconds(1);
+        private const int ConnectionTimedOut = 10060;
+
         private readonly ClusterOptions _clusterOptions;
         private readonly IIpEndPointService _ipEndPointService;
         private readonly ILogger<MultiplexingConnection> _multiplexLogger;
         private readonly ILogger<SslConnection> _sslLogger;
         private readonly Redactor _redactor;
         private readonly ICertificateValidationCallbackFactory _callbackFactory;
+        private readonly TimeProvider _timeProvider;
 
         public ConnectionFactory(ClusterOptions clusterOptions,
             IIpEndPointService ipEndPointService,
             ILogger<MultiplexingConnection> multiplexLogger,
             ILogger<SslConnection> sslLogger,
             Redactor redactor,
-            ICertificateValidationCallbackFactory callbackFactory)
+            ICertificateValidationCallbackFactory callbackFactory,
+            TimeProvider timeProvider)
         {
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _ipEndPointService = ipEndPointService ?? throw new ArgumentNullException(nameof(ipEndPointService));
@@ -40,6 +46,7 @@ namespace Couchbase.Core.IO.Connections
             _sslLogger = sslLogger ?? throw new ArgumentNullException(nameof(sslLogger));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _callbackFactory = callbackFactory ?? throw new ArgumentNullException(nameof(callbackFactory));
+            _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         }
 
         /// <inheritdoc />
@@ -63,28 +70,161 @@ namespace Couchbase.Core.IO.Connections
             _multiplexLogger.LogDebug("Connecting to {Host} at {Address}.",
                 _redactor.SystemData(hostEndpoint.Host), _redactor.SystemData(endPoint));
 
+            // One deadline bounds the TCP connect attempts and the TLS handshake.
+            using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using var deadlineTimer = _timeProvider.CreateTimer(static s => CancelDeadline((CancellationTokenSource)s!),
+                deadlineCts, _clusterOptions.KvConnectTimeout, Timeout.InfiniteTimeSpan);
+            var token = deadlineCts.Token;
+            var start = _timeProvider.GetTimestamp();
+
+            Socket socket;
+            int attempt;
+            try
+            {
+                (socket, attempt) = await StaggeredConnect.RunAsync(
+                        static (s, attempt, token) => s.Factory.StartAttempt(s.EndPoint, s.Host, s.Start, attempt, token),
+                        (Factory: this, EndPoint: endPoint, Host: hostEndpoint.Host, Start: start),
+                        MaxConnectAttempts(), ConnectAttemptInterval, _timeProvider, token)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception) when (token.IsCancellationRequested)
+            {
+                throw new SocketException(ConnectionTimedOut);
+            }
+
+            SslStream? sslStream = null;
+            try
+            {
+                if (attempt > 1)
+                {
+                    LogAttemptWon(_multiplexLogger, attempt, _redactor.SystemData(hostEndpoint.Host),
+                        _timeProvider.GetElapsedTime(start));
+                }
+
+                SetKeepAlives(socket, endPoint);
+
+                if (!_clusterOptions.EffectiveEnableTls)
+                {
+                    return new MultiplexingConnection(socket, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection, _multiplexLogger, hostEndpoint.Host);
+                }
+
+                var authenticator = _clusterOptions.GetEffectiveAuthenticator();
+
+                //The endpoint we are connecting to
+                var targetHost = _clusterOptions.ForceIpAsTargetHost
+                    ? endPoint.Address.ToString()
+                    : hostEndpoint.Host;
+
+                sslStream = new SslStream(new NetworkStream(socket, true), false);
+
+                // Closing the socket ends a pending handshake on every target. Some authenticators ignore the token.
+                var closeOnCancel = token.Register(static s => ((Socket)s!).Dispose(), socket);
+                try
+                {
+                    await authenticator.AuthenticateSslStream(sslStream, targetHost, _clusterOptions, _callbackFactory, token, _sslLogger).ConfigureAwait(false);
+                }
+                finally
+                {
+                    closeOnCancel.Dispose();
+                }
+
+                // The socket may have closed just as the handshake finished.
+                token.ThrowIfCancellationRequested();
+
+                var isSecure = sslStream.IsAuthenticated && sslStream.IsSigned && sslStream.IsEncrypted;
+                _sslLogger.LogDebug("IsAuthenticated {0} on {1}", sslStream.IsAuthenticated, _redactor.SystemData(targetHost));
+                _sslLogger.LogDebug("IsSigned {0} on {1}", sslStream.IsSigned, _redactor.SystemData(targetHost));
+                _sslLogger.LogDebug("IsEncrypted {0} on {1}", sslStream.IsEncrypted, _redactor.SystemData(targetHost));
+
+                //punt if we cannot successfully authenticate
+                if (!isSecure) throw new AuthenticationException($"The SSL/TLS connection could not be authenticated on [{targetHost}].");
+
+                return new SslConnection(sslStream, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection,
+                    socket.LocalEndPoint!, socket.RemoteEndPoint!, _sslLogger, _multiplexLogger, hostEndpoint.Host);
+            }
+            catch (Exception)
+            {
+                Cleanup(sslStream, socket);
+                if (!token.IsCancellationRequested)
+                {
+                    throw;
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
+                if (sslStream is not null)
+                {
+                    LogTlsTimeout(_sslLogger, _redactor.SystemData(hostEndpoint.Host), _clusterOptions.KvConnectTimeout);
+                }
+
+                throw new SocketException(ConnectionTimedOut);
+            }
+        }
+
+        /// <summary>
+        /// Connects one TCP socket. On a cancel it closes the socket and throws <see cref="OperationCanceledException"/>.
+        /// </summary>
+        internal virtual async Task<Socket> ConnectSocketAsync(IPEndPoint endPoint, CancellationToken cancellationToken)
+        {
             var socket = new Socket(endPoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try
             {
-                var connectTask = socket.ConnectAsync(endPoint);
-
-                var whichTask = await Task
-                    .WhenAny(connectTask, Task.Delay(_clusterOptions.KvConnectTimeout, cancellationToken))
-                    .ConfigureAwait(false);
-
-                if (whichTask != connectTask)
+#if NET5_0_OR_GREATER
+                await socket.ConnectAsync(endPoint, cancellationToken).ConfigureAwait(false);
+#else
+                using (cancellationToken.Register(static s => ((Socket)s!).Dispose(), socket))
                 {
-                    // Was a timeout
-                    const int connectionTimedOut = 10060;
-                    throw new SocketException(connectionTimedOut);
+                    await socket.ConnectAsync(endPoint).ConfigureAwait(false);
                 }
+#endif
+                cancellationToken.ThrowIfCancellationRequested();
+                return socket;
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                // Closing the socket ends the connect with an error of its own on some targets.
+                socket.Dispose();
+                throw new OperationCanceledException(cancellationToken);
             }
             catch
             {
                 socket.Dispose();
                 throw;
             }
+        }
 
+        private Task<Socket> StartAttempt(IPEndPoint endPoint, string host, long start, int attempt,
+            CancellationToken cancellationToken)
+        {
+            if (attempt > 1)
+            {
+                LogAttemptStarted(_multiplexLogger, attempt, _redactor.SystemData(host), _timeProvider.GetElapsedTime(start));
+            }
+
+            return ConnectSocketAsync(endPoint, cancellationToken);
+        }
+
+        /// <summary>
+        /// The attempt limit, lowered so that no attempt is due at or after the deadline.
+        /// </summary>
+        private int MaxConnectAttempts()
+        {
+            var max = Math.Max(1, _clusterOptions.Experiments.MaxKvConnectAttempts);
+            var timeout = _clusterOptions.KvConnectTimeout;
+            if (timeout == Timeout.InfiniteTimeSpan)
+            {
+                return max;
+            }
+
+            var startable = Math.Ceiling(timeout.Ticks / (double)ConnectAttemptInterval.Ticks);
+            return (int)Math.Max(1, Math.Min(max, startable));
+        }
+
+        private void SetKeepAlives(Socket socket, IPEndPoint endPoint)
+        {
 #if NETCOREAPP3_0_OR_GREATER
             _multiplexLogger.LogDebug("Setting TCP Keep-Alives using SocketOptions - enable keep-alives {EnableTcpKeepAlives}, time {TcpKeepAliveTime}, interval {TcpKeepAliveInterval}.",
                 _clusterOptions.EnableTcpKeepAlives, _clusterOptions.TcpKeepAliveTime, _clusterOptions.TcpKeepAliveInterval);
@@ -108,34 +248,45 @@ namespace Couchbase.Core.IO.Connections
             )
                 _multiplexLogger.LogWarning(setKeepAliveMessage);
 #endif
+        }
 
-            if (_clusterOptions.EffectiveEnableTls)
+        /// <summary>
+        /// Disposes what a failed connect leaves open.
+        /// </summary>
+        private static void Cleanup(SslStream? sslStream, Socket socket)
+        {
+            try
             {
-                var authenticator = _clusterOptions.GetEffectiveAuthenticator();
-
-                //The endpoint we are connecting to
-                var targetHost = _clusterOptions.ForceIpAsTargetHost
-                    ? endPoint.Address.ToString()
-                    : hostEndpoint.Host;
-
-                var sslStream = new SslStream(new NetworkStream(socket, true), false);
-
-                await authenticator.AuthenticateSslStream(sslStream, targetHost, _clusterOptions, _callbackFactory, cancellationToken, _sslLogger).ConfigureAwait(false);
-
-                var isSecure = sslStream.IsAuthenticated && sslStream.IsSigned && sslStream.IsEncrypted;
-                _sslLogger.LogDebug("IsAuthenticated {0} on {1}", sslStream.IsAuthenticated, _redactor.SystemData(targetHost));
-                _sslLogger.LogDebug("IsSigned {0} on {1}", sslStream.IsSigned, _redactor.SystemData(targetHost));
-                _sslLogger.LogDebug("IsEncrypted {0} on {1}", sslStream.IsEncrypted, _redactor.SystemData(targetHost));
-
-                //punt if we cannot successfully authenticate
-                if (!isSecure) throw new AuthenticationException($"The SSL/TLS connection could not be authenticated on [{targetHost}].");
-
-                return new SslConnection(sslStream, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection,
-                    socket.LocalEndPoint!, socket.RemoteEndPoint!, _sslLogger, _multiplexLogger, hostEndpoint.Host);
+                sslStream?.Dispose();
+            }
+            catch
+            {
+                // The socket is closed below either way.
             }
 
-            return new MultiplexingConnection(socket, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection, _multiplexLogger, hostEndpoint.Host);
+            socket.Dispose();
         }
+
+        private static void CancelDeadline(CancellationTokenSource cts)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch
+            {
+                // The connect already ended, or a socket close failed. Either way the connect sees the cancel.
+            }
+        }
+
+        [LoggerMessage(LogLevel.Debug, "Starting KV connect attempt {Attempt} to {Host}, {Elapsed} after the first.")]
+        private static partial void LogAttemptStarted(ILogger logger, int attempt, Redacted<string> host, TimeSpan elapsed);
+
+        [LoggerMessage(LogLevel.Debug, "KV connect attempt {Attempt} to {Host} connected first, {Elapsed} after the first attempt.")]
+        private static partial void LogAttemptWon(ILogger logger, int attempt, Redacted<string> host, TimeSpan elapsed);
+
+        [LoggerMessage(LogLevel.Debug, "The TLS handshake with {Host} did not finish within the KV connect timeout of {Timeout}.")]
+        private static partial void LogTlsTimeout(ILogger logger, Redacted<string> host, TimeSpan timeout);
     }
 }
 
