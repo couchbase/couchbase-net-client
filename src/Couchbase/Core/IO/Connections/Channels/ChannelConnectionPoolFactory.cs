@@ -34,8 +34,8 @@ namespace Couchbase.Core.IO.Connections.Channels
         /// <remarks>
         /// A cluster node gets one connection, as RFC 48 asks. A bucket node gets one connection when
         /// <see cref="ClusterOptions.NumKvConnections"/> and <see cref="ClusterOptions.MaxKvConnections"/> are both 1 or
-        /// less. Both get a <see cref="ChannelConnectionPool"/>, never <see cref="SingleConnectionPool"/>, because that pool
-        /// does not retry a failed first connect.
+        /// less. Both get a <see cref="ChannelConnectionPool"/>, because <see cref="SingleConnectionPool"/> does not retry
+        /// a failed first connect.
         /// </remarks>
         public IConnectionPool Create(ClusterNode clusterNode)
         {

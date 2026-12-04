@@ -164,10 +164,10 @@ namespace Couchbase.Diagnostics
                 LogNoServices(logger, string.Join(", ", requested));
             }
 
-            // A KV node with no connection has no ping entry, so it counts as one entry that is not Ok. The cluster
-            // wait counts the cluster nodes. Java pings no KV there, .NET waits for them. The bucket wait counts the
-            // nodes of the bucket, as Java pings every node that hosts the bucket. Counted before the ping, so a
-            // connect that lands in between gives Degraded for one pass, never Online.
+            // A KV node with no connection does not appear in the ping report, so we count those nodes here and treat
+            // each one as an entry that is not Ok. A cluster wait counts the KV nodes of the cluster, and a bucket wait
+            // counts the KV nodes that host the bucket. We count before the ping, which means a node that connects in
+            // between is still counted as not connected for this pass.
             var kvNodesWithNoConnection = expected.Contains(ServiceType.KeyValue)
                 ? CountKvNodesWithNoConnection(KvNodesToCount(context, bucketLevel, config))
                 : 0;
