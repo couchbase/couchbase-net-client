@@ -2762,36 +2762,10 @@ namespace Couchbase.UnitTests.Core
                 node.KeyEndPoints == new List<HostEndpointWithPort> { endPoint });
         }
 
-        // The rebootstrap fetches on the bucket node at the seed and creates no node.
+        // The rebootstrap creates a node for the fetch and disposes it after. The bucket apply makes the nodes of the
+        // bucket.
         [Fact]
-        public async Task RebootStrapAsync_BucketNodeOnTheSeed_FetchesOnIt()
-        {
-            var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
-            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
-                PlainOptions(factory.Object));
-            var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
-            var seed = new HostEndpointWithPort(PlainHost(0), 11210);
-            var node = new Mock<IClusterNode>();
-            node.SetupGet(x => x.EndPoint).Returns(seed);
-            node.SetupGet(x => x.KeyEndPoints).Returns([seed]);
-            node.Setup(x => x.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => PlainBucketConfig(5, "default", PlainNode(0, kv: true)));
-            bucket.Nodes.Add(node.Object);
-            context.RegisterBucket(bucket);
-
-            await context.RebootStrapAsync("default").WaitAsync(Deadline);
-
-            var config = Assert.Single(bucket.Configs);
-            Assert.True(config.IgnoreRev);
-            node.Verify(x => x.Dispose(), Times.Never);
-            Assert.Same(node.Object, Assert.Single(bucket.Nodes));
-            Assert.Empty(context.Nodes);
-        }
-
-        // With no bucket node at the seed, the rebootstrap creates one for the fetch and disposes it after. The bucket
-        // apply makes the nodes of the bucket.
-        [Fact]
-        public async Task RebootStrapAsync_NoBucketNodeOnTheSeed_FetchesOnANewBucketNode()
+        public async Task RebootStrapAsync_FetchesOnANewBucketNode()
         {
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             var seed = new HostEndpointWithPort(PlainHost(0), 11210);
@@ -2840,10 +2814,172 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(NetworkResolution.External, context.GlobalConfig.NetworkResolution);
         }
 
+        // NCBC-4415
+        [Fact]
+        public async Task DnsSrvRebootstrap_NoHostReturnsTheBucketConfig_KeepsTheBucketOpen()
+        {
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, _) =>
+                Task.FromResult(FetchNode(endPoint, fetchNodes, new Couchbase.Core.Exceptions.TemporaryFailureException())));
+            using var context = DnsSrvContext(factory.Object, PlainHost(0));
+            var bucket = new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default"));
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.False(bucket.DisposeCalled);
+            Assert.True(context.HasOpenBuckets);
+            Assert.Equal(2, fetchNodes.Count);
+            Assert.All(fetchNodes, node => node.Verify(x => x.Dispose(), Times.Once));
+        }
+
+        // NCBC-4415
+        [Fact]
+        public async Task DnsSrvRebootstrap_ConnectToTheFirstHostFails_FetchesTheBucketConfigFromTheNextHost()
+        {
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, _) => endPoint.Host == PlainHost(0)
+                ? Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused))
+                : Task.FromResult(FetchNode(endPoint, fetchNodes, PlainBucketConfig(6, "default"))));
+            using var context = DnsSrvContext(factory.Object, PlainHost(0));
+            var bucket = new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default"));
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Equal(6ul, bucket.CurrentConfig!.Rev);
+            Assert.Equal(PlainHost(1), Assert.Single(fetchNodes).Object.EndPoint.Host);
+        }
+
+        // NCBC-4415. The bucket step tries the host that answered the cluster step first, then the other KV nodes of the
+        // config it fetched. It never tries a DNS SRV record that the config does not list.
+        [Fact]
+        public async Task DnsSrvRebootstrap_BucketStep_TriesTheAnsweringHostThenTheKvNodesOfTheConfig()
+        {
+            var connects = new ConcurrentQueue<string>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, _) =>
+            {
+                connects.Enqueue(endPoint.Host);
+                return Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused));
+            });
+            using var context = DnsSrvContext(factory.Object, DnsOnlyHost, PlainHost(1));
+            context.RegisterBucket(new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default")));
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Equal([PlainHost(1), PlainHost(0)], connects);
+        }
+
+        // NCBC-4415. A host is good when the bucket stored the fetched config, or when the fetched config equals the one
+        // the bucket holds. A config that the bucket drops, as one with no vBucket map, sends the step to the next host.
+        [Theory]
+        [InlineData("stored", 1, 6ul)]
+        [InlineData("equal", 1, 5ul)]
+        [InlineData("dropped", 2, 5ul)]
+        public async Task DnsSrvRebootstrap_HostResult_DecidesWhetherTheNextHostIsTried(string result, int expectedHosts,
+            ulong expectedRev)
+        {
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var served = result == "equal" ? 5ul : 6ul;
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, _) =>
+                Task.FromResult(FetchNode(endPoint, fetchNodes, PlainBucketConfig(served, "default"))));
+            using var context = DnsSrvContext(factory.Object, PlainHost(0));
+            var bucket = new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default"))
+            {
+                StoresConfigs = result != "dropped"
+            };
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Equal(expectedHosts, fetchNodes.Count);
+            Assert.Equal(expectedRev, bucket.CurrentConfig!.Rev);
+            Assert.False(bucket.DisposeCalled);
+        }
+
+        // NCBC-4415
+        [Fact]
+        public async Task DnsSrvRebootstrap_NoHostReturnsTheConfigOfOneBucket_ReloadsTheOtherBucket()
+        {
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, name) =>
+                Task.FromResult(name == "broken"
+                    ? FetchNode(endPoint, fetchNodes, new Couchbase.Core.Exceptions.TemporaryFailureException())
+                    : FetchNode(endPoint, fetchNodes, PlainBucketConfig(6, name))));
+            using var context = DnsSrvContext(factory.Object, PlainHost(0));
+            var broken = new ForcedConfigBucket("broken", context, PlainBucketConfig(5, "broken"));
+            var other = new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default"));
+            context.RegisterBucket(broken);
+            context.RegisterBucket(other);
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Equal(6ul, other.CurrentConfig!.Rev);
+            Assert.False(broken.DisposeCalled);
+            Assert.Equal(5ul, broken.CurrentConfig!.Rev);
+        }
+
+        // NCBC-4415. The bucket step fetches over KV only. KeyNotFound fails the host, and the step does not switch to
+        // HTTP, which waits up to the 100 s of the HTTP client while no other rebootstrap can start.
+        [Fact]
+        public async Task DnsSrvRebootstrap_KeyNotFoundFromAHost_FetchesFromTheNextHostWithNoHttpFetch()
+        {
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, _) =>
+                Task.FromResult(endPoint.Host == PlainHost(0)
+                    ? FetchNode(endPoint, fetchNodes, new DocumentNotFoundException())
+                    : FetchNode(endPoint, fetchNodes, PlainBucketConfig(6, "default"))));
+            var httpMap = new Mock<HttpClusterMapBase>();
+            using var context = DnsSrvContext(factory.Object, PlainHost(0), httpMap.Object);
+            var bucket = new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default"));
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Equal(6ul, bucket.CurrentConfig!.Rev);
+            httpMap.Verify(x => x.GetClusterMapAsync(It.IsAny<string>(), It.IsAny<HostEndpoint>(),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        // NCBC-4415. Only a Couchbase bucket is reloaded. A Memcached bucket keeps its config and its nodes.
+        [Fact]
+        public async Task DnsSrvRebootstrap_MemcachedBucket_IsNotFetched()
+        {
+            var connects = new ConcurrentQueue<string>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, name) =>
+            {
+                connects.Enqueue(name);
+                return Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused));
+            });
+            using var context = DnsSrvContext(factory.Object, PlainHost(0));
+            var bucket = new ForcedConfigBucket("memcached", context, PlainBucketConfig(5, "memcached"), BucketType.Memcached);
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Empty(connects);
+            Assert.False(bucket.DisposeCalled);
+        }
+
+        /// <summary>
+        /// The cluster config of a rebootstrap, with two KV nodes on the default network.
+        /// </summary>
+        private static BucketConfig RebootstrapClusterConfig() => DockerConfig(7, PlainNode(0, kv: true), PlainNode(1, kv: true));
+
         /// <summary>
         /// A context with a DNS SRV connection string, on a clock that does not move. Each DNS SRV lookup returns the
-        /// record with the default KV port.
+        /// record, or the two records, with the default KV port.
         /// </summary>
+        private static ClusterContext DnsSrvContext(IClusterNodeFactory factory, string record, string secondRecord) =>
+            DnsSrvContext(factory, [record, secondRecord], null);
+
         private static ClusterContext DnsSrvContext(IClusterNodeFactory factory, string record,
             HttpClusterMapBase httpMap = null) =>
             DnsSrvContext(factory, [record], httpMap);
@@ -2888,6 +3024,93 @@ namespace Couchbase.UnitTests.Core
                 .Returns((HostEndpointWithPort endPoint, NodeAdapter _, string name, CancellationToken _) =>
                     connectBucketNode(endPoint, name));
             return factory;
+        }
+
+        /// <summary>
+        /// A connected bucket node whose config fetch returns the config or throws the exception.
+        /// </summary>
+        private static IClusterNode FetchNode(HostEndpointWithPort endPoint, List<Mock<IClusterNode>> created, object fetch)
+        {
+            var node = new Mock<IClusterNode>();
+            node.SetupGet(x => x.EndPoint).Returns(endPoint);
+            var setup = node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()));
+            if (fetch is Exception exception)
+            {
+                setup.ThrowsAsync(exception);
+            }
+            else
+            {
+                setup.ReturnsAsync((BucketConfig)fetch);
+            }
+
+            lock (created)
+            {
+                created.Add(node);
+            }
+
+            return node.Object;
+        }
+
+        /// <summary>
+        /// A bucket whose apply stores a config that differs from the current one, like a Couchbase bucket, or drops
+        /// every config, like a Couchbase bucket drops a config with no vBucket map.
+        /// </summary>
+        private sealed class ForcedConfigBucket : BucketBase
+        {
+            public ForcedConfigBucket(string name, ClusterContext context, BucketConfig config,
+                BucketType bucketType = BucketType.Couchbase)
+                : base(name, context,
+                    new Mock<IScopeFactory>().Object,
+                    new Mock<IRetryOrchestrator>().Object,
+                    new Mock<ILogger>().Object,
+                    new Redactor(RedactionLevel.None),
+                    new Mock<IBootstrapperFactory>().Object,
+                    NoopRequestTracer.Instance,
+                    new Mock<IOperationConfigurator>().Object,
+                    new BestEffortRetryStrategy(),
+                    config)
+            {
+                BucketType = bucketType;
+            }
+
+            public bool StoresConfigs { get; set; } = true;
+
+            public bool DisposeCalled { get; private set; }
+
+            [Obsolete("The View service has been deprecated; overridden only to satisfy the base type.")]
+            public override IViewIndexManager ViewIndexes => throw new NotImplementedException();
+
+            public override ICouchbaseCollectionManager Collections => throw new NotImplementedException();
+
+            public override IScope Scope(string scopeName) => throw new NotImplementedException();
+
+            [Obsolete("The View service has been deprecated; overridden only to satisfy the base type.")]
+            public override Task<IViewResult<TKey, TValue>> ViewQueryAsync<TKey, TValue>(string designDocument,
+                string viewName, ViewOptions options = null) => throw new NotImplementedException();
+
+            public override Task ForceConfigUpdateAsync() => throw new NotImplementedException();
+
+            internal override Task<ResponseStatus> SendAsync(IOperation op, CancellationTokenPair token = default) =>
+                throw new NotImplementedException();
+
+            internal override Task BootstrapAsync(IClusterNode bootstrapNode) => Task.CompletedTask;
+
+            public override Task ConfigUpdatedAsync(BucketConfig newConfig)
+            {
+                if (StoresConfigs && newConfig.HasConfigChanges(CurrentConfig, Name))
+                {
+                    ConfigSnapshot = new ConfigSnapshot(newConfig, null);
+                }
+
+                return Task.CompletedTask;
+            }
+
+            public override void Dispose()
+            {
+                DisposeCalled = true;
+                base.Dispose();
+            }
         }
 
         #endregion

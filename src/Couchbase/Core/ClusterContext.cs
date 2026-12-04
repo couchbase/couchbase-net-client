@@ -572,7 +572,10 @@ namespace Couchbase.Core
         /// <param name="rebootstrap">True when a bootstrap ran before. The network that the first bootstrap picked
         /// then applies to the fetched config.</param>
         /// <param name="cancellationToken">Cancels the bootstrap.</param>
-        private async Task BootstrapGlobalAsync(bool rebootstrap, CancellationToken cancellationToken)
+        /// <returns>The cluster config that the bootstrap stored and the host that returned it, or null when it stored
+        /// none, as with a server before 6.5.</returns>
+        private async Task<(BucketConfig Config, HostEndpointWithPort Host)?> BootstrapGlobalAsync(bool rebootstrap,
+            CancellationToken cancellationToken)
         {
             if (ClusterOptions.ConnectionStringValue == null)
             {
@@ -715,7 +718,7 @@ namespace Couchbase.Core
                             if (ctx.Status == ResponseStatus.BucketNotConnected)
                             {
                                 AddNode(node); //GCCCP is not supported - pre-6.5 server fall back to CCCP like SDK 2
-                                return;
+                                return null;
                             }
                         }
 
@@ -739,7 +742,7 @@ namespace Couchbase.Core
                         //Server is 6.5 and greater and supports GC3P. The other cluster nodes join at once and connect
                         //in the background. The seed is connected, so only a dispose stops this step, not the caller.
                         await AddBootstrapNodesAsync(node, contextToken).ConfigureAwait(false);
-                        return;
+                        return (config, server);
                     }
                     catch (Exception e)
                     {
@@ -761,6 +764,8 @@ namespace Couchbase.Core
                     throw new AggregateException("Bootstrapping has failed!",
                         exceptions.Select(static p => p.SourceException));
                 }
+
+                return null;
             }
             finally
             {
@@ -1329,11 +1334,19 @@ namespace Couchbase.Core
             try
             {
                 _logger.LogInformation("Bootstrapping: no node returned a config, so the SDK bootstraps again from the connection string.");
-                await BootstrapGlobalAsync(rebootstrap: true, CancellationToken.None).ConfigureAwait(false);
-                if (rebuildBuckets)
+                var cluster = await BootstrapGlobalAsync(rebootstrap: true, CancellationToken.None).ConfigureAwait(false);
+                if (!rebuildBuckets)
                 {
-                    await RebootstrapAllBuckets().ConfigureAwait(false);
+                    return;
                 }
+
+                if (cluster is not { } fetched)
+                {
+                    _logger.LogWarning("Bootstrapping: the rebootstrap stored no cluster config, so it reloads no bucket.");
+                    return;
+                }
+
+                await RebootstrapBucketsAsync(GetRebootstrapHosts(fetched.Config, fetched.Host)).ConfigureAwait(false);
             }
             catch (Exception) when (_disposed != 0)
             {
@@ -1345,61 +1358,155 @@ namespace Couchbase.Core
             }
         }
 
-        public async Task RebootstrapAllBuckets()
+        /// <summary>
+        /// The KV nodes of the cluster config that the rebootstrap fetched, with the host that returned it first. They
+        /// come from the config with its network set, so on the external network they are the alternate addresses.
+        /// </summary>
+        /// <remarks>
+        /// The config is the one that the rebootstrap fetched, not <see cref="GlobalConfig"/> or
+        /// <see cref="ClusterNodesConfig"/>, because a late config of the old cluster can replace those meanwhile. A
+        /// DNS SRV record that the config does not list is not tried, as it can be a host that left the cluster.
+        /// </remarks>
+        private List<HostEndpointWithPort> GetRebootstrapHosts(BucketConfig config, HostEndpointWithPort answered)
         {
-            foreach(var bucket in Buckets)
+            var hosts = config.GetBootstrapEndpoints(ClusterOptions.EnableTls).ToList();
+            if (hosts.Remove(answered))
             {
-                await RebootStrapAsync(bucket.Key).ConfigureAwait(false);
+                hosts.Insert(0, answered);
+            }
+
+            return hosts;
+        }
+
+        /// <summary>
+        /// Reloads the config of each open Couchbase bucket from the hosts. A bucket that no host serves keeps its
+        /// config, and the other buckets are still reloaded.
+        /// </summary>
+        private async Task RebootstrapBucketsAsync(List<HostEndpointWithPort> hosts)
+        {
+            foreach (var bucket in Buckets.Values)
+            {
+                await RebootstrapBucketAsync(bucket, hosts).ConfigureAwait(false);
             }
         }
+
+        /// <summary>
+        /// Reloads the config of an open bucket from the KV nodes of <see cref="ClusterNodesConfig"/>, or of
+        /// <see cref="GlobalConfig"/>, or from the hosts of the connection string. The bootstrapper of a bucket calls
+        /// it.
+        /// </summary>
+        /// <exception cref="BucketNotFoundException">No open bucket has the name.</exception>
         public async Task RebootStrapAsync(string name)
         {
-            if(Buckets.TryGetValue(name, out var bucket))
-            {
-                //start going through the bootstrap list trying to connect
-                foreach (var endpoint in ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions
-                    .EnableTls))
-                {
-                    _logger.LogInformation($"Bootstrapping: a rebootstrap action is starting on host {endpoint}.");
-
-                    // A node made only for the fetch stays out of the bucket list, so a concurrent apply cannot
-                    // remove it. The apply of the fetched config creates the bucket node there if the map lists it.
-                    IClusterNode fetchNode = null;
-                    if (!bucket.Nodes.TryGet(endpoint, out var node))
-                    {
-                        node = fetchNode = await _clusterNodeFactory
-                            .CreateAndConnectAsync(endpoint, null, name, CancellationToken)
-                            .ConfigureAwait(false);
-                    }
-
-                    try
-                    {
-                        var config = await FetchBucketConfigAsync(node, name, CancellationToken)
-                            .ConfigureAwait(false);
-
-                        //make sure the bucket has the latest config as the current config
-                        config.IgnoreRev = true;
-                        await bucket.ConfigUpdatedAsync(config).ConfigureAwait(false);
-                        // Pushes seen before can come from an older cluster behind the same DNS name.
-                        (bucket as CouchbaseBucket)?.ConfigRefresher.ForgetPushedVersions();
-                        UpdateAppTelemetryConfig(config);
-
-                        return;
-                    }
-                    catch (Exception e)
-                    {
-                        _logger.LogError(e, "Could not bootstrap bucket {name}.", _redactor.MetaData(name));
-                        UnRegisterBucket(bucket);
-                    }
-                    finally
-                    {
-                        fetchNode?.Dispose();
-                    }
-                }
-            }
-            else
+            if (!Buckets.TryGetValue(name, out var bucket))
             {
                 throw new BucketNotFoundException(name);
+            }
+
+            await RebootstrapBucketAsync(bucket, GetHostEndpointWithPorts(ClusterOptions.EnableTls).ToList())
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Tries the hosts in order until one gives the bucket its config, in one pass with no wait. A bucket that no
+        /// host serves keeps its config, and the next failed refresh starts a new rebootstrap. Only a Couchbase bucket
+        /// is reloaded, over KV only.
+        /// </summary>
+        /// <remarks>
+        /// The rebootstrap starts because the connections of the bucket returned no config, so the fetch uses a new
+        /// node, never a node of the bucket. Such a node opens a full pool, and it is disposed after the fetch. The
+        /// rebootstrap never disposes the bucket.
+        /// </remarks>
+        private async Task RebootstrapBucketAsync(BucketBase bucket, List<HostEndpointWithPort> hosts)
+        {
+            if (bucket.BucketType != BucketType.Couchbase)
+            {
+                _logger.LogDebug("Bootstrapping: the rebootstrap does not reload {bucketType} bucket {name}.",
+                    bucket.BucketType.GetDescription(), _redactor.MetaData(bucket.Name));
+                return;
+            }
+
+            // Read once, because the property throws after the context is disposed.
+            var token = CancellationToken;
+            foreach (var host in hosts)
+            {
+                if (IsDisposed || bucket.Disposed)
+                {
+                    return;
+                }
+
+                if (await TryReloadBucketAsync(bucket, host, token).ConfigureAwait(false))
+                {
+                    return;
+                }
+            }
+
+            if (!IsDisposed && !bucket.Disposed)
+            {
+                _logger.LogWarning("Bootstrapping: no host returned the config of bucket {name}, so it keeps its config " +
+                                   "until the next rebootstrap.", _redactor.MetaData(bucket.Name));
+            }
+        }
+
+        /// <summary>
+        /// Fetches the config of the bucket on a new node at the host and forces it on the bucket. Returns true when the
+        /// bucket then holds the fetched config, or already held an equal one.
+        /// </summary>
+        /// <remarks>
+        /// The bucket drops a config equal to its own also when it is forced, which is the common case on a healthy
+        /// cluster. It also drops a config with no vBucket map, and keeps its config when the apply fails. In both cases
+        /// the next host is tried.
+        /// </remarks>
+        private async Task<bool> TryReloadBucketAsync(BucketBase bucket, HostEndpointWithPort host,
+            CancellationToken token)
+        {
+            _logger.LogInformation("Bootstrapping: reloading the config of bucket {name} from host {host}.",
+                _redactor.MetaData(bucket.Name), _redactor.SystemData(host));
+            IClusterNode node = null;
+            try
+            {
+                node = await _clusterNodeFactory.CreateAndConnectAsync(host, null, bucket.Name, token)
+                    .ConfigureAwait(false);
+                var config = await node.GetClusterMap(cancellationToken: token).ConfigureAwait(false);
+                if (config is null)
+                {
+                    _logger.LogInformation("Bootstrapping: host {host} returned no config of bucket {name}.",
+                        _redactor.SystemData(host), _redactor.MetaData(bucket.Name));
+                    return false;
+                }
+
+                var current = bucket.CurrentConfig;
+                config.IgnoreRev = true;
+
+                // The forced config can come from a cluster with lower revisions behind the same DNS name, so a push
+                // from that cluster must not be skipped as at or below a version the old cluster pushed.
+                (bucket as CouchbaseBucket)?.ConfigRefresher.ForgetPushedVersions();
+                await bucket.ConfigUpdatedAsync(config).ConfigureAwait(false);
+
+                if (ReferenceEquals(bucket.CurrentConfig, config))
+                {
+                    UpdateAppTelemetryConfig(config);
+                    return true;
+                }
+
+                if (config.Equals(current))
+                {
+                    return true;
+                }
+
+                _logger.LogInformation("Bootstrapping: bucket {name} did not apply config {version} from host {host}.",
+                    _redactor.MetaData(bucket.Name), config.ConfigVersion, _redactor.SystemData(host));
+                return false;
+            }
+            catch (Exception e)
+            {
+                _logger.LogInformation(e, "Bootstrapping: host {host} did not return the config of bucket {name}.",
+                    _redactor.SystemData(host), _redactor.MetaData(bucket.Name));
+                return false;
+            }
+            finally
+            {
+                node?.Dispose();
             }
         }
 

@@ -1127,6 +1127,48 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal([new ConfigVersion(1, 100), new ConfigVersion(1, 6)], published);
     }
 
+    // NCBC-4415
+    [Fact]
+    public async Task Push_WhileTheRebootstrapToLowerRevisionsStoresItsConfig_IsFetched()
+    {
+        // The new cluster pushes version 6 once the bucket stored the forced version 5, while the rebootstrap still runs.
+        // Polling is off, so only the push can bring version 6.
+        var clock = new SteppableClock();
+        var published = new List<ConfigVersion>();
+        var publishes = new AsyncCounter();
+        CouchbaseBucket? bucket = null;
+        var served = Version(100);
+        var pushed = false;
+        var storeLogger = new CallbackLogger(message =>
+        {
+            if (!pushed && message == "Current revision for default is rev#1/5")
+            {
+                pushed = true;
+                served = Version(6);
+                bucket!.ConfigRefresher.RequestRefresh(served.ConfigVersion);
+            }
+        });
+        bucket = CreateCouchbaseBucket(NodeMap(99), clock, config =>
+        {
+            published.Add(config.ConfigVersion);
+            publishes.Increment();
+        }, out var node, storeLogger);
+        using var context = bucket.Context;
+        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => Task.FromResult(served));
+        bucket.ConfigRefresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+        bucket.ConfigRefresher.RequestRefresh(served.ConfigVersion);
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        served = NodeMap(5);
+        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        Assert.True(pushed);
+        await publishes.WaitForAsync(2).WaitAsync(Deadline);
+
+        Assert.Equal([new ConfigVersion(1, 100), new ConfigVersion(1, 6)], published);
+    }
+
     [Theory]
     [InlineData(5ul)]
     [InlineData(4ul)]
@@ -1264,7 +1306,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     /// A registered Couchbase bucket with its own refresher, on the one node of <see cref="NodeMap"/>. Polling is off.
     /// </summary>
     private CouchbaseBucket CreateCouchbaseBucket(BucketConfig initialConfig, TimeProvider clock,
-        Action<BucketConfig> onPublish, out Mock<IClusterNode> node)
+        Action<BucketConfig> onPublish, out Mock<IClusterNode> node, ILogger<CouchbaseBucket>? bucketLogger = null)
     {
         var configHandler = new Mock<IConfigHandler>();
         configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback(onPublish);
@@ -1274,13 +1316,20 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         options.EnableConfigPolling = false;
         options.AddClusterService(clock);
         options.AddClusterService(configHandler.Object);
+        // A rebootstrap fetches on a new node, which is the bucket node mock here, so the fetches of a test go to one mock.
+        var fetchNode = new Mock<IClusterNode>();
+        var nodeFactory = new Mock<IClusterNodeFactory>();
+        nodeFactory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
+                "default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => fetchNode.Object);
+        options.AddClusterService(nodeFactory.Object);
         var context = new ClusterContext(new CancellationTokenSource(), options);
 
         var bucket = new CouchbaseBucket("default", context,
             new Mock<IScopeFactory>().Object,
             new Mock<IRetryOrchestrator>().Object,
             new Mock<IVBucketKeyMapperFactory>().Object,
-            context.ServiceProvider.GetRequiredService<ILogger<CouchbaseBucket>>(),
+            bucketLogger ?? context.ServiceProvider.GetRequiredService<ILogger<CouchbaseBucket>>(),
             new Redactor(RedactionLevel.None),
             new Mock<IBootstrapperFactory>().Object,
             NoopRequestTracer.Instance,
@@ -1290,14 +1339,28 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             context.ServiceProvider.GetRequiredService<IConfigRefresherFactory>());
         context.RegisterBucket(bucket);
 
-        // A rebootstrap fetches on the bucket node at the seed. The cluster has a node of its own there.
+        // The cluster has a node of its own on the host of the bucket node.
         node = AddNode(bucket, "node-0", push: true);
         node.SetupProperty(x => x.Owner);
+        fetchNode = node;
         var clusterNode = new Mock<IClusterNode>();
         clusterNode.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node-0", 11210));
         clusterNode.SetupProperty(x => x.NodesAdapter);
         context.AddNode(clusterNode.Object);
         return bucket;
+    }
+
+    /// <summary>
+    /// Passes each formatted message to the callback. Every level is on.
+    /// </summary>
+    private sealed class CallbackLogger(Action<string> onMessage) : ILogger<CouchbaseBucket>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => onMessage(formatter(state, exception));
     }
 
     private static Mock<IClusterNode> AddNode(BucketBase bucket, string host, bool push)
