@@ -164,12 +164,12 @@ namespace Couchbase.Diagnostics
                 LogNoServices(logger, string.Join(", ", requested));
             }
 
-            // RFC 61 makes the cluster wait cover the KV connections of the cluster nodes. A KV node with no
-            // connection does not appear in the ping report, so we count those nodes here and treat each one as an
-            // entry that is not Ok. We count before the ping, which means a node that connects in between is still
-            // counted as not connected for this pass.
-            var kvNodesWithNoConnection = !bucketLevel && expected.Contains(ServiceType.KeyValue)
-                ? CountKvNodesWithNoConnection(context.Nodes)
+            // A KV node with no connection does not appear in the ping report, so we count those nodes here and treat
+            // each one as an entry that is not Ok. A cluster wait counts the KV nodes of the cluster, and a bucket wait
+            // counts the KV nodes that host the bucket. We count before the ping, which means a node that connects in
+            // between is still counted as not connected for this pass.
+            var kvNodesWithNoConnection = expected.Contains(ServiceType.KeyValue)
+                ? CountKvNodesWithNoConnection(KvNodesToCount(context, bucketLevel, config))
                 : 0;
 
             // Ping only what we evaluate, otherwise every pass pays for a service we ignore.
@@ -202,13 +202,31 @@ namespace Couchbase.Diagnostics
                 }
 
                 // A pool disposed after the IsDead check belongs to a node that is leaving.
-                if (node.ConnectionPool.TryGetConnections(out var connections) && !connections.Any())
+                if (node.ConnectionPool.TryGetConnections(out var connections)
+                    && !ConnectionPoolExtensions.HasAny(connections))
                 {
                     count++;
                 }
             }
 
             return count;
+        }
+
+        /// <summary>
+        /// The cluster nodes for a cluster wait. For a bucket wait, the nodes of the bucket, the list its ping reads.
+        /// </summary>
+        /// <remarks>
+        /// A bucket wait with no bucket config counts no node, because its ping then reads every node of the client.
+        /// </remarks>
+        private static IEnumerable<IClusterNode> KvNodesToCount(ClusterContext context, bool bucketLevel,
+            BucketConfig? config)
+        {
+            if (!bucketLevel)
+            {
+                return context.Nodes;
+            }
+
+            return config is null || config.IsGlobal ? [] : context.GetNodes(config.Name);
         }
 
         /// <summary>
@@ -473,7 +491,8 @@ namespace Couchbase.Diagnostics
         public ICollection<ServiceType> Expected { get; }
 
         /// <summary>
-        /// The KV cluster nodes counted as not Ok because they had no connection to ping.
+        /// The KV nodes counted as not Ok because they had no connection to ping. Cluster nodes for a cluster wait,
+        /// nodes of the bucket for a bucket wait.
         /// </summary>
         public int KvNodesWithNoConnection { get; }
     }
