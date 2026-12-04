@@ -152,6 +152,19 @@ namespace Couchbase.Test.Common.Configuration
         public int DnsSrvLookups => _dns.Lookups;
 
         /// <summary>
+        /// The records that each DNS SRV lookup returns from now on, in order. Each host takes the default KV port.
+        /// </summary>
+        public void SetDnsSrvRecords(params string[] hosts) =>
+            _dns.SetRecords(hosts.Select(h => new HostEndpoint(h, null)).ToList());
+
+        /// <summary>
+        /// The endpoint of each awaited node creation for the bucket so far, in order, failed ones included. These are the
+        /// seed of a bucket open and the fetch nodes of a rebootstrap.
+        /// </summary>
+        public IReadOnlyList<HostEndpointWithPort> BucketNodeCreations(string bucketName) =>
+            _nodeFactory.BucketCreations(bucketName);
+
+        /// <summary>
         /// Every node of the context, sorted by node name (endpoint when the endpoint matches no node) then owner.
         /// </summary>
         public IReadOnlyList<NodeView> Nodes => Context.Nodes
@@ -904,12 +917,16 @@ namespace Couchbase.Test.Common.Configuration
             private readonly ConcurrentDictionary<string, bool> _failingHosts = new(StringComparer.Ordinal);
             private readonly ConcurrentDictionary<string, int> _attempts = new(StringComparer.Ordinal);
             private readonly ConcurrentDictionary<string, HeldCreation> _heldHosts = new(StringComparer.Ordinal);
+            private readonly ConcurrentQueue<(HostEndpointWithPort EndPoint, string Bucket)> _bucketCreations = new();
             private ClusterNodeFactory? _inner;
             private int _created;
 
             public int Created => Volatile.Read(ref _created);
 
             public int Attempts(string host) => _attempts.TryGetValue(host, out var count) ? count : 0;
+
+            public IReadOnlyList<HostEndpointWithPort> BucketCreations(string bucketName) =>
+                _bucketCreations.Where(c => c.Bucket == bucketName).Select(c => c.EndPoint).ToList();
 
             public void Attach(ClusterContext context)
             {
@@ -1000,6 +1017,7 @@ namespace Couchbase.Test.Common.Configuration
             {
                 var host = server.NodeAt(endPoint) ?? endPoint.Host;
                 _attempts.AddOrUpdate(host, 1, static (_, count) => count + 1);
+                if (bucketName is not null) _bucketCreations.Enqueue((endPoint, bucketName));
                 if (_heldHosts.TryGetValue(host, out var hold))
                 {
                     hold.Reached.TrySetResult(true);
@@ -1162,9 +1180,12 @@ namespace Couchbase.Test.Common.Configuration
 
         private sealed class FakeDns(IReadOnlyList<HostEndpoint> records) : IDnsResolver
         {
+            private IReadOnlyList<HostEndpoint> _records = records;
             private int _lookups;
 
             public int Lookups => Volatile.Read(ref _lookups);
+
+            public void SetRecords(IReadOnlyList<HostEndpoint> records) => Volatile.Write(ref _records, records);
 
             public Task<IPAddress?> GetIpAddressAsync(string hostName, CancellationToken cancellationToken = default) =>
                 Task.FromResult<IPAddress?>(null);
@@ -1172,7 +1193,7 @@ namespace Couchbase.Test.Common.Configuration
             public Task<IEnumerable<HostEndpoint>> GetDnsSrvEntriesAsync(Uri bootstrapUri, CancellationToken cancellationToken = default)
             {
                 Interlocked.Increment(ref _lookups);
-                return Task.FromResult<IEnumerable<HostEndpoint>>(records);
+                return Task.FromResult<IEnumerable<HostEndpoint>>(Volatile.Read(ref _records));
             }
         }
 
