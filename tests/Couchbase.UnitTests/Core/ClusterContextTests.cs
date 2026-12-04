@@ -2814,6 +2814,84 @@ namespace Couchbase.UnitTests.Core
             Assert.Empty(context.Nodes);
         }
 
+        #region DNS SRV rebootstrap
+
+        // A DNS SRV record that no node of the cluster config has.
+        private const string DnsOnlyHost = "10.1.0.99";
+
+        // NCBC-4415. The first bootstrap picks the network once. The config of a rebootstrap has a first node with no
+        // alternate address, and the rebootstrap keeps the external network.
+        [Fact]
+        public async Task DnsSrvRebootstrap_FirstNodeWithNoAlternateAddress_KeepsTheExternalNetwork()
+        {
+            var clusterConfig = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            var factory = RebootstrapFactory(() => clusterConfig, (_, _) =>
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused)));
+            using var context = DnsSrvContext(factory.Object, DockerHost(0));
+            await context.BootstrapGlobalAsync().WaitAsync(Deadline);
+            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
+            clusterConfig = DockerConfig(2, PlainNode(0, kv: true), DockerNode(1, kv: true));
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Equal(2ul, context.GlobalConfig.Rev);
+            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, context.GlobalConfig.NetworkResolution);
+        }
+
+        /// <summary>
+        /// A context with a DNS SRV connection string, on a clock that does not move. Each DNS SRV lookup returns the
+        /// record with the default KV port.
+        /// </summary>
+        private static ClusterContext DnsSrvContext(IClusterNodeFactory factory, string record,
+            HttpClusterMapBase httpMap = null) =>
+            DnsSrvContext(factory, [record], httpMap);
+
+        private static ClusterContext DnsSrvContext(IClusterNodeFactory factory, string[] records, HttpClusterMapBase httpMap)
+        {
+            var hosts = records.Select(record => new HostEndpoint(record, 11210)).ToList();
+            var dnsResolver = new Mock<IDnsResolver>();
+            dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(hosts);
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.AddClusterService(dnsResolver.Object);
+            options.AddClusterService(factory);
+            options.AddClusterService<TimeProvider>(new FakeTimeProvider());
+            if (httpMap is not null)
+            {
+                options.AddClusterService(Mock.Of<IHttpClusterMapFactory>(f => f.Create(It.IsAny<ClusterContext>()) == httpMap));
+            }
+
+            options.ConnectionStringValue = new ConnectionString(ConnectionString.Parse("couchbase://example.com"), hosts,
+                isDnsSrv: true, new Uri("couchbase://example.com"));
+            return new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+        }
+
+        /// <summary>
+        /// A strict factory. A cluster connect to <see cref="DnsOnlyHost"/> is refused, and a cluster connect to any
+        /// other host returns a seed that serves the config of <paramref name="clusterConfig"/> at that time. A bucket
+        /// node connect runs <paramref name="connectBucketNode"/> with the endpoint and the bucket name.
+        /// </summary>
+        private static Mock<IClusterNodeFactory> RebootstrapFactory(Func<BucketConfig> clusterConfig,
+            Func<HostEndpointWithPort, string, Task<IClusterNode>> connectBucketNode)
+        {
+            var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort endPoint, CancellationToken _) => endPoint.Host == DnsOnlyHost
+                    ? Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused))
+                    : Task.FromResult(SeedNode(endPoint, clusterConfig()).Object));
+            factory.Setup(f => f.CreateClusterNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>()))
+                .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter) => CreateGlobalNode(endPoint, nodeAdapter));
+            factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
+                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort endPoint, NodeAdapter _, string name, CancellationToken _) =>
+                    connectBucketNode(endPoint, name));
+            return factory;
+        }
+
+        #endregion
+
         /// <summary>
         /// A strict factory that creates cluster nodes at once and bucket nodes with <paramref name="createBucketNode"/>.
         /// </summary>

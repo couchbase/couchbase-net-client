@@ -563,7 +563,16 @@ namespace Couchbase.Core
             RecomputeClusterFeatureSupport();
         }
 
-        public async Task BootstrapGlobalAsync(CancellationToken cancellationToken = default)
+        public Task BootstrapGlobalAsync(CancellationToken cancellationToken = default) =>
+            BootstrapGlobalAsync(rebootstrap: false, cancellationToken);
+
+        /// <summary>
+        /// Bootstraps the cluster from the hosts of the connection string, or from the DNS SRV records.
+        /// </summary>
+        /// <param name="rebootstrap">True when a bootstrap ran before. The network that the first bootstrap picked
+        /// then applies to the fetched config.</param>
+        /// <param name="cancellationToken">Cancels the bootstrap.</param>
+        private async Task BootstrapGlobalAsync(bool rebootstrap, CancellationToken cancellationToken)
         {
             if (ClusterOptions.ConnectionStringValue == null)
             {
@@ -628,6 +637,7 @@ namespace Couchbase.Core
                 //if this is non null that means and we haven't bootstrapped
                 //then bootstrapping has failed and we can throw the agg exception
                 List<ExceptionDispatchInfo> exceptions = null;
+                BucketConfig config = null;
 
                 //Try to bootstrap each node in the servers list - either from DNS-SRV lookup or from client configuration
                 foreach (var server in ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions
@@ -643,19 +653,39 @@ namespace Couchbase.Core
                             .CreateAndConnectAsync(server, cts.Token)
                             .ConfigureAwait(false);
 
-                        GlobalConfig = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                        config = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
                         // Pushes and node views seen before can come from an older cluster behind the same DNS name.
                         GlobalConfigRefresher.ForgetPushedVersions();
                         foreach (var existingNode in GetAllNodes())
                         {
                             existingNode.ForgetNodesAdapterVersion();
                         }
-                        GlobalConfig.Name = BucketConfig.GlobalBucketName;
-                        GlobalConfig.SetEffectiveNetworkResolution(ClusterOptions);
+                        config.Name = BucketConfig.GlobalBucketName;
+                        if (rebootstrap && ClusterOptions.HasNetworkResolution)
+                        {
+                            // The first bootstrap picked the network, and every config the SDK applies uses that pick.
+                            config.NetworkResolution = ClusterOptions.EffectiveNetworkResolution;
+                        }
+                        else
+                        {
+                            config.SetEffectiveNetworkResolution(ClusterOptions);
+                        }
+
                         // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
-                        UpdateClusterCapsConfig(GlobalConfig, replace: true);
-                        UpdateClusterNodesConfig(GlobalConfig, replace: true);
-                        UpdateAppTelemetryConfig(GlobalConfig);
+                        // The wait ignores a dispose, as the seed handover below handles one and closes the seed.
+                        await _configMutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                        try
+                        {
+                            GlobalConfig = config;
+                            UpdateClusterCapsConfig(config, replace: true);
+                            UpdateClusterNodesConfig(config, replace: true);
+                        }
+                        finally
+                        {
+                            _configMutex.Release();
+                        }
+
+                        UpdateAppTelemetryConfig(config);
 
                         // A server with no cluster config never gets here, so nothing polls for one.
                         GlobalConfigRefresher.Start();
@@ -663,7 +693,7 @@ namespace Couchbase.Core
                         //If we are using alt addresses, we likely bootstrapped with a
                         //non-alt port, thus this node cannot be reused. We need to use
                         //the alt-address, so we will recreate this node.
-                        if (bootstrappedFromDnsSrv && GlobalConfig.UseAlternateAddresses)
+                        if (bootstrappedFromDnsSrv && config.UseAlternateAddresses)
                         {
                             node.Dispose();
                             node = null;
@@ -1299,7 +1329,7 @@ namespace Couchbase.Core
             try
             {
                 _logger.LogInformation("Bootstrapping: no node returned a config, so the SDK bootstraps again from the connection string.");
-                await BootstrapGlobalAsync().ConfigureAwait(false);
+                await BootstrapGlobalAsync(rebootstrap: true, CancellationToken.None).ConfigureAwait(false);
                 if (rebuildBuckets)
                 {
                     await RebootstrapAllBuckets().ConfigureAwait(false);
