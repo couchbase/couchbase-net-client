@@ -1440,6 +1440,196 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.False(node3.IsAwaitingFirstConnection);
         }
 
+        // NCBC-4415
+        // A bucket refresher starts a DNS SRV rebootstrap when no bucket node returned a config, so a bucket node with no
+        // connection is the expected state. The first DNS record is node-3, whose bucket node has none. The bucket step
+        // fetched on that node, the fetch failed at once, and the bucket of the app was disposed.
+        [Fact]
+        public async Task NCBC4415_RebootstrapWhileTheBucketNodeOfTheFirstHostHasNoConnection_KeepsTheBucket()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.RefuseBucket(Node3, BucketName, ResponseStatus.KeyNotFound);
+            harness.Server.SetMap(GlobalMap(11).Node(Node3));
+            var withNode3 = BucketMap(11).Node(Node3);
+            harness.Server.SetMap(withNode3);
+            harness.Publish(withNode3);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            var node3 = bucket.Nodes.Single(n => harness.Server.NodeAt(n.EndPoint) == Node3);
+            Assert.True(node3.IsAwaitingFirstConnection);
+            harness.SetDnsSrvRecords(Node3, Node0);
+
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.False(bucket.Disposed, "The rebootstrap disposed the bucket.");
+            Assert.Same(bucket, await harness.Context.GetOrCreateBucketAsync(BucketName).AsTask().WaitAsync(Timeout));
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
+                bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
+        }
+
+        // NCBC-4415
+        // The first DNS record names a host that left the cluster, and a connect to it fails. The bucket step walked the
+        // DNS records, and the failed connect of its fetch node ended the whole rebootstrap.
+        [Fact]
+        public async Task NCBC4415_RebootstrapWhereTheFirstDnsRecordLeftTheCluster_ReloadsEveryBucketFromALiveHost()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            await harness.OpenBucketAsync(BucketMap(OtherBucket)).WaitAsync(Timeout);
+            harness.Server.SetMap(BucketMap(11));
+            harness.Server.SetMap(BucketMap(OtherBucket, 11));
+            harness.SetDnsSrvRecords(GoneHost, Node0);
+            harness.FailNodeCreation(GoneHost);
+
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            Assert.Equal(Rev(11), harness.Bucket(OtherBucket).Version);
+            Assert.DoesNotContain(harness.BucketNodeCreations(BucketName), e => e.Host == GoneHost);
+            Assert.DoesNotContain(harness.BucketNodeCreations(OtherBucket), e => e.Host == GoneHost);
+        }
+
+        // NCBC-4415
+        // The DNS name now points at a cluster that was created again. It has lower revisions, another cluster UUID and
+        // another node set. The rebootstrap forces its config on the bucket, and the next push of that cluster is fetched.
+        [Fact]
+        public async Task NCBC4415_RebootstrapToARecreatedClusterWithLowerRevisions_StoresItsConfigAndTakesItsNextPush()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.SetMap(BucketMap(100));
+            harness.Server.PushBrief(Node0, 1, 100);
+            await harness.WaitForPublishedAsync(BucketName, Rev(100), Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal(Rev(100), harness.Bucket(BucketName).Version);
+
+            harness.Server.SetMap(Recreated(GlobalMap(3)));
+            harness.Server.SetMap(Recreated(BucketMap(5)).VBuckets(1024, replicas: 0));
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            var view = harness.Bucket(BucketName);
+            Assert.Equal(Rev(5), view.Version);
+            Assert.Equal(RecreatedUuid, bucket.CurrentConfig!.ClusterUuid);
+            Assert.Equal(0, bucket.CurrentConfig.VBucketServerMap.NumReplicas);
+            Assert.Equal([Node0, Node3], view.Nodes);
+
+            harness.Server.SetMap(Recreated(BucketMap(6)).VBuckets(1024, replicas: 0));
+            harness.Server.PushBrief(Node0, 1, 6);
+            await harness.WaitForPublishedAsync(BucketName, Rev(6), Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(6), harness.Bucket(BucketName).Version);
+        }
+
+        // NCBC-4415
+        // The cluster config loads, and no host serves the bucket. The bucket keeps its config. The next signal after the
+        // shortest time between two rebootstraps looks up DNS SRV again and reloads the bucket once a host serves it.
+        [Fact]
+        public async Task NCBC4415_RebootstrapWhereNoHostServesTheBucket_KeepsTheBucketAndTheNextOneReloadsIt()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.RefuseBucket(Node0, BucketName, ResponseStatus.KeyNotFound);
+            harness.Server.RefuseBucket(Node1, BucketName, ResponseStatus.KeyNotFound);
+            harness.Server.FailBucketFetches(BucketName, true);
+            var lookups = harness.DnsSrvLookups;
+
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.False(bucket.Disposed, "The rebootstrap disposed the bucket.");
+            Assert.Equal(lookups + 1, harness.DnsSrvLookups);
+            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
+
+            harness.Server.FailBucketFetches(BucketName, false);
+            harness.Server.AcceptBucket(Node1, BucketName);
+            harness.Server.SetMap(BucketMap(11));
+            await harness.AdvanceAsync(ClusterContext.MinTimeBetweenRebootstraps).WaitAsync(Timeout);
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.False(bucket.Disposed, "The rebootstrap disposed the bucket.");
+            Assert.Equal(lookups + 2, harness.DnsSrvLookups);
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+        }
+
+        // NCBC-4415
+        // Two buckets are open and no host serves one of them. The rebootstrap still reloads the other one.
+        [Fact]
+        public async Task NCBC4415_RebootstrapWhereNoHostServesOneBucket_ReloadsTheOtherBucket()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            var other = await harness.OpenBucketAsync(BucketMap(OtherBucket)).WaitAsync(Timeout);
+            harness.Server.RefuseBucket(OtherBucket, ResponseStatus.KeyNotFound);
+            harness.Server.FailBucketFetches(OtherBucket, true);
+            harness.Server.SetMap(BucketMap(11));
+
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            Assert.False(other.Disposed, "The rebootstrap disposed the bucket that no host serves.");
+            Assert.Equal(Rev(10), harness.Bucket(OtherBucket).Version);
+        }
+
+        // NCBC-4415
+        // The SDK uses the external network. The bucket step connects to the alternate address and KV port of each node,
+        // not to the DNS record, which has the default KV port.
+        [Fact]
+        public async Task NCBC4415_RebootstrapOnTheExternalNetwork_FetchesTheBucketOnTheExternalAddresses()
+        {
+            await using var harness = ConfigHarness.Create(WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 0, 1),
+                options => options.NetworkResolution = NetworkResolution.External, bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            await harness.OpenBucketAsync(WithAlternateAddresses(ClusterMapBuilder.Bucket(BucketName).Rev(10), 0, 1))
+                .WaitAsync(Timeout);
+            var opened = harness.BucketNodeCreations(BucketName).Count;
+            harness.Server.SetMap(WithAlternateAddresses(ClusterMapBuilder.Bucket(BucketName).Rev(11), 0, 1));
+
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            var fetchNodes = harness.BucketNodeCreations(BucketName).Skip(opened).ToList();
+            Assert.NotEmpty(fetchNodes);
+            Assert.All(fetchNodes, e => Assert.True(e.Host.StartsWith("203.0.113.", StringComparison.Ordinal) && e.Port == 32210,
+                $"The bucket step connected to {e}, not to an external address."));
+        }
+
+        // NCBC-4415
+        // The network is picked once, at the first bootstrap. The cluster config of a rebootstrap has a first node with
+        // no alternate address, and the SDK picked the network again from it.
+        [Theory]
+        [InlineData(NetworkResolution.External)]
+        [InlineData(NetworkResolution.Auto)]
+        public async Task NCBC4415_RebootstrapWhereTheFirstNodeHasNoAlternateAddress_KeepsTheExternalNetwork(string network)
+        {
+            await using var harness = ConfigHarness.Create(WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 0, 1),
+                options => options.NetworkResolution = network, bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+            var next = ClusterMapBuilder.Global().Rev(11).Node(Node0, n => n.Uuid("node-uuid-0"));
+            harness.Server.SetMap(WithAlternateAddresses(next, 1));
+
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(11), harness.GlobalVersion);
+            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, harness.Context.GlobalConfig.NetworkResolution);
+        }
+
         private static async Task<WaitUntilReadyPass> BucketWaitPassAsync(ConfigHarness harness, BucketBase bucket,
             WaitUntilReadyOptions options)
         {
@@ -1479,6 +1669,15 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         private const string Node3 = "node-3.example.com";
+
+        // A host that left the cluster and that DNS SRV still lists.
+        private const string GoneHost = "node-9.example.com";
+
+        private const string RecreatedUuid = "recreated-cluster-uuid";
+
+        // The cluster created again behind the same DNS name, with node-1 replaced by node-3.
+        private static ClusterMapBuilder Recreated(ClusterMapBuilder map) =>
+            map.RemoveNode(Node1).Node(Node3).ClusterLabels("recreated", RecreatedUuid);
 
         internal static readonly string[] ThreeHosts = ["node-0.example.com", "node-1.example.com", "node-2.example.com"];
 
