@@ -321,7 +321,7 @@ namespace Couchbase.UnitTests.Core
             connection.Verify(c => c.Dispose(), Times.Once);
         }
 
-        // Like the Java SDK, a refused bucket fails the connect, and the pool that opened the connection retries.
+        // A refused bucket fails the connect, and the pool that opened the connection retries.
         [Fact]
         public async Task SelectBucketOnAConnection_KeyNotFound_ThrowsBucketNotFoundAndDisposesTheConnection()
         {

@@ -382,7 +382,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal(1, dnsLookups.Count);
     }
 
-    // NCBC-4423. As in the Java SDK, a node whose first connect failed counts as a failed fetch.
+    // NCBC-4423. A node whose first connect failed counts as a failed fetch.
     [Fact]
     public async Task Poll_WhenEveryFetchAndEveryFirstConnectFailed_SignalsTheFailure()
     {

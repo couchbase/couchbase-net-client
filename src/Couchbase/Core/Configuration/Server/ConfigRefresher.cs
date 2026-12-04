@@ -306,8 +306,8 @@ internal abstract partial class ConfigRefresher : IDisposable
         var kvNodes = Nodes.Where(node => node.HasKv).ToList();
         var liveNodes = kvNodes.Where(node => !node.IsDead).ToList();
 
-        // A node that never had a connection cannot answer, so it is not asked. As in the Java SDK, it counts as a failed
-        // fetch once its connect has failed. While it is still in its first attempt, the pass cannot fail.
+        // A node that never had a connection cannot answer, so it is not asked. It counts as a failed fetch once its
+        // connect has failed. While it is still in its first attempt, the pass cannot fail.
         // A node that had a connection and lost it is asked, and its failed fetch counts.
         var nodes = liveNodes.Where(node => !node.IsAwaitingFirstConnection).ToList().Shuffle();
         var failedFirstConnects = 0;

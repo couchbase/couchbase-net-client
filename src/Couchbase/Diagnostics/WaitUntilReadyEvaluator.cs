@@ -164,9 +164,10 @@ namespace Couchbase.Diagnostics
                 LogNoServices(logger, string.Join(", ", requested));
             }
 
-            // RFC 61 makes the cluster wait cover the cluster KV connections. Java pings no KV here, .NET waits for
-            // them. A KV cluster node with no connection has no ping entry, so it counts as one entry that is not Ok.
-            // Counted before the ping, so a connect that lands in between gives Degraded for one pass, never Online.
+            // RFC 61 makes the cluster wait cover the KV connections of the cluster nodes. A KV node with no
+            // connection does not appear in the ping report, so we count those nodes here and treat each one as an
+            // entry that is not Ok. We count before the ping, which means a node that connects in between is still
+            // counted as not connected for this pass.
             var kvNodesWithNoConnection = !bucketLevel && expected.Contains(ServiceType.KeyValue)
                 ? CountKvNodesWithNoConnection(context.Nodes)
                 : 0;
