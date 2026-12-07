@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.IO.Serializers;
@@ -136,7 +137,7 @@ namespace Couchbase.Client.Transactions.DataAccess
             return false;
         }
 
-        public async Task<(ulong updatedCas, MutationToken? mutationToken)> UnstageInsertOrReplace(ICouchbaseCollection collection, string docId, ulong cas, object finalDoc, bool insertMode, Flags flags, DateTimeOffset? expiry = null)
+        public async Task<(ulong updatedCas, MutationToken? mutationToken)> UnstageInsertOrReplace(ICouchbaseCollection collection, string docId, ulong cas, ReadOnlyMemory<byte> finalDoc, bool insertMode, Flags flags, DateTimeOffset? expiry = null)
         {
             bool isBinary = flags.DataFormat == DataFormat.Binary;
             if (SupportsReplaceBodyWithXattr(collection))
@@ -174,29 +175,34 @@ namespace Couchbase.Client.Transactions.DataAccess
                 return (mutateResult.Cas, mutateResult.MutationToken);
             }
             // if bucket doesn't support ReplaceBodyWithXattr (and ReviveDocument)
+            // finalDoc is the staged content exactly as it was staged. Write those bytes as they are,
+            // JSON or binary. Encoding them again would change the document (a JSON transcoder
+            // writes a byte[] as a Base64 string).
             if (insertMode)
             {
                 // InsertAsync has no flags option; the persisted flags are whatever the transcoder's
                 // GetFormat returns. Pin them to the staged flags so the committed doc keeps them.
-                ITypeTranscoder insertTranscoder = isBinary
-                    ? new RawBinaryTranscoder()
-                    : _jsonUserDataTranscoder;
+                // RawBinaryTranscoder writes the bytes unchanged, whatever the flags say.
                 var opts = new InsertOptions().Defaults(_durability, _keyValueTimeout)
-                    .Transcoder(new FixedFlagsTranscoder(insertTranscoder, flags));
+                    .Transcoder(new FixedFlagsTranscoder(new RawBinaryTranscoder(), flags));
                 if (expiry.HasValue)
                 {
                     opts.Expiry(expiry.Value.RemainingTtl());
                 }
-                var mutateResult = await collection.InsertAsync(docId, finalDoc, opts).CAF();
+                var mutateResult = await collection.InsertAsync(docId, AsArray(finalDoc), opts).CAF();
                 return (mutateResult.Cas, mutateResult.MutationToken);
             }
             else
             {
+                // SetDoc writes a byte[] body unchanged, whatever the transcoder. Set the staged user
+                // flags, as the ReplaceBodyWithXattr path does; without them the document keeps its
+                // old flags.
                 var opts = GetMutateInOptions(StoreSemantics.Replace, collection)
                     .Cas(cas)
                     .Transcoder(isBinary
                         ? new RawBinaryTranscoder()
-                        : _jsonUserDataTranscoder);
+                        : _jsonUserDataTranscoder)
+                    .Flags(flags);
                 if (expiry.HasValue)
                 {
                     opts.Expiry(expiry.Value.RemainingTtl());
@@ -206,10 +212,20 @@ namespace Couchbase.Client.Transactions.DataAccess
                     specs.Upsert(TransactionFields.TransactionInterfacePrefixOnly, string.Empty,
                             isXattr: true, createPath: true)
                         .Remove(TransactionFields.TransactionInterfacePrefixOnly, isXattr: true)
-                        .SetDoc(finalDoc), opts).CAF();
+                        .SetDoc(AsArray(finalDoc)), opts).CAF();
                 return (mutateResult.Cas, mutateResult.MutationToken);
             }
         }
+
+        // The fallback writes take a byte[]: SetDoc writes a byte[] body as it is, but sends any
+        // other type through the transcoder.
+        // The staged content is normally a whole array, so this gets it without a copy.
+        private static byte[] AsArray(ReadOnlyMemory<byte> content) =>
+            MemoryMarshal.TryGetArray(content, out var segment)
+            && segment.Offset == 0
+            && segment.Count == segment.Array!.Length
+                ? segment.Array
+                : content.ToArray();
 
         public async Task UnstageRemove(ICouchbaseCollection collection, string docId, ulong cas = 0)
         {

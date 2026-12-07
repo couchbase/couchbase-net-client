@@ -20,7 +20,7 @@ namespace Couchbase.Search
     /// meaning, scaling a clause within the FTS score.
     /// </para>
     /// </remarks>
-    [InterfaceStability(Level.Uncommitted)]
+    [InterfaceStability(Level.Committed)]
     public abstract class SearchScoring
     {
         internal const string PropParams = "params";
@@ -90,7 +90,7 @@ namespace Couchbase.Search
     /// <summary>
     /// Reciprocal Rank Fusion. Merges the FTS and vector result sets by rank rather than by raw score.
     /// </summary>
-    [InterfaceStability(Level.Uncommitted)]
+    [InterfaceStability(Level.Committed)]
     public sealed class ReciprocalRankFusionScoring : SearchScoring
     {
         private uint? _rankConstant;
@@ -132,7 +132,7 @@ namespace Couchbase.Search
     /// <summary>
     /// Relative Score Fusion. Merges the FTS and vector result sets by normalized score rather than by rank.
     /// </summary>
-    [InterfaceStability(Level.Uncommitted)]
+    [InterfaceStability(Level.Committed)]
     public sealed class RelativeScoreFusionScoring : SearchScoring
     {
         private uint? _windowSize;
@@ -162,7 +162,7 @@ namespace Couchbase.Search
     /// Disables scoring. Not a fusion strategy; it sends the same value that the deprecated
     /// <see cref="SearchOptions.DisableScoring"/> sends, and works against any server version.
     /// </summary>
-    [InterfaceStability(Level.Uncommitted)]
+    [InterfaceStability(Level.Committed)]
     public sealed class NoneScoring : SearchScoring
     {
         internal NoneScoring()

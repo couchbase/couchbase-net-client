@@ -226,7 +226,9 @@ namespace Couchbase.UnitTests.KeyValue
             var (collection, bucket) = CreateCollection(preferredServerGroup: null);
             using var optionsCts = new CancellationTokenSource();
             using var cts = new CancellationTokenSource();
+#pragma warning disable CS0618 // Obsolete, but must work until the next major version
             var options = new GetAllReplicasOptions().CancellationToken(optionsCts.Token);
+#pragma warning restore CS0618
 
             await using var stream = collection.GetAllReplicasStreamAsync(DocId, options)
                 .WithCancellation(cts.Token).GetAsyncEnumerator();
@@ -247,8 +249,10 @@ namespace Couchbase.UnitTests.KeyValue
             var (collection, bucket) = CreateCollection(preferredServerGroup: null);
             using var cts = new CancellationTokenSource();
 
+#pragma warning disable CS0618 // Obsolete, but must work until the next major version
             await using var stream = collection.GetAllReplicasStreamAsync(DocId,
                 new GetAllReplicasOptions().CancellationToken(cts.Token)).GetAsyncEnumerator();
+#pragma warning restore CS0618
             var moved = stream.MoveNextAsync();
 
             cts.Cancel();
@@ -351,6 +355,11 @@ namespace Couchbase.UnitTests.KeyValue
             /// The read sent to this replica, null for the primary. Await it to see that it was cancelled.
             /// </summary>
             public Task<ResponseStatus> Read(short? replicaIndex) => _reads[Key(replicaIndex)].Read.Task;
+
+            /// <summary>
+            /// The operation sent to this replica, null for the primary.
+            /// </summary>
+            public IOperation Operation(short? replicaIndex) => _reads[Key(replicaIndex)].Operation;
 
             public void Succeed(short? replicaIndex) =>
                 Succeed(replicaIndex, SuccessResponse(CasFor(replicaIndex)));

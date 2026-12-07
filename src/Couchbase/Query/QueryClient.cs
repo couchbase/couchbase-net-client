@@ -128,7 +128,7 @@ namespace Couchbase.Query
             // A conversational statement can contain the prompt, so it stays off the span.
             if (options.Conversational is null)
             {
-                rootSpan.WithStatement(statement);
+                rootSpan.WithStatement(statement, options.HasParameters);
             }
 
             bool success = false;
@@ -277,6 +277,7 @@ namespace Couchbase.Query
                 using var dispatchSpan = span.DispatchSpan(options)
                     .WithLocalAddress()
                     .WithRemoteAddress(queryUri)
+                    .WithPeerAddress(queryUri)
                     .WithLocalId(options.CurrentContextId)
                     .WithLocalPort((uint)queryUri.Port);
 

@@ -10,22 +10,22 @@ namespace Couchbase.Core.Configuration.Server
 {
     internal static class BucketConfigExtensions
     {
-        public static bool HasVBucketMapChanged(this BucketConfig config, BucketConfig? other, out bool emptyVBucketMap)
+        public static bool HasVBucketMapChanged(this BucketConfig config, BucketConfig? other)
         {
-            emptyVBucketMap = false;
             if (other == null)
             {
                 return true;
             }
 
-            if (config.VBucketServerMap?.VBucketMap is null or { Length: 0})
-            {
-                emptyVBucketMap = true;
-                return false;
-            }
-
             return !Equals(config.VBucketServerMap, other.VBucketServerMap);
         }
+
+        /// <summary>
+        /// Whether the config has a vBucket map. Before 7.6.2 the server can send the config of a new
+        /// Couchbase bucket before it has built the map (MB-60405).
+        /// </summary>
+        public static bool HasVBucketMap(this BucketConfig config) =>
+            config.VBucketServerMap?.VBucketMap is { Length: > 0 };
 
         public static bool HasClusterNodesChanged(this BucketConfig config, BucketConfig? other)
         {
@@ -53,7 +53,7 @@ namespace Couchbase.Core.Configuration.Server
         public static bool HasConfigChanges(this BucketConfig newConfig, BucketConfig? oldConfig, string bucketName)
         {
             //Wrong bucket name - configs are broadcast so keep on going
-            if (!newConfig.Name.Equals(bucketName))
+            if (!string.Equals(newConfig.Name, bucketName))
             {
                 return false;
             }
@@ -64,13 +64,8 @@ namespace Couchbase.Core.Configuration.Server
                 return true;
             }
 
-            //There has been a config change and the newConfig may need to be loaded
-            if (!newConfig.Equals(oldConfig))
-            {
-                return newConfig.IsNewerThan(oldConfig);
-            }
-
-            return false;
+            // Compare versions first, so a duplicate skips the deep compare of the vbucket map.
+            return newConfig.IsNewerThan(oldConfig) && !newConfig.Equals(oldConfig);
         }
         public static bool IsNewerThan(this BucketConfig newConfig, BucketConfig? oldConfig)
         {

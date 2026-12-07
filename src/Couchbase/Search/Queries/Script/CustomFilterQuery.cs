@@ -31,7 +31,7 @@ namespace Couchbase.Search.Queries.Script
     /// An exception in the function fails the whole query.
     /// </para>
     /// </remarks>
-    [InterfaceStability(Level.Uncommitted)]
+    [InterfaceStability(Level.Committed)]
     public sealed class CustomFilterQuery : ISearchQuery
     {
         private readonly CustomScriptQuery _query;

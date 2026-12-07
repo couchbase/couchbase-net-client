@@ -92,7 +92,7 @@ namespace Couchbase.Search
         /// both set the score of a request; doing so raises an
         /// <see cref="Core.Exceptions.InvalidArgumentException"/>.
         /// </remarks>
-        [InterfaceStability(Level.Uncommitted)]
+        [InterfaceStability(Level.Committed)]
         public SearchOptions Scoring(SearchScoring scoring)
         {
             _scoring = scoring;

@@ -21,6 +21,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -50,6 +51,7 @@ namespace Couchbase.Core
         private readonly object _dnsSrvRebootstrapLock = new();
         private long? _lastDnsSrvRebootstrap;
         private BucketConfig _clusterCapsConfig;
+        private BucketConfig _clusterNodesConfig;
         private readonly SemaphoreSlim _semaphore = new(1);
         private readonly HttpClusterMapBase _httpClusterMap;
         private readonly IHttpClusterMapFactory _httpClusterMapFactory;
@@ -173,6 +175,36 @@ namespace Couchbase.Core
                 ClusterCapsChanged?.Invoke();
             }
         }
+
+        /// <summary>
+        /// The newest config of any kind. The nodes that no bucket owns follow its node list, because no cluster config
+        /// arrives once buckets own every KV node.
+        /// </summary>
+        internal BucketConfig ClusterNodesConfig => Volatile.Read(ref _clusterNodesConfig);
+
+        /// <summary>
+        /// Stores the config as <see cref="ClusterNodesConfig"/> if it is newer or forced, or always when
+        /// <paramref name="replace"/> is set.
+        /// </summary>
+        internal void UpdateClusterNodesConfig(BucketConfig config, bool replace = false)
+        {
+            BucketConfig current;
+            do
+            {
+                current = Volatile.Read(ref _clusterNodesConfig);
+                if (!replace && !config.IgnoreRev && current is not null && config.ConfigVersion <= current.ConfigVersion)
+                {
+                    return;
+                }
+            }
+            while (!ReferenceEquals(Interlocked.CompareExchange(ref _clusterNodesConfig, config, current), current));
+        }
+
+        /// <summary>
+        /// Whether a config is older than <see cref="ClusterNodesConfig"/>. A forced config is never older.
+        /// </summary>
+        private bool IsOlderThanClusterNodesConfig(BucketConfig config) =>
+            !config.IgnoreRev && ClusterNodesConfig is { } view && config.ConfigVersion < view.ConfigVersion;
 
         public void Start()
         {
@@ -474,10 +506,10 @@ namespace Couchbase.Core
             RecomputeClusterFeatureSupport();
         }
 
-        public IClusterNode GetUnassignedNode(HostEndpointWithPort endpoint)
+        public IClusterNode GetUnassignedNode(HostEndpointWithPort endpoint, NodeAdapter nodeAdapter = null)
         {
             return Nodes.FirstOrDefault(
-                x => !x.IsAssigned && x.EndPoint.Equals(endpoint));
+                x => !x.IsAssigned && ClusterNodeList.IsNodeOf(x, endpoint, nodeAdapter));
         }
 
         public async Task BootstrapGlobalAsync(CancellationToken cancellationToken = default)
@@ -558,10 +590,17 @@ namespace Couchbase.Core
                             .ConfigureAwait(false);
 
                         GlobalConfig = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                        // Pushes and node views seen before can come from an older cluster behind the same DNS name.
+                        GlobalConfigRefresher.ForgetPushedVersions();
+                        foreach (var existingNode in Nodes)
+                        {
+                            existingNode.ForgetNodesAdapterVersion();
+                        }
                         GlobalConfig.Name = BucketConfig.GlobalBucketName;
                         GlobalConfig.SetEffectiveNetworkResolution(ClusterOptions);
-                        // Bootstrap replaces it, so a DNS SRV move to a cluster with lower revisions takes effect.
+                        // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
                         UpdateClusterCapsConfig(GlobalConfig, replace: true);
+                        UpdateClusterNodesConfig(GlobalConfig, replace: true);
                         UpdateAppTelemetryConfig(GlobalConfig);
 
                         //If we are using alt addresses, we likely bootstrapped with a
@@ -612,14 +651,26 @@ namespace Couchbase.Core
                     {
                         //Server is 6.5 and greater and supports GC3P so loop through the global config and
                         //create the nodes that are not associated with any buckets via Select Bucket.
-                        foreach (var nodeAdapter in
-                                 GlobalConfig.GetNodes()) //Initialize cluster nodes for global services
+                        var mapNodes = GlobalConfig.GetNodes();
+
+                        //Match the seed before other nodes connect, so a failed connect cannot leave it behind.
+                        var seedAdapter = node == null ? null : mapNodes.FirstOrDefault(nodeAdapter =>
+                            ClusterNodeList.IsNodeOf(node, HostEndpointWithPort.Create(nodeAdapter, ClusterOptions), nodeAdapter));
+                        if (node != null && seedAdapter == null)
+                        {
+                            //No map node has the seed address, as with a Private Link endpoint or an IP seed.
+                            _logger.LogInformation("Bootstrapping: removing seed node [{node}], as no map node has its address.",
+                                _redactor.SystemData(server.ToString()));
+                            RemoveNode(node);
+                        }
+
+                        foreach (var nodeAdapter in mapNodes) //Initialize cluster nodes for global services
                         {
                             //log any alternate address mapping
                             _logger.LogInformation(nodeAdapter.ToString());
 
                             var hostEndpoint = HostEndpointWithPort.Create(nodeAdapter, ClusterOptions);
-                            if (server.Host.Equals(hostEndpoint.Host) && node != null) //this is the bootstrap node so update
+                            if (ReferenceEquals(nodeAdapter, seedAdapter)) //this is the bootstrap node so update
                             {
                                 _logger.LogInformation("Bootstrapping: initializing global bootstrap node [{node}].",
                                     _redactor.SystemData(hostEndpoint.ToString()));
@@ -704,28 +755,21 @@ namespace Couchbase.Core
                     return bucket;
                 }
 
+                // One map wait for the whole open, so the open lock is not held once per endpoint.
+                var mapWait = new MapWaitBudget(_timeProvider, ClusterOptions.KvTimeout);
                 foreach (var server in GetHostEndpointWithPorts(ClusterOptions.EnableTls))
                 {
                     try
                     {
-                        bucket = await CreateAndBootStrapBucketAsync(name, server)
+                        bucket = await CreateAndBootStrapBucketAsync(name, server, mapWait)
                             .ConfigureAwait(false);
 
                         if (_disposed != 0)
                         {
-                            // Cancellation is cooperative and some of the awaits inside
-                            // CreateAndBootStrapBucketAsync don't observe it (e.g. SelectBucketAsync,
-                            // GetClusterMap, BootstrapAsync), so a bootstrap can finish - successfully or
-                            // not - after Dispose() has already drained Buckets. This has to run
-                            // regardless of whether bootstrap succeeded: a bucket that fails to bootstrap
-                            // captures its own exception and returns normally with IsBootstrapped false
-                            // rather than throwing, so checking only inside the IsBootstrapped branch
-                            // below would miss that path, leave the bucket (and its unconditionally
-                            // started Bootstrapper) undisposed, and let the next endpoint's attempt touch
-                            // the already-disposed _tokenSource instead. Let DisposeAsync() remove it
-                            // from Buckets itself (via Context.RemoveBucket) so it also unsubscribes from
-                            // _configHandler; removing it here first would make that removal a no-op and
-                            // leak the subscription.
+                            // Some awaits in CreateAndBootStrapBucketAsync do not observe cancellation, for
+                            // example SelectBucketAsync and BootstrapAsync. So a bucket can bootstrap after
+                            // Dispose() emptied Buckets. DisposeAsync() removes it from Buckets and the config
+                            // handler. The check also stops the next endpoint from running on a disposed context.
                             await bucket.DisposeAsync().ConfigureAwait(false);
                             throw new ObjectDisposedException(nameof(ClusterContext));
                         }
@@ -806,44 +850,59 @@ namespace Couchbase.Core
             return ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(enableTls);
         }
 
-        public async Task<BucketBase> CreateAndBootStrapBucketAsync(string name, HostEndpointWithPort endpoint)
+        /// <param name="name">The name of the bucket.</param>
+        /// <param name="endpoint">The node to bootstrap from.</param>
+        /// <param name="mapWait">The time the open may still wait for a vBucket map. All endpoints of one open share
+        /// it.</param>
+        public async Task<BucketBase> CreateAndBootStrapBucketAsync(string name, HostEndpointWithPort endpoint,
+            MapWaitBudget mapWait)
         {
+            // Read once, because the property throws after the context is disposed.
+            var token = CancellationToken;
             bool newNode = false;
-            BucketBase bucket;
             var node = GetUnassignedNode(endpoint);
             if (node == null)
             {
-                node = await _clusterNodeFactory.CreateAndConnectAsync(endpoint, CancellationToken).ConfigureAwait(false);
+                node = await _clusterNodeFactory.CreateAndConnectAsync(endpoint, token).ConfigureAwait(false);
                 newNode = true;
             }
 
             BucketConfig config;
+            BucketType type;
             try
             {
                 //The bucket must be selected so that a bucket specific config is returned
-                await node.SelectBucketAsync(name).ConfigureAwait(false);
-
-                _logger.LogDebug("Bootstrapping: fetching the config using CCCP for bucket {name}.",
-                    _redactor.MetaData(name));
+                var selected = true;
+                try
+                {
+                    await node.SelectBucketAsync(name).ConfigureAwait(false);
+                }
+                catch (DocumentNotFoundException)
+                {
+                    // The node has no healthy KV connection, so the config comes over HTTP.
+                    selected = false;
+                }
 
                 _logger.LogDebug("Bootstrapping {bucket}", name);
-                //First try CCCP to fetch the config
-                config = await node.GetClusterMap().ConfigureAwait(false);
-            }
-            catch (DocumentNotFoundException)
-            {
-                _logger.LogInformation("Bootstrapping: switching to HTTP Streaming for bucket {name}.",
-                    _redactor.MetaData(name));
+                config = await FetchBucketConfigAsync(node, name, selected, token).ConfigureAwait(false);
 
-                //In this case CCCP has failed for whatever reason
-                //We need to now try HTTP Streaming for config fetching
-                config = await _httpClusterMap.GetClusterMapAsync(
-                    name, node.EndPoint, CancellationToken.None).ConfigureAwait(false);
+                //Determine the bucket type to create based off the bucket capabilities
+                type = config.BucketCapabilities.Contains("cccp") ? BucketType.Couchbase : BucketType.Memcached;
+
+                // A Memcached bucket has no vBucket map.
+                if (type == BucketType.Couchbase && !config.HasVBucketMap())
+                {
+                    config = await WaitForVBucketMapAsync(node, name, config, selected, mapWait, token)
+                        .ConfigureAwait(false);
+                }
+
+                var nodeAdapter = config.GetNodes().Find(x=>HostEndpointWithPort.Create(x, ClusterOptions) == endpoint);
+                node.NodesAdapter = nodeAdapter ??
+                                    throw new NullReferenceException($"Could not find an adapter for {endpoint}.");
             }
             catch
             {
-                // The ClusterNode may be in a bad state, such as all connections being unhealthy, so we'll
-                // never be able to reuse this node for a later SelectBucketAsync call. Clean up so the
+                // The node may be in a bad state that a later open cannot recover from. Clean up so the
                 // next attempt can succeed with a fresh node.
                 if (!newNode)
                 {
@@ -854,44 +913,157 @@ namespace Couchbase.Core
                 throw;
             }
 
-            //Determine the bucket type to create based off the bucket capabilities
-            var type = config.BucketCapabilities.Contains("cccp") ? BucketType.Couchbase : BucketType.Memcached;
             var bucketFactory = ServiceProvider.GetRequiredService<IBucketFactory>();
-            bucket = bucketFactory.Create(name, type, config);
-            node.Owner = bucket;
-
-            var nodeAdapter = config.GetNodes().Find(x=>HostEndpointWithPort.Create(x, ClusterOptions) == endpoint);
-            node.NodesAdapter = nodeAdapter ??
-                                throw new NullReferenceException($"Could not find an adapter for {endpoint}.");
-
-            if (newNode)
-            {
-                AddNode(node);
-            }
-
-            _logger.LogInformation("Bootstrapping: created a {bucketType} bucket for {name}.",
-                type.GetDescription(), _redactor.MetaData(name));
-
+            var bucket = bucketFactory.Create(name, type, config);
+            var bootstrapped = false;
             try
             {
+                node.Owner = bucket;
+                if (newNode)
+                {
+                    AddNode(node);
+                }
+
+                _logger.LogInformation("Bootstrapping: created a {bucketType} bucket for {name}.",
+                    type.GetDescription(), _redactor.MetaData(name));
+
                 await bucket.BootstrapAsync(node).ConfigureAwait(false);
-                if ((bucket is Bootstrapping.IBootstrappable bootstrappable) && bootstrappable.IsBootstrapped)
+                if (bucket is Bootstrapping.IBootstrappable { IsBootstrapped: true })
                 {
                     RegisterBucket(bucket);
                     UpdateAppTelemetryConfig(bucket.CurrentConfig);
+                    bootstrapped = true;
                 }
             }
             catch (Exception e)
             {
                 _logger.LogError(e, "Bootstrapping: could not bootstrap bucket {name}.",
                     _redactor.MetaData(name));
-
-                RemoveAllNodes(bucket);
-                UnRegisterBucket(bucket);
-                await bucket.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
+            finally
+            {
+                // Dispose removes the bucket and its nodes, and stops its bootstrapper and config refresher.
+                if (!bootstrapped)
+                {
+                    await bucket.DisposeAsync().ConfigureAwait(false);
+                }
+            }
             return bucket;
+        }
+
+        /// <summary>
+        /// Fetches the config of a bucket from a node over KV, or over HTTP when KV does not serve it. When
+        /// <paramref name="selected"/> is false, the node could not select the bucket over KV, so the config comes
+        /// over HTTP only.
+        /// </summary>
+        private async Task<BucketConfig> FetchBucketConfigAsync(IClusterNode node, string name, bool selected,
+            CancellationToken token)
+        {
+            if (selected)
+            {
+                try
+                {
+                    _logger.LogDebug("Bootstrapping: fetching the config using CCCP for bucket {name}.",
+                        _redactor.MetaData(name));
+                    return await node.GetClusterMap(cancellationToken: token).ConfigureAwait(false);
+                }
+                catch (DocumentNotFoundException)
+                {
+                    // KV does not serve the config, so the fetch goes on over HTTP.
+                }
+            }
+
+            _logger.LogInformation("Bootstrapping: switching to HTTP Streaming for bucket {name}.",
+                _redactor.MetaData(name));
+            return await _httpClusterMap.GetClusterMapAsync(name, node.EndPoint, token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Fetches the config of a new bucket again until it has a vBucket map, or until <paramref name="mapWait"/>
+        /// has no time left. It then returns the last config, and a config with no map fails the bootstrap. A failed
+        /// fetch is retried while time is left.
+        /// </summary>
+        /// <remarks>
+        /// Before 7.6.2 the server can send the config of a new bucket before it has built the map (MB-60405).
+        /// The caller holds the open lock, so other bucket opens wait too.
+        /// The budget limits the delays between fetches. Each fetch keeps its own timeout, so the last fetch can
+        /// end after the budget.
+        /// </remarks>
+        private async Task<BucketConfig> WaitForVBucketMapAsync(IClusterNode node, string name, BucketConfig config,
+            bool selected, MapWaitBudget mapWait, CancellationToken token)
+        {
+            var left = mapWait.Start();
+            if (left > TimeSpan.Zero)
+            {
+                _logger.LogInformation(
+                    "Bootstrapping: the config of bucket {name} has no vBucket map yet. Waiting for it.",
+                    _redactor.MetaData(name));
+
+                var interval = ClusterOptions.ConfigPollFloorInterval > TimeSpan.Zero
+                    ? ClusterOptions.ConfigPollFloorInterval
+                    : ClusterOptions.DefaultConfigPollFloorInterval;
+                do
+                {
+                    await _timeProvider.Delay(interval < left ? interval : left, token).ConfigureAwait(false);
+                    try
+                    {
+                        config = await FetchBucketConfigAsync(node, name, selected, token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested && mapWait.Left > TimeSpan.Zero)
+                    {
+                        _logger.LogDebug(ex, "Bootstrapping: a config fetch for bucket {name} failed while " +
+                            "waiting for a vBucket map. Trying again.", _redactor.MetaData(name));
+                    }
+
+                    left = mapWait.Left;
+                }
+                while (!config.HasVBucketMap() && left > TimeSpan.Zero);
+            }
+
+            if (!config.HasVBucketMap())
+            {
+                _logger.LogWarning("Bootstrapping: the config of bucket {name} has no vBucket map after the " +
+                    "KvTimeout of {kvTimeout}. The bootstrap from this node fails.",
+                    _redactor.MetaData(name), ClusterOptions.KvTimeout);
+            }
+
+            return config;
+        }
+
+        /// <summary>
+        /// The time one bucket open may wait for a vBucket map, shared by every endpoint the open tries. It counts
+        /// from the first config of the open that has no map, so a slow failing endpoint before it does not use it.
+        /// </summary>
+        internal sealed class MapWaitBudget(TimeProvider timeProvider, TimeSpan budget)
+        {
+            private long? _started;
+
+            /// <summary>
+            /// The time left. It is the full budget until <see cref="Start"/> runs.
+            /// </summary>
+            public TimeSpan Left
+            {
+                get
+                {
+                    if (_started is not { } started)
+                    {
+                        return budget;
+                    }
+
+                    var left = budget - timeProvider.GetElapsedTime(started);
+                    return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+                }
+            }
+
+            /// <summary>
+            /// Starts the budget on the first call, then returns the time left.
+            /// </summary>
+            public TimeSpan Start()
+            {
+                _started ??= timeProvider.GetTimestamp();
+                return Left;
+            }
         }
 
         /// <summary>
@@ -979,29 +1151,14 @@ namespace Couchbase.Core
                         //The bucket must be selected so that a bucket specific config is returned
                         await node.SelectBucketAsync(name).ConfigureAwait(false);
 
-                        BucketConfig config;
-                        try
-                        {
-                            _logger.LogInformation("Bootstrapping: fetching the config using CCCP for bucket {name}.",
-                                _redactor.MetaData(name));
-
-                            //First try CCCP to fetch the config
-                            config = await node.GetClusterMap().ConfigureAwait(false);
-                        }
-                        catch (DocumentNotFoundException)
-                        {
-                            _logger.LogInformation("Bootstrapping: switching to HTTP Streaming for bucket {name}.",
-                                _redactor.MetaData(name));
-
-                            //In this case CCCP has failed for whatever reason
-                            //We need to now try HTTP Streaming for config fetching
-                            config = await _httpClusterMap.GetClusterMapAsync(
-                                name, node.EndPoint, CancellationToken.None).ConfigureAwait(false);
-                        }
+                        var config = await FetchBucketConfigAsync(node, name, selected: true, CancellationToken)
+                            .ConfigureAwait(false);
 
                         //make sure the bucket has the latest config as the current config
                         config.IgnoreRev = true;
                         await bucket.ConfigUpdatedAsync(config).ConfigureAwait(false);
+                        // Pushes seen before can come from an older cluster behind the same DNS name.
+                        (bucket as CouchbaseBucket)?.ConfigRefresher.ForgetPushedVersions();
                         UpdateAppTelemetryConfig(config);
 
                         return;
@@ -1020,95 +1177,184 @@ namespace Couchbase.Core
         }
 
         private readonly SemaphoreSlim _configMutex = new(1, 1);
-        public async Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config)
+
+        /// <summary>
+        /// Gives each node of a bucket map the adapter of its map entry, claims or creates the nodes the bucket lacks,
+        /// and removes the bucket nodes that left the map.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// When every map entry has its node and no node left the map, only the adapters change and the
+        /// config lock is not taken. The update then does not wait while a bucket open or a DNS SRV rebootstrap holds
+        /// that lock to connect nodes.
+        /// </para>
+        /// <para>
+        /// A node that no bucket owns follows <see cref="ClusterNodesConfig"/>. A config that is not older than it
+        /// removes such a node when the config does not list it. An older config neither removes nor creates such a
+        /// node.
+        /// </para>
+        /// <para>
+        /// A newer config becomes <see cref="ClusterNodesConfig"/> before it reads the nodes. An older config that
+        /// adds a node with no owner at the same time then either sees the newer view after its add, or the newer
+        /// config sees the node.
+        /// </para>
+        /// </remarks>
+        public Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config)
         {
             _logger.LogDebug("ProcessClusterMap: {0} - {1}", bucket.Name, config.ConfigVersion);
+            List<NodeAdapter> mapNodes;
+            List<HostEndpointWithPort> endPoints;
+            try
+            {
+                mapNodes = config.GetNodes();
+                endPoints = GetEndPoints(mapNodes);
+
+                var order = OrderToClusterNodes(bucket, config);
+                if (order == ClusterNodesOrder.Current)
+                {
+                    UpdateClusterNodesConfig(config);
+                }
+
+                if (TryUpdateAdapters(bucket, config, order, mapNodes, endPoints))
+                {
+                    return Task.CompletedTask;
+                }
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(LoggingEvents.ConfigEvent, "ERROR:{e}", e);
+                return Task.FromException(e);
+            }
+
+            return ProcessClusterMapUnderLockAsync(bucket, config, mapNodes, endPoints);
+        }
+
+        /// <summary>
+        /// Sets the adapter of each map entry on its node when no entry needs a node claimed or created and no node
+        /// left the map. Otherwise it changes nothing and returns false.
+        /// </summary>
+        private bool TryUpdateAdapters(BucketBase bucket, BucketConfig config, ClusterNodesOrder order,
+            List<NodeAdapter> mapNodes, List<HostEndpointWithPort> endPoints)
+        {
+            var bucketName = config.Name;
+            // ClusterNodeList.TryGet reads the set with no lock, so match against one snapshot.
+            var nodes = new List<IClusterNode>(Nodes);
+            var matched = new IClusterNode[mapNodes.Count];
+            for (var i = 0; i < mapNodes.Count; i++)
+            {
+                var match = MatchMapNode(nodes, bucket, bucketName, endPoints[i], mapNodes[i]);
+                if (match.Node == null && SkipsNewNode(order, mapNodes[i]))
+                {
+                    continue;
+                }
+
+                if (!match.IsAdapterOnly(mapNodes[i]))
+                {
+                    return false;
+                }
+
+                matched[i] = match.Node;
+            }
+
+            var current = order == ClusterNodesOrder.Current;
+            foreach (var node in nodes)
+            {
+                if (HasLeftMap(node, config, current, mapNodes, endPoints))
+                {
+                    return false;
+                }
+            }
+
+            for (var i = 0; i < matched.Length; i++)
+            {
+                if (matched[i] is { } node)
+                {
+                    node.NodesAdapter = mapNodes[i];
+                }
+            }
+
+            return true;
+        }
+
+        private async Task ProcessClusterMapUnderLockAsync(BucketBase bucket, BucketConfig config,
+            List<NodeAdapter> mapNodes, List<HostEndpointWithPort> endPoints)
+        {
             using var cts = new CancellationTokenSource();
             await _configMutex.WaitAsync(cts.Token).ConfigureAwait(false);
 
             try
             {
-                IClusterNode clusterNode;
-                foreach (var nodeAdapter in config.GetNodes())
+                // A cluster config can apply while this call waits for the lock, so read the order again.
+                var order = OrderToClusterNodes(bucket, config);
+                if (order == ClusterNodesOrder.Current)
                 {
+                    UpdateClusterNodesConfig(config);
+
+                    // Before any connect, so a new node that fails to connect does not keep a node that left.
+                    foreach (var node in Nodes)
+                    {
+                        if (node.Owner == null && HasLeftMap(node, config, current: true, mapNodes, endPoints))
+                        {
+                            RemoveNode(node);
+                        }
+                    }
+                }
+
+                for (var i = 0; i < mapNodes.Count; i++)
+                {
+                    var nodeAdapter = mapNodes[i];
+                    var endPoint = endPoints[i];
+
                     //log any alternate address mapping
                     _logger.LogInformation(nodeAdapter.ToString());
 
-                    var endPoint = HostEndpointWithPort.Create(nodeAdapter, _clusterOptions);
-                    if (Nodes.TryGet(endPoint, config.Name, out clusterNode))
+                    // Each entry reads a new snapshot, so it sees the nodes that the entries before it claimed or created.
+                    var match = MatchMapNode(Nodes, bucket, config.Name, endPoint, nodeAdapter);
+                    if (match.Node == null && SkipsNewNode(order, nodeAdapter))
                     {
-                        clusterNode.NodesAdapter = nodeAdapter;
-                        if (clusterNode.Owner == null && bucket.BucketType != BucketType.Memcached)
-                        {
-                            _logger.LogDebug(
-                                "Using existing node {endPoint} for bucket {bucket} using rev#{rev}",
-                                _redactor.SystemData(endPoint), _redactor.MetaData(bucket.Name), config.Rev);
-
-                            if (clusterNode.HasKv)
-                            {
-                                clusterNode.Owner = bucket;
-                                await clusterNode.SelectBucketAsync(bucket.Name, CancellationToken).ConfigureAwait(false);
-                            }
-
-                            continue;
-                        }
-
-                        clusterNode = GetUnassignedNode(endPoint);
-                        if (clusterNode != null)
-                        {
-                            clusterNode.NodesAdapter = nodeAdapter;
-                            if (clusterNode.HasKv)
-                            {
-                                clusterNode.Owner = bucket;
-                                await clusterNode.SelectBucketAsync(bucket.Name, CancellationToken).ConfigureAwait(false);
-                            }
-                        }
-
                         continue;
                     }
 
-                    //If the node already exists for the endpoint, ignore it.
-                    if (Nodes.TryGet(endPoint, config.Name, out clusterNode))
-                    {
-                        _logger.LogDebug(
-                            "The node already exists for the endpoint {endpoint} using rev#{revision} for bucket {bucketName}.",
-                            _redactor.SystemData(endPoint), config.Rev, _redactor.MetaData(config.Name));
-                        clusterNode.NodesAdapter = nodeAdapter;
-                        continue;
-                    }
-
-                    clusterNode = GetUnassignedNode(endPoint);
-                    if (clusterNode != null)
-                    {
-                        clusterNode.NodesAdapter = nodeAdapter;
-                        if (clusterNode.HasKv)
-                        {
-                            clusterNode.Owner = bucket;
-                            await clusterNode.SelectBucketAsync(bucket.Name, CancellationToken).ConfigureAwait(false);
-                        }
-                    }
-                    else
+                    if (match.Node == null)
                     {
                         _logger.LogDebug("Creating node {endPoint} for bucket {bucketName} using rev#{revision}",
                             _redactor.SystemData(endPoint), _redactor.MetaData(bucket.Name), config.Rev);
 
-                        clusterNode = await _clusterNodeFactory.CreateAndConnectAsync(
+                        var clusterNode = await _clusterNodeFactory.CreateAndConnectAsync(
                             // We want the BootstrapEndpoint to use the host name, not just the IP
                             new HostEndpointWithPort(nodeAdapter.Hostname, endPoint.Port),
                             nodeAdapter,
                             CancellationToken).ConfigureAwait(false);
 
-                        if(clusterNode.HasKv)
+                        await ClaimIfKvAsync(clusterNode, nodeAdapter, bucket).ConfigureAwait(false);
+                        AddNode(clusterNode);
+                        if (order != ClusterNodesOrder.Memcached && clusterNode.Owner == null)
                         {
-                            clusterNode.Owner = bucket;
-                            await clusterNode.SelectBucketAsync(bucket.Name, CancellationToken).ConfigureAwait(false);
+                            RemoveIfNewerViewDropsNode(clusterNode, config);
                         }
 
-                        AddNode(clusterNode);
+                        continue;
+                    }
+
+                    match.Node.NodesAdapter = nodeAdapter;
+                    if (match.Claims)
+                    {
+                        _logger.LogDebug(
+                            "Using existing node {endPoint} for bucket {bucket} using rev#{rev}",
+                            _redactor.SystemData(endPoint), _redactor.MetaData(bucket.Name), config.Rev);
+
+                        await ClaimIfKvAsync(match.Node, nodeAdapter, bucket).ConfigureAwait(false);
+                    }
+
+                    if (match.UnassignedNode != null)
+                    {
+                        match.UnassignedNode.NodesAdapter = nodeAdapter;
+                        await ClaimIfKvAsync(match.UnassignedNode, nodeAdapter, bucket).ConfigureAwait(false);
                     }
                 }
 
-                PruneNodes(config);
+                // Nodes with no owner were pruned before the connects. This pass prunes the bucket's own nodes.
+                PruneNodes(config, current: false, mapNodes, endPoints);
             }
             catch (Exception e)
             {
@@ -1121,17 +1367,109 @@ namespace Couchbase.Core
             }
         }
 
+        // The map entry decides, as the node can keep the view of a newer config.
+        private async Task ClaimIfKvAsync(IClusterNode node, NodeAdapter nodeAdapter, BucketBase bucket)
+        {
+            if (!nodeAdapter.IsKvNode)
+            {
+                return;
+            }
+
+            node.Owner = bucket;
+            try
+            {
+                await node.SelectBucketAsync(bucket.Name, CancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A node whose select failed cannot be reused, so the next apply builds a fresh one.
+                if (!RemoveNode(node))
+                {
+                    node.Dispose();
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Finds what a bucket map entry needs. This is the one rule both the lock free and the locked update use.
+        /// </summary>
+        private static MapNodeMatch MatchMapNode(IEnumerable<IClusterNode> nodes, BucketBase bucket, string bucketName,
+            HostEndpointWithPort endPoint, NodeAdapter nodeAdapter)
+        {
+            IClusterNode bucketNode = null;
+            IClusterNode unassignedNode = null;
+            foreach (var node in nodes)
+            {
+                if (!ClusterNodeList.IsNodeOf(node, endPoint, nodeAdapter))
+                {
+                    continue;
+                }
+
+                if (bucketNode == null && node.BucketName == bucketName)
+                {
+                    bucketNode = node;
+                }
+
+                if (unassignedNode == null && !node.IsAssigned)
+                {
+                    unassignedNode = node;
+                }
+            }
+
+            if (bucketNode == null)
+            {
+                return new MapNodeMatch(unassignedNode, claims: true, unassignedNode: null);
+            }
+
+            return bucketNode.Owner == null && bucket.BucketType != BucketType.Memcached
+                ? new MapNodeMatch(bucketNode, claims: true, unassignedNode: null)
+                : new MapNodeMatch(bucketNode, claims: false, unassignedNode);
+        }
+
+        /// <summary>
+        /// What a bucket map entry needs.
+        /// </summary>
+        [StructLayout(LayoutKind.Auto)]
+        private readonly struct MapNodeMatch(IClusterNode node, bool claims, IClusterNode unassignedNode)
+        {
+            /// <summary>
+            /// The node that gets the adapter of the entry, or null when a node must be created.
+            /// </summary>
+            public IClusterNode Node { get; } = node;
+
+            /// <summary>
+            /// True when the bucket claims <see cref="Node"/> if the entry has K/V.
+            /// </summary>
+            public bool Claims { get; } = claims;
+
+            /// <summary>
+            /// An unassigned node at the entry of a bucket node. It also gets the adapter, and the bucket claims it if the entry has K/V.
+            /// </summary>
+            public IClusterNode UnassignedNode { get; } = unassignedNode;
+
+            // The bucket claims a node only when the entry has K/V.
+            public bool IsAdapterOnly(NodeAdapter nodeAdapter) =>
+                Node != null && UnassignedNode == null && !(Claims && nodeAdapter.IsKvNode);
+        }
+
         public void PruneNodes(BucketConfig config)
         {
-            var existingEndpoints = config.GetNodes()
+            var mapNodes = config.GetNodes();
+            var existingEndpoints = mapNodes
                 .Select(p => HostEndpointWithPort.Create(p, _clusterOptions))
                 .ToList();
 
+            PruneNodes(config, current: false, mapNodes, existingEndpoints);
+        }
+
+        private void PruneNodes(BucketConfig config, bool current, List<NodeAdapter> mapNodes,
+            List<HostEndpointWithPort> existingEndpoints)
+        {
             _logger.LogDebug("ExistingEndpoints: {endpoints}, revision {revision} from {bucket}.", existingEndpoints, config.Rev, config.Name);
 
-            var removedEndpoints = Nodes.Where(x =>
-                !existingEndpoints.Any(y => x.KeyEndPoints.Any(z => z.Equals(y)))
-                && x.Owner != null && x.Owner.Name == config.Name);
+            var removedEndpoints = Nodes.Where(x => HasLeftMap(x, config, current, mapNodes, existingEndpoints));
 
             _logger.LogDebug("RemovedEndpoints: {endpoints}, revision {revision} from {bucket}", removedEndpoints, config.Rev, config.Name);
 
@@ -1141,9 +1479,145 @@ namespace Couchbase.Core
             }
         }
 
+        /// <summary>
+        /// Whether a node left the config of a bucket. A node the bucket owns follows the bucket map. A node with no
+        /// owner follows every node the config lists, and only when <paramref name="current"/> is set, which means the
+        /// config is not older than <see cref="ClusterNodesConfig"/>.
+        /// </summary>
+        private static bool HasLeftMap(IClusterNode node, BucketConfig config, bool current, List<NodeAdapter> mapNodes,
+            List<HostEndpointWithPort> endPoints)
+        {
+            var owner = node.Owner;
+            if (owner != null)
+            {
+                return owner.Name == config.Name && !IsInMap(node, mapNodes, endPoints);
+            }
+
+            // A node with no adapter matched no map entry yet. It is a seed that a bootstrap still uses.
+            return current
+                   && node.NodesAdapter is { } nodeAdapter
+                   && !IsInMap(node, mapNodes, endPoints)
+                   && !IsListedOutsideMap(nodeAdapter, config, mapNodes);
+        }
+
+        /// <summary>
+        /// Whether the config lists the node in nodesExt, but the bucket map leaves it out. The bucket map drops a KV
+        /// entry that the bucket's nodes list lacks, as for a node that does not serve the bucket yet. That node is
+        /// still in the cluster.
+        /// </summary>
+        /// <remarks>
+        /// A bucket config treats such an entry as having no KV service, so its endpoint differs from the node's. The
+        /// node id matches it instead.
+        /// </remarks>
+        private static bool IsListedOutsideMap(NodeAdapter nodeAdapter, BucketConfig config, List<NodeAdapter> mapNodes)
+        {
+            var nodesExt = config.NodesExt;
+            if (nodesExt is null || nodeAdapter.NodeId is not { } nodeId)
+            {
+                return false;
+            }
+
+            // An entry of the map has this id but not the node's endpoint, so the node moved.
+            foreach (var mapNode in mapNodes)
+            {
+                if (mapNode.NodeId is { } id && id.Equals(nodeId))
+                {
+                    return false;
+                }
+            }
+
+            foreach (var nodeExt in nodesExt)
+            {
+                if (NodeAdapter.GetNodeId(nodeExt) is { } id && id.Equals(nodeId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Where a bucket config stands against <see cref="ClusterNodesConfig"/>.
+        /// </summary>
+        private enum ClusterNodesOrder : byte
+        {
+            /// <summary>
+            /// A Memcached bucket config. It neither follows nor sets the node list of nodes with no owner.
+            /// </summary>
+            Memcached,
+
+            /// <summary>
+            /// Not older, or forced.
+            /// </summary>
+            Current,
+
+            /// <summary>
+            /// Older than <see cref="ClusterNodesConfig"/>, so it neither removes nor creates a node with no owner.
+            /// </summary>
+            Older
+        }
+
+        private ClusterNodesOrder OrderToClusterNodes(BucketBase bucket, BucketConfig config)
+        {
+            if (bucket.BucketType == BucketType.Memcached)
+            {
+                return ClusterNodesOrder.Memcached;
+            }
+
+            return IsOlderThanClusterNodesConfig(config) ? ClusterNodesOrder.Older : ClusterNodesOrder.Current;
+        }
+
+        /// <summary>
+        /// An older config must not create a node with no owner that the newer cluster view removed. A map entry with
+        /// KV gets its node, because the bucket owns it.
+        /// </summary>
+        private static bool SkipsNewNode(ClusterNodesOrder order, NodeAdapter nodeAdapter) =>
+            order == ClusterNodesOrder.Older && !nodeAdapter.IsKvNode;
+
+        /// <summary>
+        /// Checks a node with no owner that a config just added. When a newer config moved
+        /// <see cref="ClusterNodesConfig"/> during the connects and does not list the node, it removes the node.
+        /// Returns true when <see cref="ClusterNodesConfig"/> is newer than the config.
+        /// </summary>
+        /// <remarks>
+        /// The view is read after AddNode. A config that moves the view later reads the nodes after that, so its own
+        /// prune sees this node.
+        /// </remarks>
+        private bool RemoveIfNewerViewDropsNode(IClusterNode node, BucketConfig config)
+        {
+            var view = ClusterNodesConfig;
+            if (config.IgnoreRev || view is null || config.ConfigVersion >= view.ConfigVersion)
+            {
+                return false;
+            }
+
+            var viewNodes = view.GetNodes();
+            if (HasLeftMap(node, view, current: true, viewNodes, GetEndPoints(viewNodes)))
+            {
+                _logger.LogDebug("Removing node {endPoint}, as the newer config revision {rev} does not list it.",
+                    _redactor.SystemData(node.EndPoint), view.ConfigVersion);
+                RemoveNode(node);
+            }
+
+            return true;
+        }
+
+        private List<HostEndpointWithPort> GetEndPoints(List<NodeAdapter> mapNodes)
+        {
+            var endPoints = new List<HostEndpointWithPort>(mapNodes.Count);
+            foreach (var nodeAdapter in mapNodes)
+            {
+                endPoints.Add(HostEndpointWithPort.Create(nodeAdapter, _clusterOptions));
+            }
+
+            return endPoints;
+        }
+
         private void PruneGlobalNodes(BucketConfig config)
         {
-            var existingEndpoints = config.GetNodes()
+            var mapNodes = config.GetNodes();
+            var existingEndpoints = mapNodes
                 .Select(p => HostEndpointWithPort.Create(p, _clusterOptions))
                 .ToList();
 
@@ -1151,7 +1625,7 @@ namespace Couchbase.Core
 
             //The global nodes have no IBucket owner and are named "CLUSTER"
             var removedEndpoints = Nodes.Where(x =>
-                !existingEndpoints.Any(y => x.KeyEndPoints.Any(z => z.Host.Equals(y.Host)))
+                !IsInMap(x, mapNodes, existingEndpoints)
                 && x.Owner == null && config.Name == Name);
 
             _logger.LogDebug("RemovedEndpoints: {endpoints}, revision {revision} from {bucket}", removedEndpoints, config.Rev, config.Name);
@@ -1160,6 +1634,19 @@ namespace Couchbase.Core
             {
                 RemoveNode(node);
             }
+        }
+
+        private static bool IsInMap(IClusterNode node, List<NodeAdapter> mapNodes, List<HostEndpointWithPort> endPoints)
+        {
+            for (var i = 0; i < mapNodes.Count; i++)
+            {
+                if (ClusterNodeList.IsNodeOf(node, endPoints[i], mapNodes[i]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public async Task ConfigUpdatedAsync(BucketConfig globalConfig)
@@ -1196,10 +1683,19 @@ namespace Couchbase.Core
                         return;
                     }
 
+                    // A newer bucket config can have removed nodes that this config still lists.
+                    if (IsOlderThanClusterNodesConfig(globalConfig))
+                    {
+                        _logger.LogDebug("Skipping global config revision {rev}, as a newer config set the nodes.",
+                            globalConfig.ConfigVersion);
+                        return;
+                    }
+
+                    var overtaken = false;
                     foreach (var nodeAdapter in globalConfig.GetNodes())
                     {
                         var endPoint = HostEndpointWithPort.Create(nodeAdapter, _clusterOptions);
-                        if (!Nodes.TryGetByHostname(endPoint.Host, out IClusterNode existingNode))
+                        if (!Nodes.TryGet(endPoint, nodeAdapter, out IClusterNode existingNode))
                         {
                             var newNode = await _clusterNodeFactory
                                 .CreateAndConnectAsync(endPoint, nodeAdapter,
@@ -1210,6 +1706,11 @@ namespace Couchbase.Core
                             }
 
                             AddNode(newNode);
+                            if (RemoveIfNewerViewDropsNode(newNode, globalConfig))
+                            {
+                                overtaken = true;
+                                break;
+                            }
                         }
                         else
                         {
@@ -1217,10 +1718,19 @@ namespace Couchbase.Core
                         }
                     }
 
+                    // A newer config can move the view during the connects. Its node list then wins.
+                    if (overtaken || IsOlderThanClusterNodesConfig(globalConfig))
+                    {
+                        _logger.LogDebug("Stopping global config revision {rev}, as a newer config set the nodes.",
+                            globalConfig.ConfigVersion);
+                        return;
+                    }
+
                     PruneGlobalNodes(globalConfig);
 
                     // Set last, so a failed node connect keeps the old config and the next poll retries.
                     GlobalConfig = globalConfig;
+                    UpdateClusterNodesConfig(globalConfig);
                 }
                 finally
                 {
