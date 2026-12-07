@@ -145,34 +145,43 @@ public static class ConversationalQueryHelper
             : Chat.AskAsync<T>(Prompt, Options);
     }
 
-    private static Task ReadResultAsync(IRowsCall call, ContentAs? contentAs, RunResult result, bool returnResult) =>
-        contentAs?.AsCase switch
+    private static Task ReadResultAsync(IRowsCall call, ContentAs? contentAs, RunResult result, bool returnResult)
+    {
+        if (!returnResult) return ReadRowsAsync(call, result);
+
+        return contentAs?.AsCase switch
         {
             ContentAs.AsOneofCase.AsString => ReadResultAsync<string>(call,
-                static row => new ContentTypes { ContentAsString = row }, result, returnResult),
+                static row => new ContentTypes { ContentAsString = row }, result),
             ContentAs.AsOneofCase.AsByteArray => ReadResultAsync<byte[]>(call,
-                static row => new ContentTypes { ContentAsBytes = ByteString.CopyFrom(row) }, result, returnResult),
-            ContentAs.AsOneofCase.AsJsonObject => ReadResultAsync<JObject>(call, JsonContent, result, returnResult),
-            ContentAs.AsOneofCase.AsJsonArray => ReadResultAsync<JArray>(call, JsonContent, result, returnResult),
+                static row => new ContentTypes { ContentAsBytes = ByteString.CopyFrom(row) }, result),
+            ContentAs.AsOneofCase.AsJsonObject => ReadResultAsync<JObject>(call, JsonContent, result),
+            ContentAs.AsOneofCase.AsJsonArray => ReadResultAsync<JArray>(call, JsonContent, result),
             ContentAs.AsOneofCase.AsBoolean => ReadResultAsync<bool>(call,
-                static row => new ContentTypes { ContentAsBool = row }, result, returnResult),
+                static row => new ContentTypes { ContentAsBool = row }, result),
             ContentAs.AsOneofCase.AsInteger => ReadResultAsync<long>(call,
-                static row => new ContentTypes { ContentAsInt64 = row }, result, returnResult),
+                static row => new ContentTypes { ContentAsInt64 = row }, result),
             ContentAs.AsOneofCase.AsFloatingPoint => ReadResultAsync<double>(call,
-                static row => new ContentTypes { ContentAsDouble = row }, result, returnResult),
+                static row => new ContentTypes { ContentAsDouble = row }, result),
             _ => throw new NotSupportedException("Unknown ContentAs: " + contentAs?.AsCase),
         };
+    }
 
-    private static async Task ReadResultAsync<T>(IRowsCall call, Func<T, ContentTypes> toContent, RunResult result,
-        bool returnResult)
+    // The driver wants no content, but the rows are still read, as an error that the server sends after the first
+    // rows only surfaces while iterating.
+    private static async Task ReadRowsAsync(IRowsCall call, RunResult result)
     {
-        using var queryResult = await Timed(result, call.RunAsync<T>).ConfigureAwait(false);
-        if (!returnResult)
+        using var queryResult = await Timed(result, call.RunAsync<object>).ConfigureAwait(false);
+        await foreach (var _ in queryResult.Rows.ConfigureAwait(false))
         {
-            ResultsUtil.SetSuccess(result);
-            return;
         }
 
+        ResultsUtil.SetSuccess(result);
+    }
+
+    private static async Task ReadResultAsync<T>(IRowsCall call, Func<T, ContentTypes> toContent, RunResult result)
+    {
+        using var queryResult = await Timed(result, call.RunAsync<T>).ConfigureAwait(false);
         var builder = new Proto.ConversationalQueryResult();
         // The protocol asks for the statement before the rows.
         if (queryResult.GeneratedStatement is { } statement) builder.GeneratedStatement = statement;
