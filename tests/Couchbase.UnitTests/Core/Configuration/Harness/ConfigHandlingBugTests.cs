@@ -1441,9 +1441,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4415
-        // A bucket refresher starts a DNS SRV rebootstrap when no bucket node returned a config, so a bucket node with no
-        // connection is the expected state. The first DNS record is node-3, whose bucket node has none. The bucket step
-        // fetched on that node, the fetch failed at once, and the bucket of the app was disposed.
+        // A bucket refresher starts a DNS SRV rebootstrap when no bucket node returns a config, which means a bucket node
+        // with no connection is a normal state here. The first DNS record is node-3, and the bucket node on node-3 has no
+        // connection. The bucket step fetches on a new node at each host and keeps the bucket open.
         [Fact]
         public async Task NCBC4415_RebootstrapWhileTheBucketNodeOfTheFirstHostHasNoConnection_KeepsTheBucket()
         {
@@ -1471,8 +1471,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4415
-        // The first DNS record names a host that left the cluster, and a connect to it fails. The bucket step walked the
-        // DNS records, and the failed connect of its fetch node ended the whole rebootstrap.
+        // The first DNS record names a host that left the cluster, and a connect to it fails. The bucket step tries the KV
+        // nodes of the fetched cluster config, and it reloads both buckets from a live host.
         [Fact]
         public async Task NCBC4415_RebootstrapWhereTheFirstDnsRecordLeftTheCluster_ReloadsEveryBucketFromALiveHost()
         {
@@ -1609,7 +1609,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
         // NCBC-4415
         // The network is picked once, at the first bootstrap. The cluster config of a rebootstrap has a first node with
-        // no alternate address, and the SDK picked the network again from it.
+        // no alternate address, and the SDK keeps the external network.
         [Theory]
         [InlineData(NetworkResolution.External)]
         [InlineData(NetworkResolution.Auto)]
