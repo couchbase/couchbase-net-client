@@ -32,6 +32,7 @@ using Couchbase.Protostellar.Query.V1;
 using Couchbase.Query;
 using Couchbase.Search;
 using Couchbase.Stellar.Analytics;
+using Couchbase.Stellar.Core;
 using Couchbase.Stellar.Core.Retry;
 using Couchbase.Stellar.Management.Buckets;
 using Couchbase.Stellar.Management.Query;
@@ -42,6 +43,7 @@ using Couchbase.Stellar.Util;
 using Couchbase.Utils;
 using Grpc.Core;
 using Grpc.Health.V1;
+using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -109,7 +111,8 @@ internal class StellarCluster : ICluster, IBootstrappable, IClusterExtended
         _metaData = metaData;
         RequestTracer = requestTracer;
         GrpcChannel = grpcChannel;
-        HealthClient = new Health.HealthClient(grpcChannel);
+        CallInvoker = grpcChannel.Intercept(new GrpcTracingInterceptor());
+        HealthClient = new Health.HealthClient(CallInvoker);
         TypeSerializer = typeSerializer;
         TypeTranscoder = _clusterOptions.Transcoder ?? new JsonTranscoder(TypeSerializer);
         OperationCompressor = operationCompressor;
@@ -125,11 +128,11 @@ internal class StellarCluster : ICluster, IBootstrappable, IClusterExtended
         _clusterOptions = clusterOptions;
         _redactor = new Redactor(_clusterOptions);
         _logger = new Logger<StellarCluster>(_clusterOptions.Logging ?? new NullLoggerFactory());
-        RequestTracer = clusterOptions.TracingOptions.RequestTracer;
         TypeSerializer = clusterOptions.Serializer ?? DefaultSerializer.Instance;
         TypeTranscoder = clusterOptions.Transcoder ?? new JsonTranscoder(TypeSerializer);
 
         var serviceProvider = clusterOptions.BuildServiceProvider();
+        RequestTracer = serviceProvider.GetRequiredService<IRequestTracer>();
         OperationCompressor = serviceProvider.GetRequiredService<IOperationCompressor>();
         var compressionAlgorithm = serviceProvider.GetRequiredService<ICompressionAlgorithm>();
         _isCompressionEnabled = _clusterOptions.Compression && compressionAlgorithm.Algorithm != CompressionAlgorithm.None;
@@ -140,6 +143,9 @@ internal class StellarCluster : ICluster, IBootstrappable, IClusterExtended
             PooledConnectionIdleTimeout = Timeout.InfiniteTimeSpan,
             KeepAlivePingDelay = TimeSpan.FromSeconds(20),
             KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
+            // RFC 77: CNG's server span must be a child of the gRPC client span, not of an unrecorded
+            // HttpClient activity.
+            ActivityHeadersPropagator = new GrpcTraceContextPropagator(DistributedContextPropagator.Current),
         };
         _socketsHandler = socketsHandler;
         var authenticator = _clusterOptions.GetEffectiveAuthenticator() ?? throw new NullReferenceException($"{nameof(_clusterOptions.Authenticator)} should not be null");
@@ -155,21 +161,22 @@ internal class StellarCluster : ICluster, IBootstrappable, IClusterExtended
         };
 
         GrpcChannel = GrpcChannel.ForAddress(_clusterOptions.ConnectionStringValue!.GetStellarBootstrapUri(), grpcChannelOptions);
+        CallInvoker = GrpcChannel.Intercept(new GrpcTracingInterceptor());
         var retryHandler = new StellarRetryHandler(TimeProvider.System,
             new Logger<StellarRetryHandler>(_clusterOptions.Logging ?? new NullLoggerFactory()), _redactor);
         RetryHandler = retryHandler;
-        HealthClient = new Health.HealthClient(GrpcChannel);
+        HealthClient = new Health.HealthClient(CallInvoker);
 
         _bucketManager = new StellarBucketManager(this);
         _searchIndexManager = new StellarSearchIndexManager(this);
         _queryIndexManager = new StellarQueryIndexManager(this);
         _queryClient = new StellarQueryClient(this,
-            new QueryService.QueryServiceClient(GrpcChannel),
+            new QueryService.QueryServiceClient(CallInvoker),
             TypeSerializer,
             retryHandler);
         _metaData = new Metadata();
         _analyticsClient = new StellarAnalyticsClient(this,
-            new AnalyticsService.AnalyticsServiceClient(GrpcChannel),
+            new AnalyticsService.AnalyticsServiceClient(CallInvoker),
             retryHandler);
         _searchClient = new StellarSearchClient(this);
 
@@ -198,6 +205,7 @@ internal class StellarCluster : ICluster, IBootstrappable, IClusterExtended
     }
 
     internal IRequestTracer RequestTracer { get; }
+
     internal ITypeTranscoder TypeTranscoder { get; }
     internal IOperationCompressor OperationCompressor { get; }
     internal bool IsCompressionEnabled => _isCompressionEnabled;
@@ -253,6 +261,11 @@ internal class StellarCluster : ICluster, IBootstrappable, IClusterExtended
     internal IRetryOrchestrator RetryHandler { get; }
 
     internal GrpcChannel GrpcChannel { get; }
+
+    /// <summary>
+    /// The <see cref="GrpcChannel"/> with <see cref="GrpcTracingInterceptor"/>. Every gRPC client must use this.
+    /// </summary>
+    internal CallInvoker CallInvoker { get; }
 
     /// <summary>
     /// The <see cref="SocketsHttpHandler"/> this cluster created and owns, or <c>null</c> when the
@@ -489,6 +502,31 @@ internal class StellarCluster : ICluster, IBootstrappable, IClusterExtended
 
     private IRequestSpan TraceSpan(string attr, IRequestSpan? parentSpan) =>
         this.RequestTracer.RequestSpan(attr, parentSpan);
+
+    /// <summary>
+    /// Starts the span of a management operation, as RFC 77 requires for couchbase2.
+    /// </summary>
+    /// <param name="spanName">The RFC 67 span name, for example "manager_buckets_create_bucket".</param>
+    /// <param name="service">The RFC 67 service: "query", "search" or "management".</param>
+    /// <param name="protostellarOperation">The Protostellar RPC name, for example "CreateBucket".
+    /// Null for a composite operation (WatchIndexes), which has no db.operation.</param>
+    /// <param name="parentSpan">The parent span from the options, if any.</param>
+    internal IRequestSpan ManagerSpan(string spanName, string service, string? protostellarOperation,
+        IRequestSpan? parentSpan)
+    {
+        var span = RequestTracer.RequestSpan(spanName, parentSpan);
+        if (span.CanWrite)
+        {
+            span.SetAttribute(OuterRequestSpans.Attributes.System.Key, OuterRequestSpans.Attributes.System.Value);
+            span.SetAttribute(OuterRequestSpans.Attributes.Service, service);
+            if (protostellarOperation is not null)
+            {
+                span.SetAttribute(OuterRequestSpans.Attributes.Operation, protostellarOperation);
+            }
+        }
+
+        return span;
+    }
 
     #region Bootstrapping/start up error propagation
 

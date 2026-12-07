@@ -68,7 +68,7 @@ internal class StellarCollection : ICouchbaseCollection, IBinaryCollection
         IsDefaultCollection = Name == DefaultCollectionName;
         _stellarScope = stellarScope;
         _stellarCluster = stellarCluster;
-        _kvClient = new KvService.KvServiceClient(_stellarCluster.GrpcChannel);
+        _kvClient = new KvService.KvServiceClient(_stellarCluster.CallInvoker);
         _bucketName = _stellarScope.Bucket.Name;
         _scopeName = _stellarScope.Name;
         _stellarCollectionQueryIndexes = new StellarCollectionQueryIndexManager(stellarCluster.QueryIndexes, _bucketName, _scopeName, Name);
@@ -480,21 +480,25 @@ internal class StellarCollection : ICouchbaseCollection, IBinaryCollection
         request.StoreSemantic = opts.StoreSemantics.ToProto();
 
         var transcoder = opts.Transcoder ?? _stellarCluster.TypeTranscoder;
-        foreach (var spec in specs)
+        // RFC 77 keeps the classic request_encoding span for couchbase2.
+        using (childSpan.EncodingSpan())
         {
-            var newSpec = new MutateInRequest.Types.Spec
+            foreach (var spec in specs)
             {
-                Path = spec.Path,
-                Operation = spec.OpCode.ToProtoMutateInCode(),
-                Flags = spec.PathFlags.ToProtoMutateInFlags()
-            };
+                var newSpec = new MutateInRequest.Types.Spec
+                {
+                    Path = spec.Path,
+                    Operation = spec.OpCode.ToProtoMutateInCode(),
+                    Flags = spec.PathFlags.ToProtoMutateInFlags()
+                };
 
-            if (spec.Value is not null)
-            {
-                (newSpec.Content, _) = SerializeToByteString(spec.Value, transcoder, spec.OpCode, spec.RemoveBrackets);
+                if (spec.Value is not null)
+                {
+                    (newSpec.Content, _) = SerializeToByteString(spec.Value, transcoder, spec.OpCode, spec.RemoveBrackets);
+                }
+
+                request.Specs.Add(newSpec);
             }
-
-            request.Specs.Add(newSpec);
         }
 
         var stellarRequest = new StellarRequest
@@ -939,6 +943,9 @@ internal class StellarCollection : ICouchbaseCollection, IBinaryCollection
     {
         var request = KeyedRequest<TRequest>(key);
 
+        // RFC 77 keeps the classic request_encoding span for couchbase2.
+        using var encodingSpan = span.EncodingSpan();
+
         // Inline serialization so we can work with the MemoryStream's live buffer
         // directly, avoiding an intermediate copy. The ByteString is created from
         // the buffer before the MemoryStream is disposed — exactly 1 copy.
@@ -959,7 +966,7 @@ internal class StellarCollection : ICouchbaseCollection, IBinaryCollection
 
         if (_stellarCluster.IsCompressionEnabled)
         {
-            using var compressed = _stellarCluster.OperationCompressor.Compress(bytes, span);
+            using var compressed = _stellarCluster.OperationCompressor.Compress(bytes, encodingSpan);
             if (compressed != null)
             {
                 request.ContentCompressed = ByteString.CopyFrom(compressed.Memory.Span);
