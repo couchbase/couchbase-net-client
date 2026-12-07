@@ -16,7 +16,7 @@ namespace Couchbase.Client.Transactions.DataAccess
         Task<(ulong updatedCas, MutationToken mutationToken)> MutateStagedReplace(TransactionGetResult doc, IContentAsWrapper content, string opId, IAtrRepository atr, bool accessDeleted, DateTimeOffset? expiry = null);
         Task<(ulong updatedCas, MutationToken mutationToken)> MutateStagedRemove(TransactionGetResult doc, IAtrRepository atr);
         Task<(ulong updatedCas, MutationToken mutationToken)> RemoveStagedInsert(TransactionGetResult doc);
-        Task<(ulong updatedCas, MutationToken? mutationToken)> UnstageInsertOrReplace(ICouchbaseCollection collection, string docId, ulong cas, byte[] finalDoc, bool insertMode, Flags flags, DateTimeOffset? expiry);
+        Task<(ulong updatedCas, MutationToken? mutationToken)> UnstageInsertOrReplace(ICouchbaseCollection collection, string docId, ulong cas, ReadOnlyMemory<byte> finalDoc, bool insertMode, Flags flags, DateTimeOffset? expiry);
         Task UnstageRemove(ICouchbaseCollection collection, string docId, ulong cas = 0);
 
         Task ClearTransactionMetadata(ICouchbaseCollection collection, string docId, ulong cas, bool isDeleted);

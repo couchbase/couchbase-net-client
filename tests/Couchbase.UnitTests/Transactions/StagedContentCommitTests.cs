@@ -148,6 +148,22 @@ public class StagedContentCommitTests
     }
 
     [Fact]
+    public async Task UnstageInsert_Fallback_SliceOfLargerBuffer_WritesOnlyTheSlice()
+    {
+        var collection = BuildCollection();
+        byte[]? passed = null;
+        var options = CaptureInsert(collection, c => passed = c);
+        var buffer = new byte[StagedBytes.Length + 2];
+        StagedBytes.CopyTo(buffer, 1);
+
+        await BuildRepository().UnstageInsertOrReplace(collection.Object, "doc-1", cas: 0,
+            buffer.AsMemory(1, StagedBytes.Length), insertMode: true, Flags.JsonCommonFlags);
+
+        var (body, _) = EncodeForInsert(options()!, passed!);
+        Assert.Equal(StagedBytes, body);
+    }
+
+    [Fact]
     public async Task UnstageReplace_Fallback_WritesStagedBytesAndStagedFlags()
     {
         var collection = BuildCollection();
@@ -255,9 +271,9 @@ public class StagedContentCommitTests
                 (_, content, _, _, _, _) => staged = content.ContentAs<byte[]>())
             .ReturnsAsync((43UL, MutationToken.Empty));
         docs.Setup(d => d.UnstageInsertOrReplace(It.IsAny<ICouchbaseCollection>(), It.IsAny<string>(),
-                It.IsAny<ulong>(), It.IsAny<byte[]>(), It.IsAny<bool>(), It.IsAny<Flags>(), It.IsAny<DateTimeOffset?>()))
-            .Callback<ICouchbaseCollection, string, ulong, byte[], bool, Flags, DateTimeOffset?>(
-                (_, _, _, finalDoc, _, _, _) => committed = finalDoc)
+                It.IsAny<ulong>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<bool>(), It.IsAny<Flags>(), It.IsAny<DateTimeOffset?>()))
+            .Callback<ICouchbaseCollection, string, ulong, ReadOnlyMemory<byte>, bool, Flags, DateTimeOffset?>(
+                (_, _, _, finalDoc, _, _, _) => committed = finalDoc.ToArray())
             .ReturnsAsync((44UL, (MutationToken?)MutationToken.Empty));
 
         var ctx = new AttemptContext(
