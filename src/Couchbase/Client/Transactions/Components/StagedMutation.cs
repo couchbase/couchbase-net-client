@@ -11,7 +11,14 @@ namespace Couchbase.Client.Transactions.Components
     internal class StagedMutation
     {
         public TransactionGetResult Doc { get; }
-        public object? Content { get; }
+        /// <summary>
+        /// The bytes that the user's transcoder produced when the mutation was staged. Null for
+        /// removes. For binary content these are the bytes in <c>txn.op.bin</c>; for JSON, the
+        /// metadata serializer writes <c>txn.op.stgd</c> again, so its bytes can differ. The commit
+        /// writes these bytes as they are and must never re-encode them. They share the staging
+        /// buffer, so keeping them does not copy the document.
+        /// </summary>
+        public ReadOnlyMemory<byte>? Content { get; }
         public StagedMutationType Type { get; }
         public MutationToken MutationToken { get; }
 
@@ -19,7 +26,7 @@ namespace Couchbase.Client.Transactions.Components
 
         public DateTimeOffset? Expiry { get; }
 
-        public StagedMutation(TransactionGetResult doc, object? content, Flags? flags, StagedMutationType type, MutationToken? mutationToken = null, DateTimeOffset? expiry = null)
+        public StagedMutation(TransactionGetResult doc, ReadOnlyMemory<byte>? content, Flags? flags, StagedMutationType type, MutationToken? mutationToken = null, DateTimeOffset? expiry = null)
         {
             Doc = doc;
             Content = content;

@@ -10,6 +10,7 @@ using Couchbase.Core;
 using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
@@ -19,6 +20,7 @@ using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Core.Retry;
 using Couchbase.Core.Sharding;
+using Couchbase.Diagnostics;
 using Couchbase.KeyValue;
 using Couchbase.Management.Buckets;
 using Couchbase.Management.Collections;
@@ -551,7 +553,8 @@ namespace Couchbase.UnitTests.Core
 
             public bool DisposeCalled { get; private set; }
 
-            public LateBucket(string name, ClusterContext context, Task bootstrapGate, AsyncCounter reachedBootstrap, bool bootstrapSucceeds = true)
+            public LateBucket(string name, ClusterContext context, Task bootstrapGate, AsyncCounter reachedBootstrap, bool bootstrapSucceeds = true,
+                BucketType bucketType = BucketType.Couchbase)
                 : base(name, context,
                     new Mock<IScopeFactory>().Object,
                     new Mock<IRetryOrchestrator>().Object,
@@ -566,6 +569,7 @@ namespace Couchbase.UnitTests.Core
                 _bootstrapGate = bootstrapGate;
                 _reachedBootstrap = reachedBootstrap;
                 _bootstrapSucceeds = bootstrapSucceeds;
+                BucketType = bucketType;
             }
 
             [Obsolete("The View service has been deprecated; overridden only to satisfy the base type.")]
@@ -604,6 +608,497 @@ namespace Couchbase.UnitTests.Core
                 DisposeCalled = true;
                 base.Dispose();
             }
+        }
+
+        #endregion
+
+        #region Bucket open waits for a vBucket map
+
+        // The clock counts sleeps by duration, so this differs from the 2.5s sleeps of the bucket's config refresher.
+        private static readonly TimeSpan MapFetchInterval = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan MapWaitTimeout = TimeSpan.FromSeconds(1);
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task GetOrCreateBucketAsync_FirstConfigsHaveNoMap_WaitsForTheMap(bool httpStreaming)
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var configs = new Queue<BucketConfig>([
+                OneNodeBucketConfig("node1", map: false),
+                OneNodeBucketConfig("node1", map: false),
+                OneNodeBucketConfig("node1", map: true)
+            ]);
+            fixture.AddUnassignedNode("node1", configs.Dequeue, httpStreaming);
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            Assert.False(open.IsCompleted);
+            clock.Advance(MapFetchInterval);
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapFetchInterval);
+            var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
+
+            Assert.Empty(configs);
+            Assert.NotNull(bucket.KeyMapper);
+            fixture.ConfigHandler.Verify(x => x.Subscribe(bucket), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_NoMapUntilTheDeadline_FailsAndLeavesNothingBehind()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var fetches = 0;
+            var node = fixture.AddUnassignedNode("node1", () =>
+            {
+                fetches++;
+                return OneNodeBucketConfig("node1", map: false);
+            });
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapWaitTimeout);
+
+            await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
+            Assert.Equal(2, fetches);
+            await AssertDisposedAsync(fixture, Assert.IsType<CouchbaseBucket>(node.Object.Owner));
+            Assert.Empty(fixture.Context.Nodes);
+            node.Verify(x => x.Dispose(), Times.Once);
+            fixture.ConfigHandler.Verify(x => x.Subscribe(It.IsAny<IConfigUpdateEventSink>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_NoMapUntilTheDeadline_LogsAWarning()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: false));
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapWaitTimeout);
+
+            await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
+            fixture.Logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("has no vBucket map after the KvTimeout")),
+                null, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_FirstNodeHasNoMapUntilTheDeadline_OpensOnTheNextNode()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            var node1 = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: false));
+            var node2 = fixture.SetupNewNode("node2", () => OneNodeBucketConfig("node2", map: true));
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapWaitTimeout);
+            var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
+
+            var failed = Assert.IsType<CouchbaseBucket>(node1.Object.Owner);
+            Assert.NotSame(failed, bucket);
+            await AssertDisposedAsync(fixture, failed);
+            node1.Verify(x => x.Dispose(), Times.Once);
+            Assert.Same(node2.Object, Assert.Single(fixture.Context.Nodes));
+            Assert.NotNull(bucket.KeyMapper);
+            fixture.ConfigHandler.Verify(x => x.Subscribe(It.IsAny<IConfigUpdateEventSink>()), Times.Once);
+            fixture.ConfigHandler.Verify(x => x.Subscribe(bucket), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_NoNodeHasAMap_WaitsOncePerOpen()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            var node1 = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: false));
+            var node2Fetches = 0;
+            var node2 = fixture.SetupNewNode("node2", () =>
+            {
+                node2Fetches++;
+                return OneNodeBucketConfig("node2", map: false);
+            });
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapWaitTimeout);
+
+            await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
+            Assert.Equal(1, node2Fetches);
+            fixture.Logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("has no vBucket map after the KvTimeout")),
+                null, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Exactly(2));
+            await AssertDisposedAsync(fixture, Assert.IsType<CouchbaseBucket>(node1.Object.Owner),
+                Assert.IsType<CouchbaseBucket>(node2.Object.Owner));
+            Assert.Empty(fixture.Context.Nodes);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_FirstHostFailsAfterTheKvTimeout_WaitsForTheMapOnTheNextHost()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            fixture.SetupFailedConnect("node1", () => clock.Advance(TimeSpan.FromTicks(2 * MapWaitTimeout.Ticks)));
+            var configs = new Queue<BucketConfig>([
+                OneNodeBucketConfig("node2", map: false),
+                OneNodeBucketConfig("node2", map: true)
+            ]);
+            var node2 = fixture.SetupNewNode("node2", configs.Dequeue);
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await Task.WhenAny(clock.WaitForSleepAsync(MapFetchInterval), open).WaitAsync(Deadline);
+            Assert.False(open.IsCompleted);
+            clock.Advance(MapFetchInterval);
+            var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
+
+            Assert.Empty(configs);
+            Assert.Same(bucket, node2.Object.Owner);
+            Assert.NotNull(bucket.KeyMapper);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_PollIntervalAboveTheKvTimeout_WaitsOnlyTheKvTimeout()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            fixture.Context.ClusterOptions.ConfigPollFloorInterval = TimeSpan.FromTicks(5 * MapWaitTimeout.Ticks);
+            var fetches = 0;
+            fixture.AddUnassignedNode("node1", () =>
+            {
+                fetches++;
+                return OneNodeBucketConfig("node1", map: false);
+            });
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapWaitTimeout).WaitAsync(Deadline);
+            clock.Advance(MapWaitTimeout);
+
+            await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
+            Assert.Equal(2, fetches);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_FetchFailsOnceWhileWaitingForAMap_OpensOnTheSameNode()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var fetches = 0;
+            var node = fixture.AddUnassignedNode("node1", () => ++fetches switch
+            {
+                1 => OneNodeBucketConfig("node1", map: false),
+                2 => throw new TimeoutException(),
+                _ => OneNodeBucketConfig("node1", map: true)
+            });
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapFetchInterval);
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            Assert.False(open.IsCompleted);
+            clock.Advance(MapFetchInterval);
+            var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
+
+            Assert.Equal(3, fetches);
+            Assert.NotNull(bucket.KeyMapper);
+            Assert.Same(bucket, node.Object.Owner);
+            Assert.Same(node.Object, Assert.Single(fixture.Context.Nodes));
+            node.Verify(x => x.Dispose(), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_FetchFailsUntilTheDeadline_FailsAndRemovesTheNode()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var fetches = 0;
+            var node = fixture.AddUnassignedNode("node1", () => ++fetches == 1
+                ? OneNodeBucketConfig("node1", map: false)
+                : throw new TimeoutException());
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapFetchInterval);
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            clock.Advance(MapWaitTimeout);
+
+            await Assert.ThrowsAsync<TimeoutException>(() => open.WaitAsync(Deadline));
+            Assert.Equal(3, fetches);
+            Assert.Null(node.Object.Owner);
+            Assert.Empty(fixture.Context.Nodes);
+            node.Verify(x => x.Dispose(), Times.AtLeastOnce);
+            fixture.ConfigHandler.Verify(x => x.Subscribe(It.IsAny<IConfigUpdateEventSink>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_DisposedWhileWaitingForAMap_StopsWaiting()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var node = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: false));
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            fixture.Context.Dispose();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open.WaitAsync(Deadline));
+            Assert.Null(node.Object.Owner);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_MemcachedBucket_DoesNotWaitForAMap()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: false, memcached: true),
+                httpStreaming: true);
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+
+            await AssertCompleted(open);
+            Assert.IsType<MemcachedBucket>(await open);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_SelectFindsNoHealthyConnection_FetchesTheConfigOverHttp()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var node = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            node.Setup(x => x.SelectBucketAsync("default", It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new DocumentNotFoundException("Failed to select bucket default."));
+            var httpFetches = 0;
+            fixture.SetupHttpConfig("node1", () =>
+            {
+                httpFetches++;
+                return OneNodeBucketConfig("node1", map: true);
+            });
+
+            var bucket = Assert.IsType<CouchbaseBucket>(await fixture.Context.GetOrCreateBucketAsync("default")
+                .AsTask().WaitAsync(Deadline));
+
+            Assert.Equal(1, httpFetches);
+            Assert.Same(bucket, node.Object.Owner);
+            Assert.Same(node.Object, Assert.Single(fixture.Context.Nodes));
+            node.Verify(x => x.Dispose(), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_SelectFailsWithAnotherError_OpensOnTheNextNode()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            var node1 = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            node1.Setup(x => x.SelectBucketAsync("default", It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException());
+            var httpFetches = 0;
+            fixture.SetupHttpConfig("node1", () =>
+            {
+                httpFetches++;
+                return OneNodeBucketConfig("node1", map: true);
+            });
+            var node2 = fixture.SetupNewNode("node2", () => OneNodeBucketConfig("node2", map: true));
+
+            var bucket = Assert.IsType<CouchbaseBucket>(await fixture.Context.GetOrCreateBucketAsync("default")
+                .AsTask().WaitAsync(Deadline));
+
+            Assert.Equal(0, httpFetches);
+            node1.Verify(x => x.Dispose(), Times.AtLeastOnce);
+            Assert.Same(node2.Object, Assert.Single(fixture.Context.Nodes));
+            Assert.Same(bucket, node2.Object.Owner);
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_HttpConfigAfterSelectFailureHasNoMap_WaitsForTheMapOverHttp()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var kvFetches = 0;
+            var node = fixture.AddUnassignedNode("node1", () =>
+            {
+                kvFetches++;
+                return OneNodeBucketConfig("node1", map: true);
+            });
+            node.Setup(x => x.SelectBucketAsync("default", It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new DocumentNotFoundException("Failed to select bucket default."));
+            var configs = new Queue<BucketConfig>([
+                OneNodeBucketConfig("node1", map: false),
+                OneNodeBucketConfig("node1", map: true)
+            ]);
+            fixture.SetupHttpConfig("node1", configs.Dequeue);
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(MapFetchInterval).WaitAsync(Deadline);
+            Assert.False(open.IsCompleted);
+            clock.Advance(MapFetchInterval);
+            var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
+
+            Assert.Empty(configs);
+            Assert.Equal(0, kvFetches);
+            Assert.NotNull(bucket.KeyMapper);
+            Assert.Same(bucket, node.Object.Owner);
+        }
+
+        /// <summary>
+        /// The config of bucket "default" on one node. A Couchbase bucket has four vBuckets, or an empty map like a
+        /// new bucket on a server before 7.6.2 (MB-60405). A Memcached bucket has no vBucket map.
+        /// </summary>
+        private static BucketConfig OneNodeBucketConfig(string host, bool map, bool memcached = false)
+        {
+            var config = new BucketConfig
+            {
+                Name = "default",
+                Rev = 1,
+                BucketCapabilities = memcached ? [] : ["cccp"],
+                Nodes = [new Node { Hostname = $"{host}:8091", Ports = new Ports { Direct = 11210 } }],
+                NodesExt = [new NodesExt { Hostname = host, Services = new Services { Kv = 11210 } }]
+            };
+            if (!memcached)
+            {
+                config.VBucketServerMap = new VBucketServerMapDto
+                {
+                    HashAlgorithm = "CRC",
+                    ServerList = [$"{host}:11210"],
+                    VBucketMap = map ? [[0], [0], [0], [0]] : []
+                };
+            }
+
+            config.OnDeserialized();
+            return config;
+        }
+
+        /// <summary>
+        /// Checks that the failed buckets stopped their bootstrapper and their config refresher. Only a failed bucket
+        /// stops its refresher before the fixture is disposed.
+        /// </summary>
+        private static async Task AssertDisposedAsync(BucketOpenFixture fixture, params CouchbaseBucket[] failed)
+        {
+            foreach (var bucket in failed)
+            {
+                Mock.Get(bucket.Bootstrapper).Verify(x => x.Dispose(), Times.Once);
+            }
+
+            await fixture.RefresherStops.WaitForAsync(failed.Length).WaitAsync(Deadline);
+        }
+
+        /// <summary>
+        /// A context that opens real buckets on mock nodes. Each bucket gets a mock bootstrapper.
+        /// </summary>
+        private sealed class BucketOpenFixture : IDisposable
+        {
+            private readonly Mock<IClusterNodeFactory> _nodeFactory = new(MockBehavior.Strict);
+            private readonly Mock<HttpClusterMapBase> _httpClusterMap = new();
+
+            public BucketOpenFixture(TimeProvider clock, params string[] hosts)
+            {
+                var bootstrapperFactory = new Mock<IBootstrapperFactory>();
+                bootstrapperFactory.Setup(x => x.Create(It.IsAny<TimeSpan>()))
+                    .Returns(() => new Mock<IBootstrapper>().Object);
+                var httpClusterMapFactory = new Mock<IHttpClusterMapFactory>();
+                httpClusterMapFactory.Setup(x => x.Create(It.IsAny<ClusterContext>())).Returns(_httpClusterMap.Object);
+                var refresherLogger = new Mock<ILogger<BucketConfigRefresher>>();
+                refresherLogger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+                refresherLogger.Setup(x => x.Log(LogLevel.Debug, It.IsAny<EventId>(),
+                        It.Is<It.IsAnyType>((state, _) => state.ToString() == "The config refresher of default stopped"),
+                        null, It.IsAny<Func<It.IsAnyType, Exception, string>>()))
+                    .Callback(RefresherStops.Increment);
+
+                var options = new ClusterOptions()
+                    .WithConnectionString($"couchbase://{string.Join(",", hosts)}?random_seed_nodes=false")
+                    .WithPasswordAuthentication("username", "password");
+                options.EnableDnsSrvResolution = false;
+                options.ConfigPollFloorInterval = MapFetchInterval;
+                options.KvTimeout = MapWaitTimeout;
+                options.AddClusterService<TimeProvider>(clock);
+                options.AddClusterService(_nodeFactory.Object);
+                options.AddClusterService(ConfigHandler.Object);
+                options.AddClusterService(bootstrapperFactory.Object);
+                options.AddClusterService(httpClusterMapFactory.Object);
+                options.AddClusterService(Logger.Object);
+                options.AddClusterService(refresherLogger.Object);
+                Context = new ClusterContext(new CancellationTokenSource(), options);
+            }
+
+            public ClusterContext Context { get; }
+
+            public Mock<ILogger<ClusterContext>> Logger { get; } = new();
+
+            /// <summary>
+            /// Counts the bucket config refreshers whose loop stopped.
+            /// </summary>
+            public AsyncCounter RefresherStops { get; } = new();
+
+            public Mock<IConfigHandler> ConfigHandler { get; } = new();
+
+            /// <summary>
+            /// Adds a node with no owner, as the cluster bootstrap leaves it. Over HTTP streaming, KV does not serve
+            /// the config.
+            /// </summary>
+            public Mock<IClusterNode> AddUnassignedNode(string host, Func<BucketConfig> fetch, bool httpStreaming = false)
+            {
+                var node = BucketNode(host, fetch, httpStreaming);
+                Context.AddNode(node.Object);
+                return node;
+            }
+
+            /// <summary>
+            /// Sets up the node factory to create and connect a node.
+            /// </summary>
+            public Mock<IClusterNode> SetupNewNode(string host, Func<BucketConfig> fetch)
+            {
+                var node = BucketNode(host, fetch, httpStreaming: false);
+                _nodeFactory.Setup(x => x.CreateAndConnectAsync(node.Object.EndPoint, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(node.Object);
+                return node;
+            }
+
+            /// <summary>
+            /// Sets up the node factory to fail to connect a node after <paramref name="connecting"/> runs.
+            /// </summary>
+            public void SetupFailedConnect(string host, Action connecting) =>
+                _nodeFactory.Setup(x => x.CreateAndConnectAsync(new HostEndpointWithPort(host, 11210),
+                        It.IsAny<CancellationToken>()))
+                    .Returns(() =>
+                    {
+                        connecting();
+                        return Task.FromException<IClusterNode>(new TimeoutException());
+                    });
+
+            /// <summary>
+            /// Sets up the HTTP streaming config of bucket "default" on a host.
+            /// </summary>
+            public void SetupHttpConfig(string host, Func<BucketConfig> fetch) =>
+                _httpClusterMap.Setup(x => x.GetClusterMapAsync("default",
+                        It.Is<HostEndpoint>(e => e.Host == host), It.IsAny<CancellationToken>()))
+                    .Returns(() => Task.FromResult(fetch()));
+
+            private Mock<IClusterNode> BucketNode(string host, Func<BucketConfig> fetch, bool httpStreaming)
+            {
+                var endPoint = new HostEndpointWithPort(host, 11210);
+                var node = new Mock<IClusterNode>();
+                node.SetupAllProperties();
+                node.Setup(x => x.EndPoint).Returns(endPoint);
+                node.Setup(x => x.KeyEndPoints).Returns([endPoint]);
+                node.Setup(x => x.IsAssigned).Returns(() => node.Object.Owner is not null);
+                node.Setup(x => x.BucketName).Returns(() => node.Object.Owner?.Name);
+                if (httpStreaming)
+                {
+                    node.Setup(x => x.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
+                        .ThrowsAsync(new DocumentNotFoundException());
+                    SetupHttpConfig(host, fetch);
+                }
+                else
+                {
+                    node.Setup(x => x.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
+                        .Returns(() => Task.FromResult(fetch()));
+                }
+
+                return node;
+            }
+
+            public void Dispose() => Context.Dispose();
         }
 
         #endregion
@@ -743,10 +1238,6 @@ namespace Couchbase.UnitTests.Core
             Assert.True(context.SupportsPreserveTtl);
         }
 
-        /// <summary>
-        /// Endpoints must differ: ClusterNodeList.Remove matches on EndPoint and BucketName, so nodes
-        /// sharing a default endpoint are indistinguishable and removing one removes both.
-        /// </summary>
         private static IClusterNode NodeSupporting(string host, params ServerFeatures[] features) =>
             Mock.Of<IClusterNode>(node =>
                 node.ServerFeatures == new ServerFeatureSet(features) &&
@@ -1120,36 +1611,1037 @@ namespace Couchbase.UnitTests.Core
 
         #endregion
 
-        private IClusterNode CreateMockedNode(string hostname, int port, NodeAdapter nodeAdapter = null)
-        {
-            var mockConnectionPool = new Mock<IConnectionPool>();
+        #region Nodes that share a host
 
+        // On a local Docker cluster every node has the external host localhost with its own ports.
+        // Nodes with no K/V service then share the endpoint localhost:0.
+
+        [Fact]
+        public async Task BootstrapGlobal_Shared_Host_Creates_A_Node_Per_Map_Node()
+        {
+            var config = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), config);
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, seed.Object)));
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            AssertNodePerMapNode(context, config);
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            Assert.Equal(DockerHost(0), seed.Object.NodesAdapter.CanonicalHostname);
+            Assert.Equal(3, created.Count);
+        }
+
+        // On Capella Private Link every node has the external host of the endpoint. The seed port 11207
+        // leads to any node, and each node has its own K/V port from 11208.
+        [Fact]
+        public async Task BootstrapGlobal_Seed_That_Matches_No_Map_Node_Is_Removed()
+        {
+            const string privateEndpoint = "private-endpoint.ui0cn1dkh45zmrb.cloud.couchbase.com";
+            var config = ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
+                InternalSerializationContext.Default.BucketConfig);
+            var seed = SeedNode(new HostEndpointWithPort(privateEndpoint, 11207), config);
+            var created = new List<IClusterNode>();
+            var options = new ClusterOptions().WithConnectionString($"couchbases://{privateEndpoint}")
+                .WithPasswordAuthentication("username", "password");
+            options.EnableDnsSrvResolution = false;
+            options.AddClusterService(NodeFactory(created, seed.Object));
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            AssertNodePerMapNode(context, config);
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Once);
+            Assert.Equal(3, created.Count);
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_Node_Connect_Fails_Removes_Unmatched_Seed()
+        {
+            const string privateEndpoint = "private-endpoint.ui0cn1dkh45zmrb.cloud.couchbase.com";
+            var config = ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
+                InternalSerializationContext.Default.BucketConfig);
+            var seed = SeedNode(new HostEndpointWithPort(privateEndpoint, 11207), config);
+            var options = new ClusterOptions().WithConnectionString($"couchbases://{privateEndpoint}")
+                .WithPasswordAuthentication("username", "password");
+            options.EnableDnsSrvResolution = false;
+            options.AddClusterService(NodeFactory([], seed.Object, failingHost: config.NodesExt[1].Hostname));
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Once);
+        }
+
+        // The seed is the second map node, so the first map node fails before the loop reaches the seed.
+        [Fact]
+        public async Task BootstrapGlobal_Node_Connect_Fails_Keeps_Seed_Of_A_Later_Map_Node()
+        {
+            var config = DockerConfig(1, DockerNode(1, kv: true), DockerNode(0, kv: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), config);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory([], seed.Object, failingHost: DockerHost(1))));
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Never);
+        }
+
+        [Fact]
+        public async Task ConfigUpdated_Shared_Host_Creates_A_Node_For_A_New_Map_Node()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true)));
+            var hosts = nodes.Select(node => node.NodesAdapter.CanonicalHostname).ToList();
+            var newer = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true), DockerNode(4, search: true));
+
+            await AssertCompleted(context.ConfigUpdatedAsync(newer));
+
+            AssertNodePerMapNode(context, newer);
+            Assert.Single(created);
+            Assert.All(nodes, node => Assert.Contains(context.Nodes, x => ReferenceEquals(x, node)));
+            Assert.Equal(hosts, nodes.Select(node => node.NodesAdapter.CanonicalHostname));
+        }
+
+        [Fact]
+        public async Task ConfigUpdated_Shared_Host_Removes_Only_The_Node_That_Left()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true)));
+            var leaving = nodes.Single(node => node.HasQuery);
+            var staying = nodes.Where(node => node != leaving).ToList();
+            var hosts = staying.Select(node => node.NodesAdapter.CanonicalHostname).ToList();
+            var newer = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(3, search: true));
+
+            await AssertCompleted(context.ConfigUpdatedAsync(newer));
+
+            AssertNodePerMapNode(context, newer);
+            Assert.Empty(created);
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, leaving));
+            Assert.All(staying, node => Assert.Contains(context.Nodes, x => ReferenceEquals(x, node)));
+            Assert.Equal(hosts, staying.Select(node => node.NodesAdapter.CanonicalHostname));
+        }
+
+        // A bucket takes over the global K/V nodes, which changes their bucket name (NCBC-4153).
+        [Fact]
+        public async Task ConfigUpdated_Shared_Host_Finds_Nodes_Owned_By_A_Bucket()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true)));
+            var bucket = Mock.Of<IBucket>(b => b.Name == "default");
+            foreach (var node in nodes.Where(node => node.HasKv))
+            {
+                node.Owner = bucket;
+            }
+
+            var hosts = nodes.Select(node => node.NodesAdapter.CanonicalHostname).ToList();
+            var newer = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true));
+
+            await AssertCompleted(context.ConfigUpdatedAsync(newer));
+
+            AssertNodePerMapNode(context, newer);
+            Assert.Empty(created);
+            Assert.Equal(hosts, nodes.Select(node => node.NodesAdapter.CanonicalHostname));
+        }
+
+        // Nodes with no K/V service never get a bucket owner, so every bucket map looks them up as unassigned nodes.
+        [Fact]
+        public async Task ProcessClusterMap_Shared_Host_Nodes_Keep_Their_Own_Adapters()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true)));
+            var hosts = nodes.Select(node => node.NodesAdapter.CanonicalHostname).ToList();
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+
+            for (ulong rev = 1; rev <= 2; rev++)
+            {
+                var bucketConfig = DockerConfig(rev, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                    DockerNode(2, query: true), DockerNode(3, search: true));
+                bucketConfig.Name = "default";
+                await AssertCompleted(context.ProcessClusterMapAsync(bucket, bucketConfig));
+            }
+
+            Assert.Empty(created);
+            Assert.Equal(4, context.Nodes.Count);
+            Assert.Equal(hosts, nodes.Select(node => node.NodesAdapter.CanonicalHostname));
+        }
+
+        // On cluster_run every node has the host 127.0.0.1 and no alternate address.
+        // Only the management port tells apart the nodes with no K/V service.
+        [Fact]
+        public async Task ProcessClusterMap_Shared_Default_Host_Nodes_Keep_Their_Own_Adapters()
+        {
+            var created = new List<IClusterNode>();
+            var options = new ClusterOptions().WithConnectionString("couchbase://127.0.0.1:12000")
+                .WithPasswordAuthentication("username", "password");
+            options.AddClusterService(NodeFactory(created));
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+            var nodes = AddGlobalNodes(context, ClusterRunConfig(1, BucketConfig.GlobalBucketName));
+            Assert.Equal(new[] { 12000, 12002, 0, 0 }, nodes.Select(node => node.EndPoint.Port));
+            var query = nodes[2];
+            var search = nodes[3];
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+
+            for (ulong rev = 1; rev <= 2; rev++)
+            {
+                await AssertCompleted(context.ProcessClusterMapAsync(bucket, ClusterRunConfig(rev, "default")));
+            }
+
+            Assert.Empty(created);
+            Assert.Equal(4, context.Nodes.Count);
+            Assert.Equal((9002, true, false), (query.NodesAdapter.MgmtApi, query.HasQuery, query.HasSearch));
+            Assert.Equal((9003, false, true), (search.NodesAdapter.MgmtApi, search.HasQuery, search.HasSearch));
+            var kept = DiagnosticsReportProvider.NewestPerNode(context.Nodes).Select(host => host.Node).ToList();
+            Assert.Contains(kept, node => ReferenceEquals(node, query));
+            Assert.Contains(kept, node => ReferenceEquals(node, search));
+        }
+
+        [Fact]
+        public async Task ProcessClusterMap_New_Node_Select_Bucket_Fails_Disposes_The_Node()
+        {
+            var failedKvPort = 12002;
+            var failingPool = FailingSelectPool();
+            var created = new List<IClusterNode>();
+            var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter, CancellationToken _) =>
+                {
+                    var pool = endPoint.Port == failedKvPort && created.Count(n => n.EndPoint.Equals(endPoint)) == 0
+                        ? failingPool.Object
+                        : null;
+                    var node = CreateGlobalNode(endPoint, nodeAdapter, pool);
+                    created.Add(node);
+                    return Task.FromResult(node);
+                });
+            var options = new ClusterOptions().WithConnectionString("couchbase://127.0.0.1:12000")
+                .WithPasswordAuthentication("username", "password");
+            options.AddClusterService(factory.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+
+            await Assert.ThrowsAsync<SocketException>(() =>
+                AssertCompleted(context.ProcessClusterMapAsync(bucket, ClusterRunBucketConfig(1))));
+
+            var failed = created.Single(node => node.EndPoint.Port == failedKvPort);
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, failed));
+            failingPool.Verify(pool => pool.Dispose(), Times.Once);
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, ClusterRunBucketConfig(1)));
+
+            Assert.Equal(4, context.Nodes.Count);
+            var fresh = context.Nodes.Single(node => node.EndPoint.Port == failedKvPort);
+            Assert.NotSame(failed, fresh);
+            Assert.Same(bucket, fresh.Owner);
+        }
+
+        [Fact]
+        public async Task ProcessClusterMap_Unassigned_Node_Select_Bucket_Fails_Removes_And_Disposes_The_Node()
+        {
+            var failedKvPort = 12002;
+            var failingPool = FailingSelectPool();
+            var created = new List<IClusterNode>();
+            var options = new ClusterOptions().WithConnectionString("couchbase://127.0.0.1:12000")
+                .WithPasswordAuthentication("username", "password");
+            options.AddClusterService(NodeFactory(created));
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+            var nodes = AddGlobalNodes(context, ClusterRunConfig(1, BucketConfig.GlobalBucketName),
+                endPoint => endPoint.Port == failedKvPort ? failingPool.Object : null);
+            var failed = nodes.Single(node => node.EndPoint.Port == failedKvPort);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+
+            await Assert.ThrowsAsync<SocketException>(() =>
+                AssertCompleted(context.ProcessClusterMapAsync(bucket, ClusterRunBucketConfig(1))));
+
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, failed));
+            failingPool.Verify(pool => pool.Dispose(), Times.Once);
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, ClusterRunBucketConfig(1)));
+
+            Assert.Equal(4, context.Nodes.Count);
+            var fresh = Assert.Single(created);
+            Assert.Equal(failedKvPort, fresh.EndPoint.Port);
+            Assert.Same(bucket, fresh.Owner);
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, fresh));
+        }
+
+        private static Mock<IConnectionPool> FailingSelectPool()
+        {
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.SelectBucketAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new SocketException((int)SocketError.ConnectionReset));
+            return pool;
+        }
+
+        private static BucketConfig ClusterRunBucketConfig(ulong rev)
+        {
+            var config = ClusterRunConfig(rev, "default");
+            config.VBucketServerMap = new VBucketServerMapDto
+            {
+                HashAlgorithm = "CRC",
+                NumReplicas = 1,
+                ServerList = ["127.0.0.1:12000", "127.0.0.1:12002"],
+                VBucketMap = [[0, 1], [1, 0]]
+            };
+            return config;
+        }
+
+        private static string DockerHost(int index) => $"172.18.0.{index + 2}";
+
+        private static int DockerKvPort(int index) => 32010 + 100 * index;
+
+        private static NodesExt DockerNode(int index, bool kv = false, bool query = false, bool search = false)
+        {
+            var portBase = 32000 + 100 * index;
+            return new NodesExt
+            {
+                Hostname = DockerHost(index),
+                Services = new Services
+                {
+                    Mgmt = 8091, Kv = kv ? 11210 : 0, N1Ql = query ? 8093 : 0, Fts = search ? 8094 : 0
+                },
+                AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [NetworkResolution.External] = new()
+                    {
+                        Hostname = "localhost",
+                        Ports = new Services
+                        {
+                            Mgmt = portBase + 91,
+                            Kv = kv ? DockerKvPort(index) : 0,
+                            N1Ql = query ? portBase + 93 : 0,
+                            Fts = search ? portBase + 94 : 0
+                        }
+                    }
+                }
+            };
+        }
+
+        private static BucketConfig DockerConfig(ulong rev, params NodesExt[] nodes)
+        {
+            var config = new BucketConfig { Rev = rev, NodesExt = nodes.ToList() };
+            config.OnDeserialized();
+            return config;
+        }
+
+        /// <summary>
+        /// Two K/V nodes, a query node and a search node, all on 127.0.0.1 with their own ports.
+        /// </summary>
+        private static BucketConfig ClusterRunConfig(ulong rev, string name)
+        {
+            NodesExt[] nodes =
+            [
+                ClusterRunNode(0, kv: true), ClusterRunNode(1, kv: true),
+                ClusterRunNode(2, query: true), ClusterRunNode(3, search: true)
+            ];
+            var config = DockerConfig(rev, nodes);
+            config.Name = name;
+
+            // With no alternate address, a bucket map node keeps its K/V port only if nodes lists it.
+            config.Nodes = nodes.Where(node => node.Services.Kv > 0)
+                .Select(node => new Node { Hostname = $"{node.Hostname}:{node.Services.Mgmt}" })
+                .ToList();
+            return config;
+        }
+
+        private static NodesExt ClusterRunNode(int index, bool kv = false, bool query = false, bool search = false) =>
+            new()
+            {
+                Hostname = "127.0.0.1",
+                Services = new Services
+                {
+                    Mgmt = 9000 + index,
+                    Kv = kv ? 12000 + 2 * index : 0,
+                    N1Ql = query ? 9499 - index : 0,
+                    Fts = search ? 9200 + index : 0
+                }
+            };
+
+        private static ClusterOptions DockerOptions(IClusterNodeFactory nodeFactory)
+        {
+            var options = new ClusterOptions().WithConnectionString($"couchbase://localhost:{DockerKvPort(0)}")
+                .WithPasswordAuthentication("username", "password");
+            options.NetworkResolution = NetworkResolution.External;
+            options.AddClusterService(nodeFactory);
+            return options;
+        }
+
+        private static Mock<IClusterNode> SeedNode(HostEndpointWithPort endPoint, BucketConfig config)
+        {
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(endPoint);
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(config);
+            return seed;
+        }
+
+        private static IClusterNodeFactory NodeFactory(List<IClusterNode> created, IClusterNode seed = null,
+            string failingHost = null, string gatedHost = null, Task connectGate = null)
+        {
+            var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            if (seed != null)
+            {
+                factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(seed);
+            }
+
+            factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter, CancellationToken _) =>
+                {
+                    if (failingHost != null && nodeAdapter.CanonicalHostname == failingHost)
+                    {
+                        return Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused));
+                    }
+
+                    if (gatedHost != null && nodeAdapter.CanonicalHostname == gatedHost)
+                    {
+                        return CreateAfterAsync(connectGate, endPoint, nodeAdapter, created);
+                    }
+
+                    var node = CreateGlobalNode(endPoint, nodeAdapter);
+                    created.Add(node);
+                    return Task.FromResult(node);
+                });
+            return factory.Object;
+        }
+
+        private static async Task<IClusterNode> CreateAfterAsync(Task gate, HostEndpointWithPort endPoint,
+            NodeAdapter nodeAdapter, List<IClusterNode> created)
+        {
+            await gate.ConfigureAwait(false);
+            var node = CreateGlobalNode(endPoint, nodeAdapter);
+            created.Add(node);
+            return node;
+        }
+
+        private static List<IClusterNode> AddGlobalNodes(ClusterContext context, BucketConfig config,
+            Func<HostEndpointWithPort, IConnectionPool> connectionPools = null)
+        {
+            context.GlobalConfig = config;
+            var nodes = config.GetNodes()
+                .Select(nodeAdapter =>
+                {
+                    var endPoint = HostEndpointWithPort.Create(nodeAdapter, context.ClusterOptions);
+                    return CreateGlobalNode(endPoint, nodeAdapter, connectionPools?.Invoke(endPoint));
+                })
+                .ToList();
+            nodes.ForEach(context.AddNode);
+            return nodes;
+        }
+
+        /// <summary>
+        /// Asserts one node per map node, at the endpoint of that map node and with its adapter.
+        /// </summary>
+        private static void AssertNodePerMapNode(ClusterContext context, BucketConfig config)
+        {
+            var expected = config.GetNodes()
+                .Select(nodeAdapter => (Host: nodeAdapter.CanonicalHostname,
+                    EndPoint: HostEndpointWithPort.Create(nodeAdapter, context.ClusterOptions)))
+                .OrderBy(node => node.Host, StringComparer.Ordinal)
+                .ToList();
+            var actual = context.Nodes
+                .Select(node => (Host: node.NodesAdapter?.CanonicalHostname, node.EndPoint))
+                .OrderBy(node => node.Host, StringComparer.Ordinal)
+                .ToList();
+            Assert.Equal(expected, actual);
+        }
+
+        /// <summary>
+        /// Every dependency is a mock that completes at once, so the call must be complete when it returns.
+        /// This bounds the await with no clock.
+        /// </summary>
+        private static Task AssertCompleted(Task task)
+        {
+            Assert.True(task.IsCompleted, "The call waits on something that no mock completes.");
+            return task;
+        }
+
+        #endregion
+
+        #region Nodes with no owner (NCBC-4423)
+
+        // No bucket owns a node with no K/V service. Once buckets own every K/V node no cluster config arrives, so the
+        // bucket configs must remove it.
+        [Fact]
+        public async Task ProcessClusterMap_Node_With_No_Kv_Left_The_Map_Is_Removed()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true)));
+            var query = nodes.Single(node => node.HasQuery);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true))));
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, query));
+            Assert.Throws<ServiceNotAvailableException>(() => context.GetRandomNodeForService(ServiceType.Query));
+            Assert.Empty(created);
+        }
+
+        // The second bucket lags, so its older config still lists the query node that a newer config removed.
+        [Fact]
+        public async Task ProcessClusterMap_Lagging_Bucket_Creates_No_Node_With_No_Kv_And_Takes_No_Lock()
+        {
+            var created = new List<IClusterNode>();
+            var connectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, gatedHost: DockerHost(3), connectGate: connectGate.Task)));
+            AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            using var lagging = new LateBucket("lagging", context, Task.CompletedTask, new AsyncCounter());
+            NodesExt[] WithQuery() => [DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true)];
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, BucketDockerConfig(1, WithQuery())));
+            await AssertCompleted(context.ProcessClusterMapAsync(lagging, BucketDockerConfig(1, WithQuery(), "lagging")));
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(3, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+            Assert.DoesNotContain(context.Nodes, node => node.HasQuery);
+            var nodeCount = context.Nodes.Count;
+            var createdCount = created.Count;
+
+            // The cluster config holds the config lock while the new search node connects.
+            var clusterUpdate = context.ConfigUpdatedAsync(DockerConfig(4, DockerNode(0, kv: true),
+                DockerNode(1, kv: true), DockerNode(3, search: true)));
+            try
+            {
+                Assert.False(clusterUpdate.IsCompleted);
+
+                await AssertCompleted(context.ProcessClusterMapAsync(lagging, BucketDockerConfig(2, WithQuery(), "lagging")));
+
+                Assert.DoesNotContain(context.Nodes, node => node.HasQuery);
+                Assert.Equal(nodeCount, context.Nodes.Count);
+                Assert.Equal(createdCount, created.Count);
+            }
+            finally
+            {
+                connectGate.TrySetResult(true);
+            }
+
+            await clusterUpdate.WaitAsync(Deadline);
+        }
+
+        [Fact]
+        public async Task ProcessClusterMap_Bucket_Config_Older_Than_Cluster_Config_Keeps_Its_New_Node()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+
+            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(5, DockerNode(0, kv: true),
+                DockerNode(1, kv: true), DockerNode(2, query: true))));
+            var query = Assert.Single(created);
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(4, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, query));
+            Assert.Same(query, context.GetRandomNodeForService(ServiceType.Query));
+        }
+
+        [Fact]
+        public async Task ConfigUpdated_Cluster_Config_Older_Than_A_Bucket_Config_Is_Skipped()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(5, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+            Assert.DoesNotContain(context.Nodes, node => node.HasQuery);
+
+            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(4, DockerNode(0, kv: true),
+                DockerNode(1, kv: true), DockerNode(2, query: true))));
+
+            Assert.DoesNotContain(context.Nodes, node => node.HasQuery);
+            Assert.Empty(created);
+
+            var equal = DockerConfig(5, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            await AssertCompleted(context.ConfigUpdatedAsync(equal));
+
+            Assert.Same(equal, context.GlobalConfig);
+        }
+
+        // A DNS SRV move can reach a cluster with lower revisions. The bootstrap replaces the cluster view.
+        [Fact]
+        public async Task BootstrapGlobal_To_Lower_Revisions_Lets_Bucket_Configs_Remove_Nodes_Again()
+        {
+            var clusterConfig = DockerConfig(100, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true));
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort("localhost", DockerKvPort(0)));
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => clusterConfig);
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, seed.Object)));
+            await AssertCompleted(context.BootstrapGlobalAsync());
+            context.RemoveAllNodes();
+
+            clusterConfig = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true));
+            await AssertCompleted(context.BootstrapGlobalAsync());
+            var query = Assert.Single(context.Nodes, node => node.HasQuery);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(3, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, query));
+        }
+
+        // The config drops the query node and adds a search node that fails to connect.
+        [Fact]
+        public async Task ProcessClusterMap_New_Node_Fails_To_Connect_Still_Removes_The_Node_That_Left()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, failingHost: DockerHost(3))));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true)));
+            var query = nodes.Single(node => node.HasQuery);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true))));
+
+            await Assert.ThrowsAsync<SocketException>(() => AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(3, search: true)))));
+
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, query));
+            Assert.Empty(created);
+        }
+
+        // The bucket's nodes list lacks node 2, as for a K/V node that joined and serves no vBucket yet. The bucket map
+        // then leaves it out, but nodesExt still lists it.
+        [Fact]
+        public async Task ProcessClusterMap_Node_Listed_Only_In_NodesExt_Is_Kept()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, kv: true), DockerNode(3, query: true), DockerNode(4, search: true)));
+            var joining = nodes[2];
+            var query = nodes[3];
+            var search = nodes[4];
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, ServedByTwoNodes(BucketDockerConfig(1,
+                DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, kv: true), DockerNode(3, query: true),
+                DockerNode(4, search: true)))));
+
+            var incoming = ServedByTwoNodes(BucketDockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, kv: true), DockerNode(3, query: true)));
+            Assert.DoesNotContain(incoming.GetNodes(), nodeAdapter => nodeAdapter.CanonicalHostname == DockerHost(2));
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, incoming));
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, joining));
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, query));
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, search));
+            Assert.Empty(created);
+        }
+
+        // A bootstrap adds its seed before any map entry matches it, and then uses it.
+        [Fact]
+        public async Task ProcessClusterMap_Node_With_No_Owner_And_No_Adapter_Is_Kept()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true)));
+            var seed = CreateGlobalNode(new HostEndpointWithPort("10.0.0.9", 11210), nodeAdapter: null);
+            context.AddNode(seed);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed));
+            Assert.Empty(created);
+        }
+
+        // The cluster config connects a new query node. A newer bucket config without that node applies meanwhile.
+        [Fact]
+        public async Task ConfigUpdated_New_Node_That_A_Newer_Config_Dropped_During_The_Connect_Is_Removed()
+        {
+            var created = new List<IClusterNode>();
+            var connectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created, gatedHost: PlainHost(2), connectGate: connectGate.Task)));
+            AddGlobalNodes(context, DockerConfig(10, PlainNode(0, kv: true), PlainNode(1, kv: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                PlainBucketConfig(10, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+
+            var clusterUpdate = context.ConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
+                PlainNode(1, kv: true), PlainNode(2, query: true)));
+            try
+            {
+                Assert.False(clusterUpdate.IsCompleted);
+                await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                    PlainBucketConfig(13, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+            }
+            finally
+            {
+                connectGate.TrySetResult(true);
+            }
+
+            await clusterUpdate.WaitAsync(Deadline);
+
+            Assert.DoesNotContain(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+        }
+
+        // As above, but the newer bucket config lists the node. It waits for the config lock, as the node is missing.
+        [Fact]
+        public async Task ConfigUpdated_New_Node_That_A_Newer_Config_Lists_During_The_Connect_Is_Kept_Once()
+        {
+            var created = new List<IClusterNode>();
+            var connectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created, gatedHost: PlainHost(2), connectGate: connectGate.Task)));
+            AddGlobalNodes(context, DockerConfig(10, PlainNode(0, kv: true), PlainNode(1, kv: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                PlainBucketConfig(10, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+
+            var clusterUpdate = context.ConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
+                PlainNode(1, kv: true), PlainNode(2, query: true)));
+            var bucketUpdate = context.ProcessClusterMapAsync(bucket, PlainBucketConfig(13, "default",
+                PlainNode(0, kv: true), PlainNode(1, kv: true), PlainNode(2, query: true)));
+            try
+            {
+                Assert.False(clusterUpdate.IsCompleted);
+                Assert.False(bucketUpdate.IsCompleted);
+            }
+            finally
+            {
+                connectGate.TrySetResult(true);
+            }
+
+            await clusterUpdate.WaitAsync(Deadline);
+            await bucketUpdate.WaitAsync(Deadline);
+
+            Assert.Single(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+            Assert.Single(created, node => node.EndPoint.Host == PlainHost(2));
+        }
+
+        // A bucket config connects a new query node. A newer config of another bucket without that node applies meanwhile.
+        [Fact]
+        public async Task ProcessClusterMap_New_Node_That_A_Newer_Config_Dropped_During_The_Connect_Is_Removed()
+        {
+            var created = new List<IClusterNode>();
+            var connectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created, gatedHost: PlainHost(2), connectGate: connectGate.Task)));
+            AddGlobalNodes(context, DockerConfig(10, PlainNode(0, kv: true), PlainNode(1, kv: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            using var other = new LateBucket("other", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                PlainBucketConfig(10, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+            await AssertCompleted(context.ProcessClusterMapAsync(other,
+                PlainBucketConfig(10, "other", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+
+            var bucketUpdate = context.ProcessClusterMapAsync(bucket, PlainBucketConfig(11, "default",
+                PlainNode(0, kv: true), PlainNode(1, kv: true), PlainNode(2, query: true)));
+            try
+            {
+                Assert.False(bucketUpdate.IsCompleted);
+                await AssertCompleted(context.ProcessClusterMapAsync(other,
+                    PlainBucketConfig(12, "other", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+            }
+            finally
+            {
+                connectGate.TrySetResult(true);
+            }
+
+            await bucketUpdate.WaitAsync(Deadline);
+
+            Assert.DoesNotContain(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+        }
+
+        [Fact]
+        public async Task ProcessClusterMap_Memcached_Config_Neither_Removes_Nor_Moves_The_View()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true),
+                PlainNode(2, query: true)));
+            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(5, PlainNode(0, kv: true),
+                PlainNode(1, kv: true), PlainNode(2, query: true))));
+            using var memcached = new LateBucket("cache", context, Task.CompletedTask, new AsyncCounter(),
+                bucketType: BucketType.Memcached);
+
+            await AssertCompleted(context.ProcessClusterMapAsync(memcached,
+                PlainBucketConfig(9, "cache", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+
+            Assert.Contains(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+
+            // The view stayed at rev 5, so a cluster config at rev 7 still applies.
+            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(7, PlainNode(0, kv: true),
+                PlainNode(1, kv: true), PlainNode(2, query: true), PlainNode(3, query: true))));
+
+            Assert.Contains(context.Nodes, node => node.EndPoint.Host == PlainHost(3));
+        }
+
+        // The bucket config needs the lock for a new K/V node. A newer cluster config takes the lock first.
+        [Fact]
+        public async Task ProcessClusterMap_Config_That_Became_Older_While_Waiting_Keeps_The_Cluster_Nodes()
+        {
+            var created = new List<IClusterNode>();
+            var connectGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created, gatedHost: PlainHost(2), connectGate: connectGate.Task)));
+            AddGlobalNodes(context, DockerConfig(10, PlainNode(0, kv: true), PlainNode(1, kv: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                PlainBucketConfig(10, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+
+            var clusterUpdate = context.ConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
+                PlainNode(1, kv: true), PlainNode(2, query: true)));
+            var bucketUpdate = context.ProcessClusterMapAsync(bucket, PlainBucketConfig(11, "default",
+                PlainNode(0, kv: true), PlainNode(1, kv: true), PlainNode(3, kv: true)));
+            try
+            {
+                Assert.False(clusterUpdate.IsCompleted);
+                Assert.False(bucketUpdate.IsCompleted);
+            }
+            finally
+            {
+                connectGate.TrySetResult(true);
+            }
+
+            await clusterUpdate.WaitAsync(Deadline);
+            await bucketUpdate.WaitAsync(Deadline);
+
+            Assert.Single(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+            Assert.Single(context.Nodes, node => node.EndPoint.Host == PlainHost(3));
+        }
+
+        [Fact]
+        public async Task ProcessClusterMap_Forced_Config_At_A_Lower_Revision_Removes_And_Becomes_The_View()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true),
+                PlainNode(2, query: true), PlainNode(3, query: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(20, PlainNode(0, kv: true),
+                PlainNode(1, kv: true), PlainNode(2, query: true), PlainNode(3, query: true))));
+
+            var forced = PlainBucketConfig(5, "default", PlainNode(0, kv: true), PlainNode(1, kv: true),
+                PlainNode(3, query: true));
+            forced.IgnoreRev = true;
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, forced));
+
+            Assert.DoesNotContain(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+
+            // The view is now rev 5, so a config at rev 6 removes a node it does not list.
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                PlainBucketConfig(6, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+
+            Assert.DoesNotContain(context.Nodes, node => node.EndPoint.Host == PlainHost(3));
+            Assert.Empty(created);
+        }
+
+        [Fact]
+        public async Task ProcessClusterMap_Older_Config_Creates_And_Owns_A_New_Kv_Node()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(20, PlainNode(0, kv: true),
+                PlainNode(1, kv: true))));
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, PlainBucketConfig(10, "default",
+                PlainNode(0, kv: true), PlainNode(1, kv: true), PlainNode(2, kv: true))));
+
+            var node = Assert.Single(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+            Assert.Same(bucket, node.Owner);
+            Assert.Single(created);
+        }
+
+        // The query node moved to a new external host. The map entry has its node id at the new endpoint.
+        [Fact]
+        public async Task ProcessClusterMap_Node_With_No_Owner_That_Moved_Is_Replaced()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created)));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true)));
+            var query = nodes.Single(node => node.HasQuery);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true))));
+
+            var moved = BucketDockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true));
+            moved.NodesExt[2].AlternateAddresses[NetworkResolution.External].Hostname = "query-2.example.com";
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, moved));
+
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, query));
+            Assert.Single(context.Nodes, node => node.EndPoint.Host == "query-2.example.com");
+        }
+
+        // The bucket map comes from the nodes list when nodesExt is shorter, so its entries have no node id.
+        [Fact]
+        public async Task ProcessClusterMap_Node_Listed_In_A_Shorter_NodesExt_Is_Kept()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true),
+                PlainNode(2, query: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, PlainBucketConfig(1, "default",
+                PlainNode(0, kv: true), PlainNode(1, kv: true), PlainNode(2, query: true))));
+
+            var incoming = PlainBucketConfig(2, "default", PlainNode(0, kv: true), PlainNode(1, kv: true),
+                PlainNode(2, query: true));
+            incoming.Nodes.Add(new Node { Hostname = $"{PlainHost(5)}:8091" });
+            incoming.Nodes.Add(new Node { Hostname = $"{PlainHost(6)}:8091" });
+            Assert.True(incoming.NodesExt.Count < incoming.Nodes.Count);
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, incoming));
+
+            Assert.Contains(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+        }
+
+        [Fact]
+        public async Task ConfigUpdated_Cluster_Config_Older_Than_A_Lock_Free_Bucket_Config_Is_Skipped()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created)));
+            AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true)));
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                PlainBucketConfig(1, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+
+            // Every node of this config has its node already, so it takes the path with no lock.
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                PlainBucketConfig(8, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
+            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(6, PlainNode(0, kv: true),
+                PlainNode(1, kv: true), PlainNode(2, query: true))));
+
+            Assert.DoesNotContain(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
+            Assert.Empty(created);
+        }
+
+        private static string PlainHost(int index) => $"10.1.0.{index + 2}";
+
+        /// <summary>
+        /// A node on the default network, with no alternate address.
+        /// </summary>
+        private static NodesExt PlainNode(int index, bool kv = false, bool query = false) =>
+            new()
+            {
+                Hostname = PlainHost(index),
+                Services = new Services { Mgmt = 8091, Kv = kv ? 11210 : 0, N1Ql = query ? 8093 : 0 }
+            };
+
+        /// <summary>
+        /// A bucket config whose nodes list has the K/V nodes, as the server sends it.
+        /// </summary>
+        private static BucketConfig PlainBucketConfig(ulong rev, string name, params NodesExt[] nodes)
+        {
+            var config = BucketDockerConfig(rev, nodes, name);
+            config.Nodes = nodes.Where(node => node.Services.Kv > 0)
+                .Select(node => new Node { Hostname = $"{node.Hostname}:8091" })
+                .ToList();
+            return config;
+        }
+
+        private static ClusterOptions PlainOptions(IClusterNodeFactory nodeFactory)
+        {
+            var options = new ClusterOptions().WithConnectionString($"couchbase://{PlainHost(0)}")
+                .WithPasswordAuthentication("username", "password");
+            options.AddClusterService(nodeFactory);
+            return options;
+        }
+
+        /// <summary>
+        /// Lists only nodes 0 and 1 in the bucket's nodes list.
+        /// </summary>
+        private static BucketConfig ServedByTwoNodes(BucketConfig config)
+        {
+            config.Nodes = [new Node { Hostname = $"{DockerHost(0)}:8091" }, new Node { Hostname = $"{DockerHost(1)}:8091" }];
+            return config;
+        }
+
+        private static BucketConfig BucketDockerConfig(ulong rev, params NodesExt[] nodes) =>
+            BucketDockerConfig(rev, nodes, "default");
+
+        private static BucketConfig BucketDockerConfig(ulong rev, NodesExt[] nodes, string name)
+        {
+            var config = DockerConfig(rev, nodes);
+            config.Name = name;
+            return config;
+        }
+
+        #endregion
+
+        private static IClusterNode CreateGlobalNode(HostEndpointWithPort endPoint, NodeAdapter nodeAdapter,
+            IConnectionPool connectionPool = null)
+        {
             var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
             mockConnectionPoolFactory
                 .Setup(m => m.Create(It.IsAny<ClusterNode>()))
-                .Returns(mockConnectionPool.Object);
+                .Returns(connectionPool ?? new Mock<IConnectionPool>().Object);
 
+            return new ClusterNode(new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), mockConnectionPoolFactory.Object,
+                new Mock<ILogger<ClusterNode>>().Object,
+                new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
+                new Mock<ICircuitBreaker>().Object,
+                new Mock<ISaslMechanismFactory>().Object,
+                new Redactor(RedactionLevel.None),
+                endPoint,
+                nodeAdapter,
+                NoopRequestTracer.Instance,
+                new Mock<IOperationConfigurator>().Object
+            );
+        }
+
+        private IClusterNode CreateMockedNode(string hostname, int port, NodeAdapter nodeAdapter = null)
+        {
             nodeAdapter ??= new NodeAdapter
             {
                 Hostname = hostname,
                 KeyValue = port
             };
 
-            var clusterNode = new ClusterNode(new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), mockConnectionPoolFactory.Object,
-                new Mock<ILogger<ClusterNode>>().Object,
-                new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
-                new Mock<ICircuitBreaker>().Object,
-                new Mock<ISaslMechanismFactory>().Object,
-                new Redactor(RedactionLevel.None),
-                new HostEndpointWithPort(hostname, port),
-                nodeAdapter,
-                NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object
-            )
-            {
-                Owner = new FakeBucket("default", new ClusterOptions().WithPasswordAuthentication("username", "password"))
-            };
-
+            var clusterNode = CreateGlobalNode(new HostEndpointWithPort(hostname, port), nodeAdapter);
+            clusterNode.Owner = new FakeBucket("default", new ClusterOptions().WithPasswordAuthentication("username", "password"));
             return clusterNode;
         }
 

@@ -350,6 +350,77 @@ namespace Couchbase.Extensions.DependencyInjection.UnitTests
             Assert.Equal(2006, options2.MaxKvConnections);
         }
 
+
+        [Fact]
+        public void AddKeyedCouchbase_WithOptionsNoLogger_UsesTheDILogger()
+        {
+            // Arrange
+
+            var logger = new NullLoggerFactory();
+
+            var services = new ServiceCollection()
+                .AddSingleton<ILoggerFactory>(logger);
+
+            //  Act
+
+            services.AddKeyedCouchbase("foo", _ => { });
+
+            // Assert
+
+            var provider = services.BuildServiceProvider();
+            var options = provider.GetRequiredService<IOptionsMonitor<ClusterOptions>>().Get("foo");
+
+            Assert.Same(logger, options.Logging);
+        }
+
+        [Fact]
+        public void AddKeyedCouchbase_WithOptionsWithLogger_OverridesTheDILogger()
+        {
+            // Arrange
+
+            var services = new ServiceCollection()
+                .AddSingleton<ILoggerFactory>(new NullLoggerFactory());
+
+            var overrideLogger = Mock.Of<ILoggerFactory>();
+
+            //  Act
+
+            services.AddKeyedCouchbase("foo", options => options.WithLogging(overrideLogger));
+
+            // Assert
+
+            var provider = services.BuildServiceProvider();
+            var options = provider.GetRequiredService<IOptionsMonitor<ClusterOptions>>().Get("foo");
+
+            Assert.Same(overrideLogger, options.Logging);
+        }
+
+        [Fact]
+        public void AddCouchbase_UnkeyedAndTwoKeyed_AllUseTheDILogger()
+        {
+            // Arrange
+
+            var logger = new NullLoggerFactory();
+
+            var services = new ServiceCollection()
+                .AddSingleton<ILoggerFactory>(logger);
+
+            //  Act
+
+            services.AddCouchbase(_ => { });
+            services.AddKeyedCouchbase("foo", _ => { });
+            services.AddKeyedCouchbase("bar", _ => { });
+
+            // Assert
+
+            var provider = services.BuildServiceProvider();
+            var monitor = provider.GetRequiredService<IOptionsMonitor<ClusterOptions>>();
+
+            Assert.Same(logger, provider.GetRequiredService<IOptions<ClusterOptions>>().Value.Logging);
+            Assert.Same(logger, monitor.Get("foo").Logging);
+            Assert.Same(logger, monitor.Get("bar").Logging);
+        }
+
         #endregion
 
         #region AddCouchbaseBucket
