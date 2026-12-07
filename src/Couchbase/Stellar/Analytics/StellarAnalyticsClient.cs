@@ -66,8 +66,7 @@ internal class StellarAnalyticsClient : AnalyticsService.AnalyticsServiceClient,
             Priority = opts.Priority == -1,
             ScanConsistency = opts.ScanConsistency.ToProtoScanConsistency()
         };
-        if (opts.BucketName != null) analyticsRequest.BucketName = opts.BucketName;
-        if (opts.ScopeName != null) analyticsRequest.ScopeName = opts.ScopeName;
+        if (opts.ScopeName != null) analyticsRequest.AnalyticsScopeName = opts.ScopeName;
         if (opts.ClientContextId != null) analyticsRequest.ClientContextId = opts.ClientContextId;
 
         var stellarRequest = new StellarRequest

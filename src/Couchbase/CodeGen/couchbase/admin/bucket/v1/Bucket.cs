@@ -26,9 +26,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           string.Concat(
             "CiZjb3VjaGJhc2UvYWRtaW4vYnVja2V0L3YxL2J1Y2tldC5wcm90bxIZY291",
             "Y2hiYXNlLmFkbWluLmJ1Y2tldC52MRoYY291Y2hiYXNlL2t2L3YxL2t2LnBy",
-            "b3RvIhQKEkxpc3RCdWNrZXRzUmVxdWVzdCLMBQoTTGlzdEJ1Y2tldHNSZXNw",
+            "b3RvIhQKEkxpc3RCdWNrZXRzUmVxdWVzdCK8BwoTTGlzdEJ1Y2tldHNSZXNw",
             "b25zZRJGCgdidWNrZXRzGAEgAygLMjUuY291Y2hiYXNlLmFkbWluLmJ1Y2tl",
-            "dC52MS5MaXN0QnVja2V0c1Jlc3BvbnNlLkJ1Y2tldBrsBAoGQnVja2V0EhMK",
+            "dC52MS5MaXN0QnVja2V0c1Jlc3BvbnNlLkJ1Y2tldBrcBgoGQnVja2V0EhMK",
             "C2J1Y2tldF9uYW1lGAEgASgJEhUKDWZsdXNoX2VuYWJsZWQYAiABKAgSFAoM",
             "cmFtX3F1b3RhX21iGAMgASgEEhQKDG51bV9yZXBsaWNhcxgEIAEoDRIXCg9y",
             "ZXBsaWNhX2luZGV4ZXMYBSABKAgSOgoLYnVja2V0X3R5cGUYBiABKA4yJS5j",
@@ -41,119 +41,202 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
             "D3N0b3JhZ2VfYmFja2VuZBgLIAEoDjIpLmNvdWNoYmFzZS5hZG1pbi5idWNr",
             "ZXQudjEuU3RvcmFnZUJhY2tlbmRIAYgBARJTChhjb25mbGljdF9yZXNvbHV0",
             "aW9uX3R5cGUYDCABKA4yMS5jb3VjaGJhc2UuYWRtaW4uYnVja2V0LnYxLkNv",
-            "bmZsaWN0UmVzb2x1dGlvblR5cGVCGwoZX21pbmltdW1fZHVyYWJpbGl0eV9s",
-            "ZXZlbEISChBfc3RvcmFnZV9iYWNrZW5kIsEGChNDcmVhdGVCdWNrZXRSZXF1",
-            "ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEjoKC2J1Y2tldF90eXBlGAIgASgO",
-            "MiUuY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5CdWNrZXRUeXBlEhkKDHJh",
-            "bV9xdW90YV9tYhgDIAEoBEgAiAEBEhkKDG51bV9yZXBsaWNhcxgEIAEoDUgB",
-            "iAEBEhoKDWZsdXNoX2VuYWJsZWQYBSABKAhIAogBARIcCg9yZXBsaWNhX2lu",
-            "ZGV4ZXMYBiABKAhIA4gBARJDCg1ldmljdGlvbl9tb2RlGAcgASgOMicuY291",
-            "Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5FdmljdGlvbk1vZGVIBIgBARIcCg9t",
-            "YXhfZXhwaXJ5X3NlY3MYCCABKA1IBYgBARJJChBjb21wcmVzc2lvbl9tb2Rl",
-            "GAkgASgOMiouY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5Db21wcmVzc2lv",
-            "bk1vZGVIBogBARJHChhtaW5pbXVtX2R1cmFiaWxpdHlfbGV2ZWwYCiABKA4y",
-            "IC5jb3VjaGJhc2Uua3YudjEuRHVyYWJpbGl0eUxldmVsSAeIAQESRwoPc3Rv",
-            "cmFnZV9iYWNrZW5kGAsgASgOMikuY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52",
-            "MS5TdG9yYWdlQmFja2VuZEgIiAEBElgKGGNvbmZsaWN0X3Jlc29sdXRpb25f",
-            "dHlwZRgMIAEoDjIxLmNvdWNoYmFzZS5hZG1pbi5idWNrZXQudjEuQ29uZmxp",
-            "Y3RSZXNvbHV0aW9uVHlwZUgJiAEBQg8KDV9yYW1fcXVvdGFfbWJCDwoNX251",
-            "bV9yZXBsaWNhc0IQCg5fZmx1c2hfZW5hYmxlZEISChBfcmVwbGljYV9pbmRl",
-            "eGVzQhAKDl9ldmljdGlvbl9tb2RlQhIKEF9tYXhfZXhwaXJ5X3NlY3NCEwoR",
-            "X2NvbXByZXNzaW9uX21vZGVCGwoZX21pbmltdW1fZHVyYWJpbGl0eV9sZXZl",
-            "bEISChBfc3RvcmFnZV9iYWNrZW5kQhsKGV9jb25mbGljdF9yZXNvbHV0aW9u",
-            "X3R5cGUiKwoUQ3JlYXRlQnVja2V0UmVzcG9uc2USEwoLYnVja2V0X3V1aWQY",
-            "ASABKAki/wMKE1VwZGF0ZUJ1Y2tldFJlcXVlc3QSEwoLYnVja2V0X25hbWUY",
-            "ASABKAkSGQoMcmFtX3F1b3RhX21iGAIgASgESACIAQESGQoMbnVtX3JlcGxp",
-            "Y2FzGAMgASgNSAGIAQESGgoNZmx1c2hfZW5hYmxlZBgEIAEoCEgCiAEBEkMK",
-            "DWV2aWN0aW9uX21vZGUYBSABKA4yJy5jb3VjaGJhc2UuYWRtaW4uYnVja2V0",
-            "LnYxLkV2aWN0aW9uTW9kZUgDiAEBEhwKD21heF9leHBpcnlfc2VjcxgGIAEo",
-            "DUgEiAEBEkkKEGNvbXByZXNzaW9uX21vZGUYByABKA4yKi5jb3VjaGJhc2Uu",
-            "YWRtaW4uYnVja2V0LnYxLkNvbXByZXNzaW9uTW9kZUgFiAEBEkcKGG1pbmlt",
-            "dW1fZHVyYWJpbGl0eV9sZXZlbBgIIAEoDjIgLmNvdWNoYmFzZS5rdi52MS5E",
-            "dXJhYmlsaXR5TGV2ZWxIBogBAUIPCg1fcmFtX3F1b3RhX21iQg8KDV9udW1f",
-            "cmVwbGljYXNCEAoOX2ZsdXNoX2VuYWJsZWRCEAoOX2V2aWN0aW9uX21vZGVC",
-            "EgoQX21heF9leHBpcnlfc2Vjc0ITChFfY29tcHJlc3Npb25fbW9kZUIbChlf",
-            "bWluaW11bV9kdXJhYmlsaXR5X2xldmVsIhYKFFVwZGF0ZUJ1Y2tldFJlc3Bv",
+            "bmZsaWN0UmVzb2x1dGlvblR5cGUSMQokaGlzdG9yeV9yZXRlbnRpb25fY29s",
+            "bGVjdGlvbl9kZWZhdWx0GA0gASgISAKIAQESJAoXaGlzdG9yeV9yZXRlbnRp",
+            "b25fYnl0ZXMYDiABKARIA4gBARIsCh9oaXN0b3J5X3JldGVudGlvbl9kdXJh",
+            "dGlvbl9zZWNzGA8gASgNSASIAQFCGwoZX21pbmltdW1fZHVyYWJpbGl0eV9s",
+            "ZXZlbEISChBfc3RvcmFnZV9iYWNrZW5kQicKJV9oaXN0b3J5X3JldGVudGlv",
+            "bl9jb2xsZWN0aW9uX2RlZmF1bHRCGgoYX2hpc3RvcnlfcmV0ZW50aW9uX2J5",
+            "dGVzQiIKIF9oaXN0b3J5X3JldGVudGlvbl9kdXJhdGlvbl9zZWNzIrEIChND",
+            "cmVhdGVCdWNrZXRSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEjoKC2J1",
+            "Y2tldF90eXBlGAIgASgOMiUuY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5C",
+            "dWNrZXRUeXBlEhkKDHJhbV9xdW90YV9tYhgDIAEoBEgAiAEBEhkKDG51bV9y",
+            "ZXBsaWNhcxgEIAEoDUgBiAEBEhoKDWZsdXNoX2VuYWJsZWQYBSABKAhIAogB",
+            "ARIcCg9yZXBsaWNhX2luZGV4ZXMYBiABKAhIA4gBARJDCg1ldmljdGlvbl9t",
+            "b2RlGAcgASgOMicuY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5FdmljdGlv",
+            "bk1vZGVIBIgBARIcCg9tYXhfZXhwaXJ5X3NlY3MYCCABKA1IBYgBARJJChBj",
+            "b21wcmVzc2lvbl9tb2RlGAkgASgOMiouY291Y2hiYXNlLmFkbWluLmJ1Y2tl",
+            "dC52MS5Db21wcmVzc2lvbk1vZGVIBogBARJHChhtaW5pbXVtX2R1cmFiaWxp",
+            "dHlfbGV2ZWwYCiABKA4yIC5jb3VjaGJhc2Uua3YudjEuRHVyYWJpbGl0eUxl",
+            "dmVsSAeIAQESRwoPc3RvcmFnZV9iYWNrZW5kGAsgASgOMikuY291Y2hiYXNl",
+            "LmFkbWluLmJ1Y2tldC52MS5TdG9yYWdlQmFja2VuZEgIiAEBElgKGGNvbmZs",
+            "aWN0X3Jlc29sdXRpb25fdHlwZRgMIAEoDjIxLmNvdWNoYmFzZS5hZG1pbi5i",
+            "dWNrZXQudjEuQ29uZmxpY3RSZXNvbHV0aW9uVHlwZUgJiAEBEjEKJGhpc3Rv",
+            "cnlfcmV0ZW50aW9uX2NvbGxlY3Rpb25fZGVmYXVsdBgNIAEoCEgKiAEBEiQK",
+            "F2hpc3RvcnlfcmV0ZW50aW9uX2J5dGVzGA4gASgESAuIAQESLAofaGlzdG9y",
+            "eV9yZXRlbnRpb25fZHVyYXRpb25fc2VjcxgPIAEoDUgMiAEBQg8KDV9yYW1f",
+            "cXVvdGFfbWJCDwoNX251bV9yZXBsaWNhc0IQCg5fZmx1c2hfZW5hYmxlZEIS",
+            "ChBfcmVwbGljYV9pbmRleGVzQhAKDl9ldmljdGlvbl9tb2RlQhIKEF9tYXhf",
+            "ZXhwaXJ5X3NlY3NCEwoRX2NvbXByZXNzaW9uX21vZGVCGwoZX21pbmltdW1f",
+            "ZHVyYWJpbGl0eV9sZXZlbEISChBfc3RvcmFnZV9iYWNrZW5kQhsKGV9jb25m",
+            "bGljdF9yZXNvbHV0aW9uX3R5cGVCJwolX2hpc3RvcnlfcmV0ZW50aW9uX2Nv",
+            "bGxlY3Rpb25fZGVmYXVsdEIaChhfaGlzdG9yeV9yZXRlbnRpb25fYnl0ZXNC",
+            "IgogX2hpc3RvcnlfcmV0ZW50aW9uX2R1cmF0aW9uX3NlY3MiKwoUQ3JlYXRl",
+            "QnVja2V0UmVzcG9uc2USEwoLYnVja2V0X3V1aWQYASABKAki7wUKE1VwZGF0",
+            "ZUJ1Y2tldFJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSGQoMcmFtX3F1",
+            "b3RhX21iGAIgASgESACIAQESGQoMbnVtX3JlcGxpY2FzGAMgASgNSAGIAQES",
+            "GgoNZmx1c2hfZW5hYmxlZBgEIAEoCEgCiAEBEkMKDWV2aWN0aW9uX21vZGUY",
+            "BSABKA4yJy5jb3VjaGJhc2UuYWRtaW4uYnVja2V0LnYxLkV2aWN0aW9uTW9k",
+            "ZUgDiAEBEhwKD21heF9leHBpcnlfc2VjcxgGIAEoDUgEiAEBEkkKEGNvbXBy",
+            "ZXNzaW9uX21vZGUYByABKA4yKi5jb3VjaGJhc2UuYWRtaW4uYnVja2V0LnYx",
+            "LkNvbXByZXNzaW9uTW9kZUgFiAEBEkcKGG1pbmltdW1fZHVyYWJpbGl0eV9s",
+            "ZXZlbBgIIAEoDjIgLmNvdWNoYmFzZS5rdi52MS5EdXJhYmlsaXR5TGV2ZWxI",
+            "BogBARIxCiRoaXN0b3J5X3JldGVudGlvbl9jb2xsZWN0aW9uX2RlZmF1bHQY",
+            "CiABKAhIB4gBARIkChdoaXN0b3J5X3JldGVudGlvbl9ieXRlcxgLIAEoBEgI",
+            "iAEBEiwKH2hpc3RvcnlfcmV0ZW50aW9uX2R1cmF0aW9uX3NlY3MYDCABKA1I",
+            "CYgBAUIPCg1fcmFtX3F1b3RhX21iQg8KDV9udW1fcmVwbGljYXNCEAoOX2Zs",
+            "dXNoX2VuYWJsZWRCEAoOX2V2aWN0aW9uX21vZGVCEgoQX21heF9leHBpcnlf",
+            "c2Vjc0ITChFfY29tcHJlc3Npb25fbW9kZUIbChlfbWluaW11bV9kdXJhYmls",
+            "aXR5X2xldmVsQicKJV9oaXN0b3J5X3JldGVudGlvbl9jb2xsZWN0aW9uX2Rl",
+            "ZmF1bHRCGgoYX2hpc3RvcnlfcmV0ZW50aW9uX2J5dGVzQiIKIF9oaXN0b3J5",
+            "X3JldGVudGlvbl9kdXJhdGlvbl9zZWNzIhYKFFVwZGF0ZUJ1Y2tldFJlc3Bv",
             "bnNlIioKE0RlbGV0ZUJ1Y2tldFJlcXVlc3QSEwoLYnVja2V0X25hbWUYASAB",
-            "KAkiFgoURGVsZXRlQnVja2V0UmVzcG9uc2UqQgoKQnVja2V0VHlwZRIZChVC",
-            "VUNLRVRfVFlQRV9DT1VDSEJBU0UQABIZChVCVUNLRVRfVFlQRV9FUEhFTUVS",
-            "QUwQASqBAQoMRXZpY3Rpb25Nb2RlEhYKEkVWSUNUSU9OX01PREVfRlVMTBAA",
-            "EiMKH0VWSUNUSU9OX01PREVfTk9UX1JFQ0VOVExZX1VTRUQQARIcChhFVklD",
-            "VElPTl9NT0RFX1ZBTFVFX09OTFkQAhIWChJFVklDVElPTl9NT0RFX05PTkUQ",
-            "AypmCg9Db21wcmVzc2lvbk1vZGUSGAoUQ09NUFJFU1NJT05fTU9ERV9PRkYQ",
-            "ABIcChhDT01QUkVTU0lPTl9NT0RFX1BBU1NJVkUQARIbChdDT01QUkVTU0lP",
-            "Tl9NT0RFX0FDVElWRRACKksKDlN0b3JhZ2VCYWNrZW5kEh4KGlNUT1JBR0Vf",
-            "QkFDS0VORF9DT1VDSFNUT1JFEAASGQoVU1RPUkFHRV9CQUNLRU5EX01BR01B",
-            "EAEqkwEKFkNvbmZsaWN0UmVzb2x1dGlvblR5cGUSJgoiQ09ORkxJQ1RfUkVT",
-            "T0xVVElPTl9UWVBFX1RJTUVTVEFNUBAAEiwKKENPTkZMSUNUX1JFU09MVVRJ",
-            "T05fVFlQRV9TRVFVRU5DRV9OVU1CRVIQARIjCh9DT05GTElDVF9SRVNPTFVU",
-            "SU9OX1RZUEVfQ1VTVE9NEAIy3QMKEkJ1Y2tldEFkbWluU2VydmljZRJuCgtM",
-            "aXN0QnVja2V0cxItLmNvdWNoYmFzZS5hZG1pbi5idWNrZXQudjEuTGlzdEJ1",
-            "Y2tldHNSZXF1ZXN0Gi4uY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5MaXN0",
-            "QnVja2V0c1Jlc3BvbnNlIgAScQoMQ3JlYXRlQnVja2V0Ei4uY291Y2hiYXNl",
-            "LmFkbWluLmJ1Y2tldC52MS5DcmVhdGVCdWNrZXRSZXF1ZXN0Gi8uY291Y2hi",
-            "YXNlLmFkbWluLmJ1Y2tldC52MS5DcmVhdGVCdWNrZXRSZXNwb25zZSIAEnEK",
-            "DFVwZGF0ZUJ1Y2tldBIuLmNvdWNoYmFzZS5hZG1pbi5idWNrZXQudjEuVXBk",
-            "YXRlQnVja2V0UmVxdWVzdBovLmNvdWNoYmFzZS5hZG1pbi5idWNrZXQudjEu",
-            "VXBkYXRlQnVja2V0UmVzcG9uc2UiABJxCgxEZWxldGVCdWNrZXQSLi5jb3Vj",
-            "aGJhc2UuYWRtaW4uYnVja2V0LnYxLkRlbGV0ZUJ1Y2tldFJlcXVlc3QaLy5j",
-            "b3VjaGJhc2UuYWRtaW4uYnVja2V0LnYxLkRlbGV0ZUJ1Y2tldFJlc3BvbnNl",
-            "IgBClwIKMWNvbS5jb3VjaGJhc2UuY2xpZW50LnByb3Rvc3RlbGxhci5hZG1p",
-            "bi5idWNrZXQudjFQAVpMZ2l0aHViLmNvbS9jb3VjaGJhc2UvZ29wcm90b3N0",
-            "ZWxsYXIvZ2VucHJvdG8vYWRtaW5fYnVja2V0X3YxO2FkbWluX2J1Y2tldF92",
-            "MaoCJkNvdWNoYmFzZS5Qcm90b3N0ZWxsYXIuQWRtaW4uQnVja2V0LlYxygIw",
-            "Q291Y2hiYXNlXFByb3Rvc3RlbGxhclxHZW5lcmF0ZWRcQWRtaW5cQnVja2V0",
-            "XFYx6gI1Q291Y2hiYXNlOjpQcm90b3N0ZWxsYXI6OkdlbmVyYXRlZDo6QWRt",
-            "aW46OkJ1Y2tldDo6VjFiBnByb3RvMw=="));
+            "KAkiFgoURGVsZXRlQnVja2V0UmVzcG9uc2UiKQoSRmx1c2hCdWNrZXRSZXF1",
+            "ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJIhUKE0ZsdXNoQnVja2V0UmVzcG9u",
+            "c2UqQgoKQnVja2V0VHlwZRIZChVCVUNLRVRfVFlQRV9DT1VDSEJBU0UQABIZ",
+            "ChVCVUNLRVRfVFlQRV9FUEhFTUVSQUwQASqBAQoMRXZpY3Rpb25Nb2RlEhYK",
+            "EkVWSUNUSU9OX01PREVfRlVMTBAAEiMKH0VWSUNUSU9OX01PREVfTk9UX1JF",
+            "Q0VOVExZX1VTRUQQARIcChhFVklDVElPTl9NT0RFX1ZBTFVFX09OTFkQAhIW",
+            "ChJFVklDVElPTl9NT0RFX05PTkUQAypmCg9Db21wcmVzc2lvbk1vZGUSGAoU",
+            "Q09NUFJFU1NJT05fTU9ERV9PRkYQABIcChhDT01QUkVTU0lPTl9NT0RFX1BB",
+            "U1NJVkUQARIbChdDT01QUkVTU0lPTl9NT0RFX0FDVElWRRACKksKDlN0b3Jh",
+            "Z2VCYWNrZW5kEh4KGlNUT1JBR0VfQkFDS0VORF9DT1VDSFNUT1JFEAASGQoV",
+            "U1RPUkFHRV9CQUNLRU5EX01BR01BEAEqkwEKFkNvbmZsaWN0UmVzb2x1dGlv",
+            "blR5cGUSJgoiQ09ORkxJQ1RfUkVTT0xVVElPTl9UWVBFX1RJTUVTVEFNUBAA",
+            "EiwKKENPTkZMSUNUX1JFU09MVVRJT05fVFlQRV9TRVFVRU5DRV9OVU1CRVIQ",
+            "ARIjCh9DT05GTElDVF9SRVNPTFVUSU9OX1RZUEVfQ1VTVE9NEAIyzQQKEkJ1",
+            "Y2tldEFkbWluU2VydmljZRJuCgtMaXN0QnVja2V0cxItLmNvdWNoYmFzZS5h",
+            "ZG1pbi5idWNrZXQudjEuTGlzdEJ1Y2tldHNSZXF1ZXN0Gi4uY291Y2hiYXNl",
+            "LmFkbWluLmJ1Y2tldC52MS5MaXN0QnVja2V0c1Jlc3BvbnNlIgAScQoMQ3Jl",
+            "YXRlQnVja2V0Ei4uY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5DcmVhdGVC",
+            "dWNrZXRSZXF1ZXN0Gi8uY291Y2hiYXNlLmFkbWluLmJ1Y2tldC52MS5DcmVh",
+            "dGVCdWNrZXRSZXNwb25zZSIAEnEKDFVwZGF0ZUJ1Y2tldBIuLmNvdWNoYmFz",
+            "ZS5hZG1pbi5idWNrZXQudjEuVXBkYXRlQnVja2V0UmVxdWVzdBovLmNvdWNo",
+            "YmFzZS5hZG1pbi5idWNrZXQudjEuVXBkYXRlQnVja2V0UmVzcG9uc2UiABJx",
+            "CgxEZWxldGVCdWNrZXQSLi5jb3VjaGJhc2UuYWRtaW4uYnVja2V0LnYxLkRl",
+            "bGV0ZUJ1Y2tldFJlcXVlc3QaLy5jb3VjaGJhc2UuYWRtaW4uYnVja2V0LnYx",
+            "LkRlbGV0ZUJ1Y2tldFJlc3BvbnNlIgASbgoLRmx1c2hCdWNrZXQSLS5jb3Vj",
+            "aGJhc2UuYWRtaW4uYnVja2V0LnYxLkZsdXNoQnVja2V0UmVxdWVzdBouLmNv",
+            "dWNoYmFzZS5hZG1pbi5idWNrZXQudjEuRmx1c2hCdWNrZXRSZXNwb25zZSIA",
+            "QpcCCjFjb20uY291Y2hiYXNlLmNsaWVudC5wcm90b3N0ZWxsYXIuYWRtaW4u",
+            "YnVja2V0LnYxUAFaTGdpdGh1Yi5jb20vY291Y2hiYXNlL2dvcHJvdG9zdGVs",
+            "bGFyL2dlbnByb3RvL2FkbWluX2J1Y2tldF92MTthZG1pbl9idWNrZXRfdjGq",
+            "AiZDb3VjaGJhc2UuUHJvdG9zdGVsbGFyLkFkbWluLkJ1Y2tldC5WMcoCMENv",
+            "dWNoYmFzZVxQcm90b3N0ZWxsYXJcR2VuZXJhdGVkXEFkbWluXEJ1Y2tldFxW",
+            "MeoCNUNvdWNoYmFzZTo6UHJvdG9zdGVsbGFyOjpHZW5lcmF0ZWQ6OkFkbWlu",
+            "OjpCdWNrZXQ6OlYxYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Couchbase.Protostellar.KV.V1.KvReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.BucketType), typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.EvictionMode), typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.CompressionMode), typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.StorageBackend), typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsRequest), global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsRequest.Parser, null, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse), global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse.Parser, new[]{ "Buckets" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse.Types.Bucket), global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse.Types.Bucket.Parser, new[]{ "BucketName", "FlushEnabled", "RamQuotaMb", "NumReplicas", "ReplicaIndexes", "BucketType", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "StorageBackend", "ConflictResolutionType" }, new[]{ "MinimumDurabilityLevel", "StorageBackend" }, null, null, null)}),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.CreateBucketRequest), global::Couchbase.Protostellar.Admin.Bucket.V1.CreateBucketRequest.Parser, new[]{ "BucketName", "BucketType", "RamQuotaMb", "NumReplicas", "FlushEnabled", "ReplicaIndexes", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "StorageBackend", "ConflictResolutionType" }, new[]{ "RamQuotaMb", "NumReplicas", "FlushEnabled", "ReplicaIndexes", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "StorageBackend", "ConflictResolutionType" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse), global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse.Parser, new[]{ "Buckets" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse.Types.Bucket), global::Couchbase.Protostellar.Admin.Bucket.V1.ListBucketsResponse.Types.Bucket.Parser, new[]{ "BucketName", "FlushEnabled", "RamQuotaMb", "NumReplicas", "ReplicaIndexes", "BucketType", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "StorageBackend", "ConflictResolutionType", "HistoryRetentionCollectionDefault", "HistoryRetentionBytes", "HistoryRetentionDurationSecs" }, new[]{ "MinimumDurabilityLevel", "StorageBackend", "HistoryRetentionCollectionDefault", "HistoryRetentionBytes", "HistoryRetentionDurationSecs" }, null, null, null)}),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.CreateBucketRequest), global::Couchbase.Protostellar.Admin.Bucket.V1.CreateBucketRequest.Parser, new[]{ "BucketName", "BucketType", "RamQuotaMb", "NumReplicas", "FlushEnabled", "ReplicaIndexes", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "StorageBackend", "ConflictResolutionType", "HistoryRetentionCollectionDefault", "HistoryRetentionBytes", "HistoryRetentionDurationSecs" }, new[]{ "RamQuotaMb", "NumReplicas", "FlushEnabled", "ReplicaIndexes", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "StorageBackend", "ConflictResolutionType", "HistoryRetentionCollectionDefault", "HistoryRetentionBytes", "HistoryRetentionDurationSecs" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.CreateBucketResponse), global::Couchbase.Protostellar.Admin.Bucket.V1.CreateBucketResponse.Parser, new[]{ "BucketUuid" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.UpdateBucketRequest), global::Couchbase.Protostellar.Admin.Bucket.V1.UpdateBucketRequest.Parser, new[]{ "BucketName", "RamQuotaMb", "NumReplicas", "FlushEnabled", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel" }, new[]{ "RamQuotaMb", "NumReplicas", "FlushEnabled", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.UpdateBucketRequest), global::Couchbase.Protostellar.Admin.Bucket.V1.UpdateBucketRequest.Parser, new[]{ "BucketName", "RamQuotaMb", "NumReplicas", "FlushEnabled", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "HistoryRetentionCollectionDefault", "HistoryRetentionBytes", "HistoryRetentionDurationSecs" }, new[]{ "RamQuotaMb", "NumReplicas", "FlushEnabled", "EvictionMode", "MaxExpirySecs", "CompressionMode", "MinimumDurabilityLevel", "HistoryRetentionCollectionDefault", "HistoryRetentionBytes", "HistoryRetentionDurationSecs" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.UpdateBucketResponse), global::Couchbase.Protostellar.Admin.Bucket.V1.UpdateBucketResponse.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.DeleteBucketRequest), global::Couchbase.Protostellar.Admin.Bucket.V1.DeleteBucketRequest.Parser, new[]{ "BucketName" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.DeleteBucketResponse), global::Couchbase.Protostellar.Admin.Bucket.V1.DeleteBucketResponse.Parser, null, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.DeleteBucketResponse), global::Couchbase.Protostellar.Admin.Bucket.V1.DeleteBucketResponse.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.FlushBucketRequest), global::Couchbase.Protostellar.Admin.Bucket.V1.FlushBucketRequest.Parser, new[]{ "BucketName" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Bucket.V1.FlushBucketResponse), global::Couchbase.Protostellar.Admin.Bucket.V1.FlushBucketResponse.Parser, null, null, null, null, null)
           }));
     }
     #endregion
 
   }
   #region Enums
+  /// <summary>
+  /// BucketType specifies the storage type of the bucket.
+  /// </summary>
   public enum BucketType {
+    /// <summary>
+    /// Couchbase bucket — persistent, supports replicas and DCP.
+    /// </summary>
     [pbr::OriginalName("BUCKET_TYPE_COUCHBASE")] Couchbase = 0,
+    /// <summary>
+    /// Ephemeral bucket — in-memory only, no persistence.
+    /// </summary>
     [pbr::OriginalName("BUCKET_TYPE_EPHEMERAL")] Ephemeral = 1,
   }
 
+  /// <summary>
+  /// EvictionMode controls how items are ejected when memory is full.
+  /// </summary>
   public enum EvictionMode {
+    /// <summary>
+    /// Eject everything (metadata + value) from memory.
+    /// </summary>
     [pbr::OriginalName("EVICTION_MODE_FULL")] Full = 0,
+    /// <summary>
+    /// Eject the least recently used items first (ephemeral buckets only).
+    /// </summary>
     [pbr::OriginalName("EVICTION_MODE_NOT_RECENTLY_USED")] NotRecentlyUsed = 1,
+    /// <summary>
+    /// Eject only the value, keeping metadata in memory.
+    /// </summary>
     [pbr::OriginalName("EVICTION_MODE_VALUE_ONLY")] ValueOnly = 2,
+    /// <summary>
+    /// No eviction — reject writes when memory is full (ephemeral buckets only).
+    /// </summary>
     [pbr::OriginalName("EVICTION_MODE_NONE")] None = 3,
   }
 
+  /// <summary>
+  /// CompressionMode controls document compression behavior.
+  /// </summary>
   public enum CompressionMode {
+    /// <summary>
+    /// Compression is disabled.
+    /// </summary>
     [pbr::OriginalName("COMPRESSION_MODE_OFF")] Off = 0,
+    /// <summary>
+    /// Accept compressed data but do not actively compress.
+    /// </summary>
     [pbr::OriginalName("COMPRESSION_MODE_PASSIVE")] Passive = 1,
+    /// <summary>
+    /// Actively compress data during compaction.
+    /// </summary>
     [pbr::OriginalName("COMPRESSION_MODE_ACTIVE")] Active = 2,
   }
 
+  /// <summary>
+  /// StorageBackend specifies the on-disk storage engine.
+  /// </summary>
   public enum StorageBackend {
+    /// <summary>
+    /// Couchstore — the traditional storage engine.
+    /// </summary>
     [pbr::OriginalName("STORAGE_BACKEND_COUCHSTORE")] Couchstore = 0,
+    /// <summary>
+    /// Magma — high-performance storage engine for large datasets.
+    /// </summary>
     [pbr::OriginalName("STORAGE_BACKEND_MAGMA")] Magma = 1,
   }
 
+  /// <summary>
+  /// ConflictResolutionType specifies how conflicts are resolved during
+  /// cross-datacenter replication (XDCR).
+  /// </summary>
   public enum ConflictResolutionType {
+    /// <summary>
+    /// Resolve by highest timestamp (last-write-wins).
+    /// </summary>
     [pbr::OriginalName("CONFLICT_RESOLUTION_TYPE_TIMESTAMP")] Timestamp = 0,
+    /// <summary>
+    /// Resolve by highest sequence number.
+    /// </summary>
     [pbr::OriginalName("CONFLICT_RESOLUTION_TYPE_SEQUENCE_NUMBER")] SequenceNumber = 1,
+    /// <summary>
+    /// Use custom conflict resolution logic.
+    /// </summary>
     [pbr::OriginalName("CONFLICT_RESOLUTION_TYPE_CUSTOM")] Custom = 2,
   }
 
   #endregion
 
   #region Messages
+  /// <summary>
+  /// ListBucketsRequest requests all buckets in the cluster.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ListBucketsRequest : pb::IMessage<ListBucketsRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -315,6 +398,10 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
 
   }
 
+  /// <summary>
+  /// ListBucketsResponse contains the list of all buckets and their
+  /// configurations.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ListBucketsResponse : pb::IMessage<ListBucketsResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -505,6 +592,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Bucket describes a single bucket's configuration.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Bucket : pb::IMessage<Bucket>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -554,6 +644,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           minimumDurabilityLevel_ = other.minimumDurabilityLevel_;
           storageBackend_ = other.storageBackend_;
           conflictResolutionType_ = other.conflictResolutionType_;
+          historyRetentionCollectionDefault_ = other.historyRetentionCollectionDefault_;
+          historyRetentionBytes_ = other.historyRetentionBytes_;
+          historyRetentionDurationSecs_ = other.historyRetentionDurationSecs_;
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -737,6 +830,96 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           }
         }
 
+        /// <summary>Field number for the "history_retention_collection_default" field.</summary>
+        public const int HistoryRetentionCollectionDefaultFieldNumber = 13;
+        private readonly static bool HistoryRetentionCollectionDefaultDefaultValue = false;
+
+        private bool historyRetentionCollectionDefault_;
+        /// <summary>
+        /// Whether new collections default to having history retention enabled.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HistoryRetentionCollectionDefault {
+          get { if ((_hasBits0 & 4) != 0) { return historyRetentionCollectionDefault_; } else { return HistoryRetentionCollectionDefaultDefaultValue; } }
+          set {
+            _hasBits0 |= 4;
+            historyRetentionCollectionDefault_ = value;
+          }
+        }
+        /// <summary>Gets whether the "history_retention_collection_default" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasHistoryRetentionCollectionDefault {
+          get { return (_hasBits0 & 4) != 0; }
+        }
+        /// <summary>Clears the value of the "history_retention_collection_default" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearHistoryRetentionCollectionDefault() {
+          _hasBits0 &= ~4;
+        }
+
+        /// <summary>Field number for the "history_retention_bytes" field.</summary>
+        public const int HistoryRetentionBytesFieldNumber = 14;
+        private readonly static ulong HistoryRetentionBytesDefaultValue = 0UL;
+
+        private ulong historyRetentionBytes_;
+        /// <summary>
+        /// Maximum size in bytes for retained history.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public ulong HistoryRetentionBytes {
+          get { if ((_hasBits0 & 8) != 0) { return historyRetentionBytes_; } else { return HistoryRetentionBytesDefaultValue; } }
+          set {
+            _hasBits0 |= 8;
+            historyRetentionBytes_ = value;
+          }
+        }
+        /// <summary>Gets whether the "history_retention_bytes" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasHistoryRetentionBytes {
+          get { return (_hasBits0 & 8) != 0; }
+        }
+        /// <summary>Clears the value of the "history_retention_bytes" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearHistoryRetentionBytes() {
+          _hasBits0 &= ~8;
+        }
+
+        /// <summary>Field number for the "history_retention_duration_secs" field.</summary>
+        public const int HistoryRetentionDurationSecsFieldNumber = 15;
+        private readonly static uint HistoryRetentionDurationSecsDefaultValue = 0;
+
+        private uint historyRetentionDurationSecs_;
+        /// <summary>
+        /// Maximum duration in seconds for history retention.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public uint HistoryRetentionDurationSecs {
+          get { if ((_hasBits0 & 16) != 0) { return historyRetentionDurationSecs_; } else { return HistoryRetentionDurationSecsDefaultValue; } }
+          set {
+            _hasBits0 |= 16;
+            historyRetentionDurationSecs_ = value;
+          }
+        }
+        /// <summary>Gets whether the "history_retention_duration_secs" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasHistoryRetentionDurationSecs {
+          get { return (_hasBits0 & 16) != 0; }
+        }
+        /// <summary>Clears the value of the "history_retention_duration_secs" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearHistoryRetentionDurationSecs() {
+          _hasBits0 &= ~16;
+        }
+
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public override bool Equals(object other) {
@@ -764,6 +947,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           if (MinimumDurabilityLevel != other.MinimumDurabilityLevel) return false;
           if (StorageBackend != other.StorageBackend) return false;
           if (ConflictResolutionType != other.ConflictResolutionType) return false;
+          if (HistoryRetentionCollectionDefault != other.HistoryRetentionCollectionDefault) return false;
+          if (HistoryRetentionBytes != other.HistoryRetentionBytes) return false;
+          if (HistoryRetentionDurationSecs != other.HistoryRetentionDurationSecs) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -783,6 +969,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           if (HasMinimumDurabilityLevel) hash ^= MinimumDurabilityLevel.GetHashCode();
           if (HasStorageBackend) hash ^= StorageBackend.GetHashCode();
           if (ConflictResolutionType != global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType.Timestamp) hash ^= ConflictResolutionType.GetHashCode();
+          if (HasHistoryRetentionCollectionDefault) hash ^= HistoryRetentionCollectionDefault.GetHashCode();
+          if (HasHistoryRetentionBytes) hash ^= HistoryRetentionBytes.GetHashCode();
+          if (HasHistoryRetentionDurationSecs) hash ^= HistoryRetentionDurationSecs.GetHashCode();
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -849,6 +1038,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
             output.WriteRawTag(96);
             output.WriteEnum((int) ConflictResolutionType);
           }
+          if (HasHistoryRetentionCollectionDefault) {
+            output.WriteRawTag(104);
+            output.WriteBool(HistoryRetentionCollectionDefault);
+          }
+          if (HasHistoryRetentionBytes) {
+            output.WriteRawTag(112);
+            output.WriteUInt64(HistoryRetentionBytes);
+          }
+          if (HasHistoryRetentionDurationSecs) {
+            output.WriteRawTag(120);
+            output.WriteUInt32(HistoryRetentionDurationSecs);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(output);
           }
@@ -907,6 +1108,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
             output.WriteRawTag(96);
             output.WriteEnum((int) ConflictResolutionType);
           }
+          if (HasHistoryRetentionCollectionDefault) {
+            output.WriteRawTag(104);
+            output.WriteBool(HistoryRetentionCollectionDefault);
+          }
+          if (HasHistoryRetentionBytes) {
+            output.WriteRawTag(112);
+            output.WriteUInt64(HistoryRetentionBytes);
+          }
+          if (HasHistoryRetentionDurationSecs) {
+            output.WriteRawTag(120);
+            output.WriteUInt32(HistoryRetentionDurationSecs);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(ref output);
           }
@@ -952,6 +1165,15 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           }
           if (ConflictResolutionType != global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType.Timestamp) {
             size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) ConflictResolutionType);
+          }
+          if (HasHistoryRetentionCollectionDefault) {
+            size += 1 + 1;
+          }
+          if (HasHistoryRetentionBytes) {
+            size += 1 + pb::CodedOutputStream.ComputeUInt64Size(HistoryRetentionBytes);
+          }
+          if (HasHistoryRetentionDurationSecs) {
+            size += 1 + pb::CodedOutputStream.ComputeUInt32Size(HistoryRetentionDurationSecs);
           }
           if (_unknownFields != null) {
             size += _unknownFields.CalculateSize();
@@ -1000,6 +1222,15 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           }
           if (other.ConflictResolutionType != global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType.Timestamp) {
             ConflictResolutionType = other.ConflictResolutionType;
+          }
+          if (other.HasHistoryRetentionCollectionDefault) {
+            HistoryRetentionCollectionDefault = other.HistoryRetentionCollectionDefault;
+          }
+          if (other.HasHistoryRetentionBytes) {
+            HistoryRetentionBytes = other.HistoryRetentionBytes;
+          }
+          if (other.HasHistoryRetentionDurationSecs) {
+            HistoryRetentionDurationSecs = other.HistoryRetentionDurationSecs;
           }
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
@@ -1066,6 +1297,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
               }
               case 96: {
                 ConflictResolutionType = (global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType) input.ReadEnum();
+                break;
+              }
+              case 104: {
+                HistoryRetentionCollectionDefault = input.ReadBool();
+                break;
+              }
+              case 112: {
+                HistoryRetentionBytes = input.ReadUInt64();
+                break;
+              }
+              case 120: {
+                HistoryRetentionDurationSecs = input.ReadUInt32();
                 break;
               }
             }
@@ -1135,6 +1378,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
                 ConflictResolutionType = (global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType) input.ReadEnum();
                 break;
               }
+              case 104: {
+                HistoryRetentionCollectionDefault = input.ReadBool();
+                break;
+              }
+              case 112: {
+                HistoryRetentionBytes = input.ReadUInt64();
+                break;
+              }
+              case 120: {
+                HistoryRetentionDurationSecs = input.ReadUInt32();
+                break;
+              }
             }
           }
         }
@@ -1147,6 +1402,10 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
 
   }
 
+  /// <summary>
+  /// CreateBucketRequest creates a new bucket. Only bucket_name and bucket_type
+  /// are required; all other fields have server-side defaults.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateBucketRequest : pb::IMessage<CreateBucketRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1196,6 +1455,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       minimumDurabilityLevel_ = other.minimumDurabilityLevel_;
       storageBackend_ = other.storageBackend_;
       conflictResolutionType_ = other.conflictResolutionType_;
+      historyRetentionCollectionDefault_ = other.historyRetentionCollectionDefault_;
+      historyRetentionBytes_ = other.historyRetentionBytes_;
+      historyRetentionDurationSecs_ = other.historyRetentionDurationSecs_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1499,6 +1761,87 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       _hasBits0 &= ~512;
     }
 
+    /// <summary>Field number for the "history_retention_collection_default" field.</summary>
+    public const int HistoryRetentionCollectionDefaultFieldNumber = 13;
+    private readonly static bool HistoryRetentionCollectionDefaultDefaultValue = false;
+
+    private bool historyRetentionCollectionDefault_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HistoryRetentionCollectionDefault {
+      get { if ((_hasBits0 & 1024) != 0) { return historyRetentionCollectionDefault_; } else { return HistoryRetentionCollectionDefaultDefaultValue; } }
+      set {
+        _hasBits0 |= 1024;
+        historyRetentionCollectionDefault_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_collection_default" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionCollectionDefault {
+      get { return (_hasBits0 & 1024) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_collection_default" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionCollectionDefault() {
+      _hasBits0 &= ~1024;
+    }
+
+    /// <summary>Field number for the "history_retention_bytes" field.</summary>
+    public const int HistoryRetentionBytesFieldNumber = 14;
+    private readonly static ulong HistoryRetentionBytesDefaultValue = 0UL;
+
+    private ulong historyRetentionBytes_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong HistoryRetentionBytes {
+      get { if ((_hasBits0 & 2048) != 0) { return historyRetentionBytes_; } else { return HistoryRetentionBytesDefaultValue; } }
+      set {
+        _hasBits0 |= 2048;
+        historyRetentionBytes_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_bytes" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionBytes {
+      get { return (_hasBits0 & 2048) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_bytes" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionBytes() {
+      _hasBits0 &= ~2048;
+    }
+
+    /// <summary>Field number for the "history_retention_duration_secs" field.</summary>
+    public const int HistoryRetentionDurationSecsFieldNumber = 15;
+    private readonly static uint HistoryRetentionDurationSecsDefaultValue = 0;
+
+    private uint historyRetentionDurationSecs_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint HistoryRetentionDurationSecs {
+      get { if ((_hasBits0 & 4096) != 0) { return historyRetentionDurationSecs_; } else { return HistoryRetentionDurationSecsDefaultValue; } }
+      set {
+        _hasBits0 |= 4096;
+        historyRetentionDurationSecs_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_duration_secs" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionDurationSecs {
+      get { return (_hasBits0 & 4096) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_duration_secs" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionDurationSecs() {
+      _hasBits0 &= ~4096;
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1526,6 +1869,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       if (MinimumDurabilityLevel != other.MinimumDurabilityLevel) return false;
       if (StorageBackend != other.StorageBackend) return false;
       if (ConflictResolutionType != other.ConflictResolutionType) return false;
+      if (HistoryRetentionCollectionDefault != other.HistoryRetentionCollectionDefault) return false;
+      if (HistoryRetentionBytes != other.HistoryRetentionBytes) return false;
+      if (HistoryRetentionDurationSecs != other.HistoryRetentionDurationSecs) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1545,6 +1891,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       if (HasMinimumDurabilityLevel) hash ^= MinimumDurabilityLevel.GetHashCode();
       if (HasStorageBackend) hash ^= StorageBackend.GetHashCode();
       if (HasConflictResolutionType) hash ^= ConflictResolutionType.GetHashCode();
+      if (HasHistoryRetentionCollectionDefault) hash ^= HistoryRetentionCollectionDefault.GetHashCode();
+      if (HasHistoryRetentionBytes) hash ^= HistoryRetentionBytes.GetHashCode();
+      if (HasHistoryRetentionDurationSecs) hash ^= HistoryRetentionDurationSecs.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1611,6 +1960,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
         output.WriteRawTag(96);
         output.WriteEnum((int) ConflictResolutionType);
       }
+      if (HasHistoryRetentionCollectionDefault) {
+        output.WriteRawTag(104);
+        output.WriteBool(HistoryRetentionCollectionDefault);
+      }
+      if (HasHistoryRetentionBytes) {
+        output.WriteRawTag(112);
+        output.WriteUInt64(HistoryRetentionBytes);
+      }
+      if (HasHistoryRetentionDurationSecs) {
+        output.WriteRawTag(120);
+        output.WriteUInt32(HistoryRetentionDurationSecs);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1669,6 +2030,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
         output.WriteRawTag(96);
         output.WriteEnum((int) ConflictResolutionType);
       }
+      if (HasHistoryRetentionCollectionDefault) {
+        output.WriteRawTag(104);
+        output.WriteBool(HistoryRetentionCollectionDefault);
+      }
+      if (HasHistoryRetentionBytes) {
+        output.WriteRawTag(112);
+        output.WriteUInt64(HistoryRetentionBytes);
+      }
+      if (HasHistoryRetentionDurationSecs) {
+        output.WriteRawTag(120);
+        output.WriteUInt32(HistoryRetentionDurationSecs);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1714,6 +2087,15 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       }
       if (HasConflictResolutionType) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) ConflictResolutionType);
+      }
+      if (HasHistoryRetentionCollectionDefault) {
+        size += 1 + 1;
+      }
+      if (HasHistoryRetentionBytes) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(HistoryRetentionBytes);
+      }
+      if (HasHistoryRetentionDurationSecs) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(HistoryRetentionDurationSecs);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1762,6 +2144,15 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       }
       if (other.HasConflictResolutionType) {
         ConflictResolutionType = other.ConflictResolutionType;
+      }
+      if (other.HasHistoryRetentionCollectionDefault) {
+        HistoryRetentionCollectionDefault = other.HistoryRetentionCollectionDefault;
+      }
+      if (other.HasHistoryRetentionBytes) {
+        HistoryRetentionBytes = other.HistoryRetentionBytes;
+      }
+      if (other.HasHistoryRetentionDurationSecs) {
+        HistoryRetentionDurationSecs = other.HistoryRetentionDurationSecs;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1828,6 +2219,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           }
           case 96: {
             ConflictResolutionType = (global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType) input.ReadEnum();
+            break;
+          }
+          case 104: {
+            HistoryRetentionCollectionDefault = input.ReadBool();
+            break;
+          }
+          case 112: {
+            HistoryRetentionBytes = input.ReadUInt64();
+            break;
+          }
+          case 120: {
+            HistoryRetentionDurationSecs = input.ReadUInt32();
             break;
           }
         }
@@ -1897,6 +2300,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
             ConflictResolutionType = (global::Couchbase.Protostellar.Admin.Bucket.V1.ConflictResolutionType) input.ReadEnum();
             break;
           }
+          case 104: {
+            HistoryRetentionCollectionDefault = input.ReadBool();
+            break;
+          }
+          case 112: {
+            HistoryRetentionBytes = input.ReadUInt64();
+            break;
+          }
+          case 120: {
+            HistoryRetentionDurationSecs = input.ReadUInt32();
+            break;
+          }
         }
       }
     }
@@ -1904,6 +2319,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
 
   }
 
+  /// <summary>
+  /// CreateBucketResponse returns the UUID assigned to the new bucket.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateBucketResponse : pb::IMessage<CreateBucketResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2102,6 +2520,11 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
 
   }
 
+  /// <summary>
+  /// UpdateBucketRequest modifies mutable properties of an existing bucket.
+  /// Immutable properties (bucket_type, storage_backend, conflict_resolution_type)
+  /// cannot be changed after creation.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpdateBucketRequest : pb::IMessage<UpdateBucketRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2147,6 +2570,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       maxExpirySecs_ = other.maxExpirySecs_;
       compressionMode_ = other.compressionMode_;
       minimumDurabilityLevel_ = other.minimumDurabilityLevel_;
+      historyRetentionCollectionDefault_ = other.historyRetentionCollectionDefault_;
+      historyRetentionBytes_ = other.historyRetentionBytes_;
+      historyRetentionDurationSecs_ = other.historyRetentionDurationSecs_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2357,6 +2783,87 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       _hasBits0 &= ~64;
     }
 
+    /// <summary>Field number for the "history_retention_collection_default" field.</summary>
+    public const int HistoryRetentionCollectionDefaultFieldNumber = 10;
+    private readonly static bool HistoryRetentionCollectionDefaultDefaultValue = false;
+
+    private bool historyRetentionCollectionDefault_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HistoryRetentionCollectionDefault {
+      get { if ((_hasBits0 & 128) != 0) { return historyRetentionCollectionDefault_; } else { return HistoryRetentionCollectionDefaultDefaultValue; } }
+      set {
+        _hasBits0 |= 128;
+        historyRetentionCollectionDefault_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_collection_default" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionCollectionDefault {
+      get { return (_hasBits0 & 128) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_collection_default" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionCollectionDefault() {
+      _hasBits0 &= ~128;
+    }
+
+    /// <summary>Field number for the "history_retention_bytes" field.</summary>
+    public const int HistoryRetentionBytesFieldNumber = 11;
+    private readonly static ulong HistoryRetentionBytesDefaultValue = 0UL;
+
+    private ulong historyRetentionBytes_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong HistoryRetentionBytes {
+      get { if ((_hasBits0 & 256) != 0) { return historyRetentionBytes_; } else { return HistoryRetentionBytesDefaultValue; } }
+      set {
+        _hasBits0 |= 256;
+        historyRetentionBytes_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_bytes" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionBytes {
+      get { return (_hasBits0 & 256) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_bytes" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionBytes() {
+      _hasBits0 &= ~256;
+    }
+
+    /// <summary>Field number for the "history_retention_duration_secs" field.</summary>
+    public const int HistoryRetentionDurationSecsFieldNumber = 12;
+    private readonly static uint HistoryRetentionDurationSecsDefaultValue = 0;
+
+    private uint historyRetentionDurationSecs_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint HistoryRetentionDurationSecs {
+      get { if ((_hasBits0 & 512) != 0) { return historyRetentionDurationSecs_; } else { return HistoryRetentionDurationSecsDefaultValue; } }
+      set {
+        _hasBits0 |= 512;
+        historyRetentionDurationSecs_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_duration_secs" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionDurationSecs {
+      get { return (_hasBits0 & 512) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_duration_secs" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionDurationSecs() {
+      _hasBits0 &= ~512;
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -2380,6 +2887,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       if (MaxExpirySecs != other.MaxExpirySecs) return false;
       if (CompressionMode != other.CompressionMode) return false;
       if (MinimumDurabilityLevel != other.MinimumDurabilityLevel) return false;
+      if (HistoryRetentionCollectionDefault != other.HistoryRetentionCollectionDefault) return false;
+      if (HistoryRetentionBytes != other.HistoryRetentionBytes) return false;
+      if (HistoryRetentionDurationSecs != other.HistoryRetentionDurationSecs) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2395,6 +2905,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       if (HasMaxExpirySecs) hash ^= MaxExpirySecs.GetHashCode();
       if (HasCompressionMode) hash ^= CompressionMode.GetHashCode();
       if (HasMinimumDurabilityLevel) hash ^= MinimumDurabilityLevel.GetHashCode();
+      if (HasHistoryRetentionCollectionDefault) hash ^= HistoryRetentionCollectionDefault.GetHashCode();
+      if (HasHistoryRetentionBytes) hash ^= HistoryRetentionBytes.GetHashCode();
+      if (HasHistoryRetentionDurationSecs) hash ^= HistoryRetentionDurationSecs.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2445,6 +2958,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
         output.WriteRawTag(64);
         output.WriteEnum((int) MinimumDurabilityLevel);
       }
+      if (HasHistoryRetentionCollectionDefault) {
+        output.WriteRawTag(80);
+        output.WriteBool(HistoryRetentionCollectionDefault);
+      }
+      if (HasHistoryRetentionBytes) {
+        output.WriteRawTag(88);
+        output.WriteUInt64(HistoryRetentionBytes);
+      }
+      if (HasHistoryRetentionDurationSecs) {
+        output.WriteRawTag(96);
+        output.WriteUInt32(HistoryRetentionDurationSecs);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2487,6 +3012,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
         output.WriteRawTag(64);
         output.WriteEnum((int) MinimumDurabilityLevel);
       }
+      if (HasHistoryRetentionCollectionDefault) {
+        output.WriteRawTag(80);
+        output.WriteBool(HistoryRetentionCollectionDefault);
+      }
+      if (HasHistoryRetentionBytes) {
+        output.WriteRawTag(88);
+        output.WriteUInt64(HistoryRetentionBytes);
+      }
+      if (HasHistoryRetentionDurationSecs) {
+        output.WriteRawTag(96);
+        output.WriteUInt32(HistoryRetentionDurationSecs);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2520,6 +3057,15 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       }
       if (HasMinimumDurabilityLevel) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) MinimumDurabilityLevel);
+      }
+      if (HasHistoryRetentionCollectionDefault) {
+        size += 1 + 1;
+      }
+      if (HasHistoryRetentionBytes) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(HistoryRetentionBytes);
+      }
+      if (HasHistoryRetentionDurationSecs) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(HistoryRetentionDurationSecs);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2556,6 +3102,15 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
       }
       if (other.HasMinimumDurabilityLevel) {
         MinimumDurabilityLevel = other.MinimumDurabilityLevel;
+      }
+      if (other.HasHistoryRetentionCollectionDefault) {
+        HistoryRetentionCollectionDefault = other.HistoryRetentionCollectionDefault;
+      }
+      if (other.HasHistoryRetentionBytes) {
+        HistoryRetentionBytes = other.HistoryRetentionBytes;
+      }
+      if (other.HasHistoryRetentionDurationSecs) {
+        HistoryRetentionDurationSecs = other.HistoryRetentionDurationSecs;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2606,6 +3161,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
           }
           case 64: {
             MinimumDurabilityLevel = (global::Couchbase.Protostellar.KV.V1.DurabilityLevel) input.ReadEnum();
+            break;
+          }
+          case 80: {
+            HistoryRetentionCollectionDefault = input.ReadBool();
+            break;
+          }
+          case 88: {
+            HistoryRetentionBytes = input.ReadUInt64();
+            break;
+          }
+          case 96: {
+            HistoryRetentionDurationSecs = input.ReadUInt32();
             break;
           }
         }
@@ -2659,6 +3226,18 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
             MinimumDurabilityLevel = (global::Couchbase.Protostellar.KV.V1.DurabilityLevel) input.ReadEnum();
             break;
           }
+          case 80: {
+            HistoryRetentionCollectionDefault = input.ReadBool();
+            break;
+          }
+          case 88: {
+            HistoryRetentionBytes = input.ReadUInt64();
+            break;
+          }
+          case 96: {
+            HistoryRetentionDurationSecs = input.ReadUInt32();
+            break;
+          }
         }
       }
     }
@@ -2666,6 +3245,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
 
   }
 
+  /// <summary>
+  /// UpdateBucketResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpdateBucketResponse : pb::IMessage<UpdateBucketResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2827,6 +3409,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteBucketRequest permanently deletes a bucket.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteBucketRequest : pb::IMessage<DeleteBucketRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3025,6 +3610,9 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteBucketResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteBucketResponse : pb::IMessage<DeleteBucketResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3138,6 +3726,371 @@ namespace Couchbase.Protostellar.Admin.Bucket.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public void MergeFrom(DeleteBucketResponse other) {
+      if (other == null) {
+        return;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// FlushBucketRequest removes all data from a bucket.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class FlushBucketRequest : pb::IMessage<FlushBucketRequest>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<FlushBucketRequest> _parser = new pb::MessageParser<FlushBucketRequest>(() => new FlushBucketRequest());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<FlushBucketRequest> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Couchbase.Protostellar.Admin.Bucket.V1.BucketReflection.Descriptor.MessageTypes[8]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public FlushBucketRequest() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public FlushBucketRequest(FlushBucketRequest other) : this() {
+      bucketName_ = other.bucketName_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public FlushBucketRequest Clone() {
+      return new FlushBucketRequest(this);
+    }
+
+    /// <summary>Field number for the "bucket_name" field.</summary>
+    public const int BucketNameFieldNumber = 1;
+    private string bucketName_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string BucketName {
+      get { return bucketName_; }
+      set {
+        bucketName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as FlushBucketRequest);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(FlushBucketRequest other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (BucketName != other.BucketName) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (BucketName.Length != 0) hash ^= BucketName.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (BucketName.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(BucketName);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (BucketName.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(BucketName);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (BucketName.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(BucketName);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(FlushBucketRequest other) {
+      if (other == null) {
+        return;
+      }
+      if (other.BucketName.Length != 0) {
+        BucketName = other.BucketName;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            BucketName = input.ReadString();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            BucketName = input.ReadString();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// FlushBucketResponse is empty on success.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class FlushBucketResponse : pb::IMessage<FlushBucketResponse>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<FlushBucketResponse> _parser = new pb::MessageParser<FlushBucketResponse>(() => new FlushBucketResponse());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<FlushBucketResponse> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Couchbase.Protostellar.Admin.Bucket.V1.BucketReflection.Descriptor.MessageTypes[9]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public FlushBucketResponse() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public FlushBucketResponse(FlushBucketResponse other) : this() {
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public FlushBucketResponse Clone() {
+      return new FlushBucketResponse(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as FlushBucketResponse);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(FlushBucketResponse other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(FlushBucketResponse other) {
       if (other == null) {
         return;
       }

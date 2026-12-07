@@ -77,6 +77,9 @@ namespace Couchbase.Protostellar.View.V1 {
 
   }
   #region Messages
+  /// <summary>
+  /// ViewQueryRequest specifies the view to query and all execution options.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ViewQueryRequest : pb::IMessage<ViewQueryRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -146,6 +149,9 @@ namespace Couchbase.Protostellar.View.V1 {
     /// <summary>Field number for the "bucket_name" field.</summary>
     public const int BucketNameFieldNumber = 8;
     private string bucketName_ = "";
+    /// <summary>
+    /// The bucket containing the design document.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string BucketName {
@@ -158,6 +164,9 @@ namespace Couchbase.Protostellar.View.V1 {
     /// <summary>Field number for the "design_document_name" field.</summary>
     public const int DesignDocumentNameFieldNumber = 1;
     private string designDocumentName_ = "";
+    /// <summary>
+    /// The name of the design document (without the '_design/' prefix).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string DesignDocumentName {
@@ -170,6 +179,9 @@ namespace Couchbase.Protostellar.View.V1 {
     /// <summary>Field number for the "view_name" field.</summary>
     public const int ViewNameFieldNumber = 2;
     private string viewName_ = "";
+    /// <summary>
+    /// The name of the view within the design document.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string ViewName {
@@ -184,6 +196,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static uint SkipDefaultValue = 0;
 
     private uint skip_;
+    /// <summary>
+    /// Number of initial rows to skip before returning results.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint Skip {
@@ -211,6 +226,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static uint LimitDefaultValue = 0;
 
     private uint limit_;
+    /// <summary>
+    /// Maximum number of rows to return.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint Limit {
@@ -265,6 +283,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static bool ReduceDefaultValue = false;
 
     private bool reduce_;
+    /// <summary>
+    /// When true, execute the view's reduce function on the results.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Reduce {
@@ -292,6 +313,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static bool GroupDefaultValue = false;
 
     private bool group_;
+    /// <summary>
+    /// When true, group reduce results by their keys.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Group {
@@ -319,6 +343,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static uint GroupLevelDefaultValue = 0;
 
     private uint groupLevel_;
+    /// <summary>
+    /// The number of key components to group by (used with group=true).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint GroupLevel {
@@ -346,6 +373,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static pb::ByteString KeyDefaultValue = pb::ByteString.Empty;
 
     private pb::ByteString key_;
+    /// <summary>
+    /// Fetch only the row with this exact key. JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Key {
@@ -372,6 +402,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private static readonly pb::FieldCodec<pb::ByteString> _repeated_keys_codec
         = pb::FieldCodec.ForBytes(90);
     private readonly pbc::RepeatedField<pb::ByteString> keys_ = new pbc::RepeatedField<pb::ByteString>();
+    /// <summary>
+    /// Fetch only the rows with these exact keys. Each is JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<pb::ByteString> Keys {
@@ -383,6 +416,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static pb::ByteString StartKeyDefaultValue = pb::ByteString.Empty;
 
     private pb::ByteString startKey_;
+    /// <summary>
+    /// Start of the key range (inclusive). JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString StartKey {
@@ -409,6 +445,10 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static pb::ByteString EndKeyDefaultValue = pb::ByteString.Empty;
 
     private pb::ByteString endKey_;
+    /// <summary>
+    /// End of the key range. JSON-encoded. Inclusiveness controlled by
+    /// inclusive_end.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString EndKey {
@@ -435,6 +475,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static bool InclusiveEndDefaultValue = false;
 
     private bool inclusiveEnd_;
+    /// <summary>
+    /// When true, the end_key is inclusive (default: true).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool InclusiveEnd {
@@ -462,6 +505,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static string StartKeyDocIdDefaultValue = "";
 
     private string startKeyDocId_;
+    /// <summary>
+    /// Start returning results from this document ID within the start_key.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string StartKeyDocId {
@@ -488,6 +534,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static string EndKeyDocIdDefaultValue = "";
 
     private string endKeyDocId_;
+    /// <summary>
+    /// Stop returning results at this document ID within the end_key.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string EndKeyDocId {
@@ -541,6 +590,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private readonly static bool DebugDefaultValue = false;
 
     private bool debug_;
+    /// <summary>
+    /// When true, include debug information in the response metadata.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Debug {
@@ -1207,24 +1259,63 @@ namespace Couchbase.Protostellar.View.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// ScanConsistency controls index freshness for the view query.
+      /// </summary>
       public enum ScanConsistency {
+        /// <summary>
+        /// No consistency required — fastest, may return stale results.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_NOT_BOUNDED")] NotBounded = 0,
+        /// <summary>
+        /// Wait for all prior mutations to be indexed.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_REQUEST_PLUS")] RequestPlus = 1,
+        /// <summary>
+        /// Return current results but trigger an index update after the query.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_UPDATE_AFTER")] UpdateAfter = 2,
       }
 
+      /// <summary>
+      /// ErrorMode controls behavior when errors occur during view execution.
+      /// </summary>
       public enum ErrorMode {
+        /// <summary>
+        /// Continue processing remaining results even if errors occur.
+        /// </summary>
         [pbr::OriginalName("ERROR_MODE_CONTINUE")] Continue = 0,
+        /// <summary>
+        /// Stop processing immediately on the first error.
+        /// </summary>
         [pbr::OriginalName("ERROR_MODE_STOP")] Stop = 1,
       }
 
+      /// <summary>
+      /// Namespace selects whether to query production or development views.
+      /// </summary>
       public enum Namespace {
+        /// <summary>
+        /// Query production design documents.
+        /// </summary>
         [pbr::OriginalName("NAMESPACE_PRODUCTION")] Production = 0,
+        /// <summary>
+        /// Query development design documents (prefixed with 'dev_').
+        /// </summary>
         [pbr::OriginalName("NAMESPACE_DEVELOPMENT")] Development = 1,
       }
 
+      /// <summary>
+      /// Order controls the sort order of results.
+      /// </summary>
       public enum Order {
+        /// <summary>
+        /// Return results in ascending key order (default).
+        /// </summary>
         [pbr::OriginalName("ORDER_ASCENDING")] Ascending = 0,
+        /// <summary>
+        /// Return results in descending key order.
+        /// </summary>
         [pbr::OriginalName("ORDER_DESCENDING")] Descending = 1,
       }
 
@@ -1233,6 +1324,10 @@ namespace Couchbase.Protostellar.View.V1 {
 
   }
 
+  /// <summary>
+  /// ViewQueryResponse is streamed back. Contains result rows and optional
+  /// metadata.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ViewQueryResponse : pb::IMessage<ViewQueryResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1284,6 +1379,9 @@ namespace Couchbase.Protostellar.View.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.View.V1.ViewQueryResponse.Types.Row> _repeated_rows_codec
         = pb::FieldCodec.ForMessage(10, global::Couchbase.Protostellar.View.V1.ViewQueryResponse.Types.Row.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.View.V1.ViewQueryResponse.Types.Row> rows_ = new pbc::RepeatedField<global::Couchbase.Protostellar.View.V1.ViewQueryResponse.Types.Row>();
+    /// <summary>
+    /// The result rows from the view query.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.View.V1.ViewQueryResponse.Types.Row> Rows {
@@ -1469,6 +1567,9 @@ namespace Couchbase.Protostellar.View.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Row represents a single result from the view query.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Row : pb::IMessage<Row>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1519,6 +1620,9 @@ namespace Couchbase.Protostellar.View.V1 {
         /// <summary>Field number for the "id" field.</summary>
         public const int IdFieldNumber = 1;
         private string id_ = "";
+        /// <summary>
+        /// The document ID that produced this row.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Id {
@@ -1531,6 +1635,9 @@ namespace Couchbase.Protostellar.View.V1 {
         /// <summary>Field number for the "key" field.</summary>
         public const int KeyFieldNumber = 2;
         private pb::ByteString key_ = pb::ByteString.Empty;
+        /// <summary>
+        /// The emitted key from the map function. JSON-encoded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Key {
@@ -1543,6 +1650,9 @@ namespace Couchbase.Protostellar.View.V1 {
         /// <summary>Field number for the "value" field.</summary>
         public const int ValueFieldNumber = 3;
         private pb::ByteString value_ = pb::ByteString.Empty;
+        /// <summary>
+        /// The emitted value from the map function (or reduce result). JSON-encoded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Value {
@@ -1741,6 +1851,9 @@ namespace Couchbase.Protostellar.View.V1 {
 
       }
 
+      /// <summary>
+      /// MetaData contains summary information about the view query results.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class MetaData : pb::IMessage<MetaData>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1790,6 +1903,9 @@ namespace Couchbase.Protostellar.View.V1 {
         /// <summary>Field number for the "total_rows" field.</summary>
         public const int TotalRowsFieldNumber = 1;
         private ulong totalRows_;
+        /// <summary>
+        /// Total number of rows in the view (before skip/limit are applied).
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public ulong TotalRows {
@@ -1802,6 +1918,9 @@ namespace Couchbase.Protostellar.View.V1 {
         /// <summary>Field number for the "debug" field.</summary>
         public const int DebugFieldNumber = 2;
         private pb::ByteString debug_ = pb::ByteString.Empty;
+        /// <summary>
+        /// Debug information, if requested. JSON-encoded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Debug {

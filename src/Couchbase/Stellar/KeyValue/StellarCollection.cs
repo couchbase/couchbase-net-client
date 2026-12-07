@@ -277,7 +277,7 @@ internal class StellarCollection : ICouchbaseCollection, IBinaryCollection
         var transcoder = opts.Transcoder ?? _stellarCluster.TypeTranscoder;
 
         var request = KeyedRequest<GetAndLockRequest>(id);
-        request.LockTime = expiry.ToTtl();
+        request.LockTimeSecs = expiry.ToTtl();
         if (_stellarCluster.IsCompressionEnabled)
         {
             request.Compression = CompressionEnabled.Optional;
