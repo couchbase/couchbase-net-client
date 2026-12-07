@@ -1194,6 +1194,34 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             Times.Once);
     }
 
+    // NCBC-4415
+    [Fact]
+    public async Task PushAboveCurrent_RebootstrapReturnsAnEqualConfig_IsStillRetried()
+    {
+        // The node is behind the push, so the loop waits to ask again. The rebootstrap returns the config that the
+        // bucket holds, and the bucket keeps the push it still waits for.
+        var clock = new SteppableClock();
+        var published = new List<ConfigVersion>();
+        var bucket = CreateCouchbaseBucket(NodeMap(5), clock, config => published.Add(config.ConfigVersion), out var node);
+        using var context = bucket.Context;
+        var served = NodeMap(5);
+        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => Task.FromResult(served));
+        bucket.ConfigRefresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+        bucket.ConfigRefresher.RequestRefresh(new ConfigVersion(1, 7));
+        var retryDelay = ConfigRefresher.GetNullConfigRetryDelay(0);
+        await clock.WaitForSleepAsync(retryDelay).WaitAsync(Deadline);
+
+        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        served = NodeMap(7);
+        clock.Advance(retryDelay);
+
+        // Reaching the next long sleep means the pass after the retry delay has ended.
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+        Assert.Equal([new ConfigVersion(1, 7)], published);
+    }
+
     [Fact]
     public async Task Push_AfterResetDuringFetchOfOldPush_IsFetched()
     {

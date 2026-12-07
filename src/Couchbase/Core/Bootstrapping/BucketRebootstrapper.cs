@@ -16,9 +16,9 @@ namespace Couchbase.Core.Bootstrapping
     /// Reloads the config of open buckets after a rebootstrap, on a new node at each host.
     /// </summary>
     /// <remarks>
-    /// The rebootstrap starts because the connections of the bucket returned no config, so the fetch uses a new
-    /// node, never a node of the bucket. Such a node opens a full pool, and it is disposed after the fetch. The
-    /// rebootstrap never disposes the bucket.
+    /// A rebootstrap starts when the nodes of the bucket return no config, which means the fetch cannot rely on them.
+    /// Each fetch creates a node of its own with a full pool, and disposes it after the fetch. The bucket stays open,
+    /// also when no host returns its config.
     /// </remarks>
     internal sealed class BucketRebootstrapper
     {
@@ -42,12 +42,12 @@ namespace Couchbase.Core.Bootstrapping
         /// and the other buckets are still reloaded.
         /// </summary>
         /// <remarks>
-        /// The config is the one that the rebootstrap fetched, not the config that the context holds, because a late
-        /// config of the old cluster can replace that meanwhile. The config has its network set, so on the external
-        /// network the hosts are the alternate addresses. A DNS SRV record that the config does not list is not tried,
-        /// as it can be a host that left the cluster.
+        /// The hosts come from the config that the rebootstrap fetched and not from the config of the context, as a late
+        /// config of the old cluster can replace the config of the context in the meantime. The config has its network
+        /// set, meaning the hosts are the alternate addresses on the external network. A DNS SRV record that the config
+        /// does not list can name a host that left the cluster, and this step does not try it.
         /// </remarks>
-        public async Task ReloadAsync(IEnumerable<BucketBase> buckets, BucketConfig clusterConfig,
+        public Task ReloadAsync(IEnumerable<BucketBase> buckets, BucketConfig clusterConfig,
             HostEndpointWithPort answered)
         {
             var hosts = clusterConfig.GetBootstrapEndpoints(_context.ClusterOptions.EnableTls).ToList();
@@ -56,6 +56,15 @@ namespace Couchbase.Core.Bootstrapping
                 hosts.Insert(0, answered);
             }
 
+            return ReloadAsync(buckets, hosts);
+        }
+
+        /// <summary>
+        /// Reloads the config of each open Couchbase bucket from the hosts. A bucket that no host serves keeps its
+        /// config, and the other buckets are still reloaded.
+        /// </summary>
+        public async Task ReloadAsync(IEnumerable<BucketBase> buckets, IReadOnlyList<HostEndpointWithPort> hosts)
+        {
             foreach (var bucket in buckets)
             {
                 await ReloadAsync(bucket, hosts).ConfigureAwait(false);
@@ -93,19 +102,20 @@ namespace Couchbase.Core.Bootstrapping
 
             if (!_context.IsDisposed && !bucket.Disposed)
             {
-                _logger.LogWarning("Bootstrapping: no host returned the config of bucket {name}, so it keeps its config " +
-                                   "until the next rebootstrap.", _redactor.MetaData(bucket.Name));
+                _logger.LogWarning("Bootstrapping: no host returned the config of bucket {name}. The bucket keeps its " +
+                                   "config until the next rebootstrap.", _redactor.MetaData(bucket.Name));
             }
         }
 
         /// <summary>
-        /// Fetches the config of the bucket on a new node at the host and forces it on the bucket. Returns true when the
-        /// bucket then holds the fetched config, or already held an equal one.
+        /// Fetches the config of the bucket on a new node at the host. Returns true when the fetched config equals the
+        /// config of the bucket, or when the bucket stores the fetched config.
         /// </summary>
         /// <remarks>
-        /// The bucket drops a config equal to its own also when it is forced, which is the common case on a healthy
-        /// cluster. It also drops a config with no vBucket map, and keeps its config when the apply fails. In both cases
-        /// the next host is tried.
+        /// An equal config has the same cluster and the same version, which is the common case on a healthy cluster.
+        /// The bucket then keeps its pushed versions and gets no apply. Any other config is forced on the bucket. The
+        /// bucket drops a config with no vBucket map, and keeps its config when the apply fails. In both cases the next
+        /// host is tried.
         /// </remarks>
         private async Task<bool> TryReloadAsync(BucketBase bucket, HostEndpointWithPort host, CancellationToken token)
         {
@@ -124,22 +134,21 @@ namespace Couchbase.Core.Bootstrapping
                     return false;
                 }
 
-                var current = bucket.CurrentConfig;
+                if (config.Equals(bucket.CurrentConfig))
+                {
+                    return true;
+                }
+
                 config.IgnoreRev = true;
 
-                // The forced config can come from a cluster with lower revisions behind the same DNS name, so a push
-                // from that cluster must not be skipped as at or below a version the old cluster pushed.
+                // The forced config can come from a cluster with lower revisions behind the same DNS name. A push from
+                // that cluster can then be at or below a version that the old cluster pushed, and it must still be fetched.
                 (bucket as CouchbaseBucket)?.ConfigRefresher.ForgetPushedVersions();
                 await bucket.ConfigUpdatedAsync(config).ConfigureAwait(false);
 
                 if (ReferenceEquals(bucket.CurrentConfig, config))
                 {
                     _context.UpdateAppTelemetryConfig(config);
-                    return true;
-                }
-
-                if (config.Equals(current))
-                {
                     return true;
                 }
 

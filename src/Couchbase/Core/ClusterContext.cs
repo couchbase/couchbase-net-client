@@ -1343,13 +1343,19 @@ namespace Couchbase.Core
                     return;
                 }
 
-                if (cluster is not { } fetched)
+                if (cluster is { } fetched)
                 {
-                    _logger.LogWarning("Bootstrapping: the rebootstrap stored no cluster config, so it reloads no bucket.");
+                    await _bucketRebootstrapper.ReloadAsync(Buckets.Values, fetched.Config, fetched.Host)
+                        .ConfigureAwait(false);
                     return;
                 }
 
-                await _bucketRebootstrapper.ReloadAsync(Buckets.Values, fetched.Config, fetched.Host).ConfigureAwait(false);
+                // A server before 6.5 has no cluster config. The hosts are the DNS SRV records of the last lookup that
+                // returned records, read once as the list can be shuffled on each read.
+                _logger.LogInformation("Bootstrapping: the rebootstrap stored no cluster config. It reloads the buckets " +
+                                       "from the hosts of the connection string.");
+                var hosts = ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions.EnableTls).ToList();
+                await _bucketRebootstrapper.ReloadAsync(Buckets.Values, hosts).ConfigureAwait(false);
             }
             catch (Exception) when (_disposed != 0)
             {

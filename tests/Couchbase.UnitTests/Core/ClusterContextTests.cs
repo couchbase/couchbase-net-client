@@ -2854,7 +2854,7 @@ namespace Couchbase.UnitTests.Core
         }
 
         // NCBC-4415. The bucket step tries the host that answered the cluster step first, then the other KV nodes of the
-        // config it fetched. It never tries a DNS SRV record that the config does not list.
+        // config it fetched. It skips a DNS SRV record that the config does not list.
         [Fact]
         public async Task DnsSrvRebootstrap_BucketStep_TriesTheAnsweringHostThenTheKvNodesOfTheConfig()
         {
@@ -2874,13 +2874,14 @@ namespace Couchbase.UnitTests.Core
         }
 
         // NCBC-4415. A host is good when the bucket stored the fetched config, or when the fetched config equals the one
-        // the bucket holds. A config that the bucket drops, as one with no vBucket map, sends the step to the next host.
+        // the bucket holds. The bucket gets no apply of an equal config. A config that the bucket drops, as one with no
+        // vBucket map, sends the step to the next host.
         [Theory]
-        [InlineData("stored", 1, 6ul)]
-        [InlineData("equal", 1, 5ul)]
-        [InlineData("dropped", 2, 5ul)]
+        [InlineData("stored", 1, 6ul, 1)]
+        [InlineData("equal", 1, 5ul, 0)]
+        [InlineData("dropped", 2, 5ul, 2)]
         public async Task DnsSrvRebootstrap_HostResult_DecidesWhetherTheNextHostIsTried(string result, int expectedHosts,
-            ulong expectedRev)
+            ulong expectedRev, int expectedApplies)
         {
             var fetchNodes = new List<Mock<IClusterNode>>();
             var served = result == "equal" ? 5ul : 6ul;
@@ -2898,6 +2899,7 @@ namespace Couchbase.UnitTests.Core
 
             Assert.Equal(expectedHosts, fetchNodes.Count);
             Assert.Equal(expectedRev, bucket.CurrentConfig!.Rev);
+            Assert.Equal(expectedApplies, bucket.Applies);
             Assert.False(bucket.DisposeCalled);
         }
 
@@ -2965,6 +2967,38 @@ namespace Couchbase.UnitTests.Core
             await context.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Empty(connects);
+            Assert.False(bucket.DisposeCalled);
+        }
+
+        // NCBC-4415. A server before 6.5 has no cluster config. The rebootstrap reloads the bucket from the DNS SRV records.
+        [Fact]
+        public async Task DnsSrvRebootstrap_NoClusterConfig_ReloadsTheBucketFromTheDnsSrvRecords()
+        {
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort(DnsOnlyHost, 11210));
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new CouchbaseException(new KeyValueErrorContext { Status = ResponseStatus.BucketNotConnected }));
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(seed.Object);
+            factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
+                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort endPoint, NodeAdapter _, string _, CancellationToken _) =>
+                    Task.FromResult(FetchNode(endPoint, fetchNodes, PlainBucketConfig(6, "default"))));
+            using var context = DnsSrvContext(factory.Object, DnsOnlyHost);
+            var bucket = new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default"));
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Null(context.GlobalConfig);
+            Assert.Equal(6ul, bucket.CurrentConfig!.Rev);
+            var fetchNode = Assert.Single(fetchNodes);
+            Assert.Equal(new HostEndpointWithPort(DnsOnlyHost, 11210), fetchNode.Object.EndPoint);
+            fetchNode.Verify(x => x.Dispose(), Times.Once);
             Assert.False(bucket.DisposeCalled);
         }
 
@@ -3078,6 +3112,8 @@ namespace Couchbase.UnitTests.Core
 
             public bool DisposeCalled { get; private set; }
 
+            public int Applies { get; private set; }
+
             [Obsolete("The View service has been deprecated; overridden only to satisfy the base type.")]
             public override IViewIndexManager ViewIndexes => throw new NotImplementedException();
 
@@ -3098,6 +3134,7 @@ namespace Couchbase.UnitTests.Core
 
             public override Task ConfigUpdatedAsync(BucketConfig newConfig)
             {
+                Applies++;
                 if (StoresConfigs && newConfig.HasConfigChanges(CurrentConfig, Name))
                 {
                     ConfigSnapshot = new ConfigSnapshot(newConfig, null);
