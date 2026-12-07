@@ -2873,6 +2873,33 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal([PlainHost(1), PlainHost(0)], connects);
         }
 
+        // NCBC-4415. The node add of the cluster step waits for the config lock with the context token, meaning a
+        // cancel of that token makes the add throw after the step stored the config. The bucket step then still uses
+        // the KV nodes of that config and not the DNS SRV record, which the config does not list.
+        [Fact]
+        public async Task DnsSrvRebootstrap_NodeAddFailsAfterTheStore_ReloadsTheBucketFromTheKvNodesOfTheConfig()
+        {
+            var connects = new ConcurrentQueue<string>();
+            using var tokenSource = new CancellationTokenSource();
+            var factory = RebootstrapFactory(() =>
+            {
+                tokenSource.Cancel();
+                return RebootstrapClusterConfig();
+            }, (endPoint, _) =>
+            {
+                connects.Enqueue(endPoint.Host);
+                return Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused));
+            });
+            using var context = DnsSrvContext(factory.Object, [PlainHost(2)], null, tokenSource);
+            context.RegisterBucket(new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default")));
+
+            context.SignalConfigRefreshFailed();
+            await context.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Equal(7ul, context.GlobalConfig.Rev);
+            Assert.Equal([PlainHost(0), PlainHost(1)], connects);
+        }
+
         // NCBC-4415. A host is good when the bucket stored the fetched config, or when the fetched config equals the one
         // the bucket holds. The bucket gets no apply of an equal config. A config that the bucket drops, as one with no
         // vBucket map, sends the step to the next host.
@@ -3018,7 +3045,8 @@ namespace Couchbase.UnitTests.Core
             HttpClusterMapBase httpMap = null) =>
             DnsSrvContext(factory, [record], httpMap);
 
-        private static ClusterContext DnsSrvContext(IClusterNodeFactory factory, string[] records, HttpClusterMapBase httpMap)
+        private static ClusterContext DnsSrvContext(IClusterNodeFactory factory, string[] records,
+            HttpClusterMapBase httpMap, CancellationTokenSource tokenSource = null)
         {
             var hosts = records.Select(record => new HostEndpoint(record, 11210)).ToList();
             var dnsResolver = new Mock<IDnsResolver>();
@@ -3035,7 +3063,7 @@ namespace Couchbase.UnitTests.Core
 
             options.ConnectionStringValue = new ConnectionString(ConnectionString.Parse("couchbase://example.com"), hosts,
                 isDnsSrv: true, new Uri("couchbase://example.com"));
-            return new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+            return new ClusterContext(Mock.Of<ICluster>(), tokenSource ?? new CancellationTokenSource(), options);
         }
 
         /// <summary>

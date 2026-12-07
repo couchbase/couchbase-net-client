@@ -38,8 +38,9 @@ namespace Couchbase.Core.Bootstrapping
 
         /// <summary>
         /// Reloads the config of each open Couchbase bucket from the KV nodes of the cluster config that the
-        /// rebootstrap fetched, with the host that returned it first. A bucket that no host serves keeps its config,
-        /// and the other buckets are still reloaded.
+        /// rebootstrap fetched. The host that returned the config goes first when the config lists it, and it is not
+        /// added when the config does not list it. A bucket that no host serves keeps its config, and the other buckets
+        /// are still reloaded.
         /// </summary>
         /// <remarks>
         /// The hosts come from the config that the rebootstrap fetched and not from the config of the context, as a late

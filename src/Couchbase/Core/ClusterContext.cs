@@ -644,6 +644,7 @@ namespace Couchbase.Core
                 //then bootstrapping has failed and we can throw the agg exception
                 List<ExceptionDispatchInfo> exceptions = null;
                 BucketConfig config = null;
+                (BucketConfig Config, HostEndpointWithPort Host)? stored = null;
 
                 //Try to bootstrap each node in the servers list - either from DNS-SRV lookup or from client configuration
                 foreach (var server in ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions
@@ -691,6 +692,7 @@ namespace Couchbase.Core
                             _configMutex.Release();
                         }
 
+                        stored = (config, server);
                         UpdateAppTelemetryConfig(config);
 
                         // A server with no cluster config never gets here, so nothing polls for one.
@@ -768,7 +770,7 @@ namespace Couchbase.Core
                         exceptions.Select(static p => p.SourceException));
                 }
 
-                return null;
+                return stored;
             }
             finally
             {
@@ -1369,8 +1371,7 @@ namespace Couchbase.Core
 
         /// <summary>
         /// Reloads the config of an open bucket from the KV nodes of <see cref="ClusterNodesConfig"/>, or of
-        /// <see cref="GlobalConfig"/>, or from the hosts of the connection string. The bootstrapper of a bucket calls
-        /// it.
+        /// <see cref="GlobalConfig"/>, or from the hosts of the connection string.
         /// </summary>
         /// <exception cref="BucketNotFoundException">No open bucket has the name.</exception>
         public async Task RebootStrapAsync(string name)
