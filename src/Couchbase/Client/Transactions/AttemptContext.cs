@@ -715,17 +715,20 @@ namespace Couchbase.Client.Transactions
                         _stagedMutations.Remove(stagedOld);
                     }
 
+                    // Keep the bytes that were staged, not the caller's object: the commit must
+                    // write exactly what was staged, even if the caller changes the object later.
+                    var stagedBytes = contentWrapper.ContentAs<ReadOnlyMemory<byte>>();
                     if (stagedOld?.Type == StagedMutationType.Insert)
                     {
                         // If doc is already in stagedMutations as an INSERT or INSERT_SHADOW, then remove that, and add this op as a new INSERT or INSERT_SHADOW(depending on what was replaced).
-                        _stagedMutations.Add(new StagedMutation(doc, content, contentWrapper.Flags, StagedMutationType.Insert,
+                        _stagedMutations.Add(new StagedMutation(doc, stagedBytes, contentWrapper.Flags, StagedMutationType.Insert,
                             mutationToken, absoluteExpiry));
                     }
                     else
                     {
                         // If doc is already in stagedMutations as a REPLACE, then overwrite it.
                         _stagedMutations.Add(
-                            new StagedMutation(doc, content, contentWrapper.Flags, StagedMutationType.Replace, mutationToken, absoluteExpiry));
+                            new StagedMutation(doc, stagedBytes, contentWrapper.Flags, StagedMutationType.Replace, mutationToken, absoluteExpiry));
                     }
 
                     return TransactionGetResult.FromInsert(
@@ -877,6 +880,9 @@ namespace Couchbase.Client.Transactions
             try
             {
                 bool isTombstone = cas == null;
+                // Declared outside the retry loop so the ambiguity-resolution path below can
+                // record the bytes that an earlier attempt staged.
+                ReadOnlyMemory<byte>? byteContent = null;
                 var result = await RepeatUntilSuccessOrThrow<TransactionGetResult?>(async () =>
                 {
                     try
@@ -888,9 +894,7 @@ namespace Couchbase.Client.Transactions
 
                         await _testHooks.BeforeStagedInsert(this, id).CAF();
                         var contentWrapper = new TranscodedContentWrapper(content, transcoder ?? _defaultUserTranscoder);
-                        byte[]? byteContent = contentWrapper.ContentAs<byte[]>();
-                        if (byteContent == null)
-                            throw new InvalidArgumentException("couldn't convert content to byte[]");
+                        byteContent = contentWrapper.ContentAs<ReadOnlyMemory<byte>>();
                         (var updatedCas, var mutationToken) =
                             await _docs.MutateStagedInsert(collection, id, contentWrapper, opId, _atr!, cas, absoluteExpiry).CAF();
                         Logger.LogDebug(
@@ -970,7 +974,7 @@ namespace Couchbase.Client.Transactions
                                                     docWithMeta.GetPostTransactionResult();
                                                 var stagedMutation =
                                                     new StagedMutation(docAlreadyExistsResult,
-                                                        content, docAlreadyExistsResult.Flags, StagedMutationType.Insert, null, absoluteExpiry);
+                                                        byteContent, docAlreadyExistsResult.Flags, StagedMutationType.Insert, null, absoluteExpiry);
                                                 _stagedMutations.Add(stagedMutation);
                                                 return (RepeatAction.NoRepeat,
                                                     RepeatAction.NoRepeat);
@@ -1467,12 +1471,12 @@ namespace Couchbase.Client.Transactions
                         await UnstageRemove(sm).CAF();
                         break;
                     case StagedMutationType.Insert:
-                        await UnstageInsertOrReplace(sm, cas, content!, insertMode: true,
+                        await UnstageInsertOrReplace(sm, cas, content ?? throw new InvalidOperationException("A staged insert has no content."), insertMode: true,
                                 ambiguityResolutionMode: false)
                             .CAF();
                         break;
                     case StagedMutationType.Replace:
-                        await UnstageInsertOrReplace(sm, cas, content!, insertMode: false,
+                        await UnstageInsertOrReplace(sm, cas, content ?? throw new InvalidOperationException("A staged replace has no content."), insertMode: false,
                             ambiguityResolutionMode: false).CAF();
                         break;
                     default:
@@ -1532,7 +1536,7 @@ namespace Couchbase.Client.Transactions
             await _testHooks.AfterDocRemovedPostRetry(this, sm.Doc.Id).CAF();
         }
 
-        private Task<(ulong cas, object? content)> FetchIfNeededBeforeUnstage(StagedMutation sm)
+        private Task<(ulong cas, ReadOnlyMemory<byte>? content)> FetchIfNeededBeforeUnstage(StagedMutation sm)
         {
             // https://hackmd.io/Eaf20XhtRhi8aGEn_xIH8A#FetchIfNeededBeforeUnstage
             // TODO: consider implementing ExtMemoryOptUnstaging mode
@@ -1542,7 +1546,7 @@ namespace Couchbase.Client.Transactions
 
 
 
-        private async Task UnstageInsertOrReplace(StagedMutation sm, ulong cas, object content, bool insertMode = false,
+        private async Task UnstageInsertOrReplace(StagedMutation sm, ulong cas, ReadOnlyMemory<byte> content, bool insertMode = false,
             bool ambiguityResolutionMode = false, IRequestSpan? parentSpan = null)
         {
             using var traceSpan = TraceSpan(parent: parentSpan);
