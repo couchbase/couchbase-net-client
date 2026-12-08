@@ -1065,31 +1065,89 @@ namespace Couchbase.UnitTests.Core
             fixture.AssertClusterNodesKept();
         }
 
+        private static readonly TimeSpan FirstRefusedBucketWait = TimeSpan.FromMilliseconds(32);
+
         [Fact]
-        public async Task GetOrCreateBucketAsync_EverySeedRefusesTheBucket_ThrowsBucketNotFoundAndKeepsTheClusterNodes()
+        public async Task GetOrCreateBucketAsync_EverySeedRefusesUntilTheLimit_WaitsLongerEachTimeThenThrowsBucketNotFound()
         {
             var clock = new SteppableClock();
             using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            fixture.Context.ClusterOptions.KvConnectTimeout = TimeSpan.FromSeconds(20);
             foreach (var host in new[] { "node1", "node2" })
             {
                 var node = fixture.AddUnassignedNode(host, () => OneNodeBucketConfig(host, map: true));
                 fixture.SetupRefusedBucket(host, node.Object);
             }
+            var timers = clock.TimersCreated;
 
-            await Assert.ThrowsAsync<BucketNotFoundException>(() =>
-                fixture.Context.GetOrCreateBucketAsync("default").AsTask().WaitAsync(Deadline));
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            // The last wait is what is left of the 20 s.
+            await StepThroughWaitsAsync(clock, open, 32, 64, 128, 256, 512, 1024, 2048, 4096, 4096, 4096, 3648);
 
+            var error = await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
+            Assert.IsType<DocumentNotFoundException>(error.InnerException);
+            Assert.Equal(11, clock.TimersCreated - timers);
             Assert.Empty(fixture.Bootstrappers);
             fixture.AssertClusterNodesKept();
         }
 
-        // When the seeds fail in different ways, the error of the last seed leaves the open.
+        [Fact]
+        public async Task GetOrCreateBucketAsync_InfiniteKvConnectTimeout_StopsTryingAfterTenSeconds()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            fixture.Context.ClusterOptions.KvConnectTimeout = Timeout.InfiniteTimeSpan;
+            var node = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            fixture.SetupRefusedBucket("node1", node.Object);
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await StepThroughWaitsAsync(clock, open, 32, 64, 128, 256, 512, 1024, 2048, 4096, 1840);
+
+            await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_SeedAcceptsTheBucketOnALaterWalk_OpensAfterOneWait()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            var node1 = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            fixture.SetupBucketRefusedAtFirst("node1", node1.Object, refusals: 1);
+            var node2 = fixture.AddUnassignedNode("node2", () => OneNodeBucketConfig("node2", map: true));
+            fixture.SetupRefusedBucket("node2", node2.Object);
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await StepThroughWaitsAsync(clock, open, 32);
+
+            var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
+            Assert.Same(node1.Object, Assert.Single(bucket.Nodes));
+            fixture.AssertClusterNodesKept();
+        }
+
+        // The seed that refuses comes first, which means the error of the last seed is not the refusal.
+        [Fact]
+        public async Task GetOrCreateBucketAsync_OneSeedRefusesAndAnotherFailsToConnect_TriesAgain()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            var node1 = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            fixture.SetupBucketRefusedAtFirst("node1", node1.Object, refusals: 1);
+            fixture.AddUnassignedNode("node2", () => OneNodeBucketConfig("node2", map: true));
+            fixture.SetupFailedConnect("node2", () => { });
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await StepThroughWaitsAsync(clock, open, 32);
+
+            var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
+            Assert.Same(node1.Object, Assert.Single(bucket.Nodes));
+        }
+
+        // A seed that answers no access ends the open, and the error of the last seed leaves the open.
         [Theory]
-        [InlineData(false, false, typeof(BucketNotFoundException))]
         [InlineData(true, true, typeof(AuthenticationFailureException))]
         [InlineData(false, true, typeof(AuthenticationFailureException))]
         [InlineData(true, false, typeof(BucketNotFoundException))]
-        public async Task GetOrCreateBucketAsync_SeedsRefuseOrDenyTheBucket_ThrowsTheErrorOfTheLastSeed(
+        public async Task GetOrCreateBucketAsync_ASeedDeniesTheBucket_ThrowsTheErrorOfTheLastSeedWithNoWait(
             bool firstDenies, bool secondDenies, Type expected)
         {
             var clock = new SteppableClock();
@@ -1098,17 +1156,74 @@ namespace Couchbase.UnitTests.Core
             fixture.AddUnassignedNode("node2", () => OneNodeBucketConfig("node2", map: true));
             fixture.SetupFailedConnect("node1", firstDenies
                 ? new AuthenticationFailureException("denied")
-                : new BucketNotFoundException("default"));
+                : RefusedBucket("default"));
             fixture.SetupFailedConnect("node2", secondDenies
                 ? new AuthenticationFailureException("denied")
-                : new BucketNotFoundException("default"));
+                : RefusedBucket("default"));
+            var timers = clock.TimersCreated;
 
             var error = await Record.ExceptionAsync(() =>
                 fixture.Context.GetOrCreateBucketAsync("default").AsTask().WaitAsync(Deadline));
 
             Assert.IsType(expected, error);
+            Assert.Equal(timers, clock.TimersCreated);
             fixture.AssertClusterNodesKept();
         }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_DisposedWhileWaitingForARefusedBucket_StopsWaiting()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var node = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            fixture.SetupRefusedBucket("node1", node.Object);
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(FirstRefusedBucketWait).WaitAsync(Deadline);
+            fixture.Context.Dispose();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open.WaitAsync(Deadline));
+        }
+
+        [Fact]
+        public async Task GetOrCreateBucketAsync_WhileAnOpenWaitsForARefusedBucket_OpensAnotherBucket()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var node = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            fixture.SetupRefusedBucket("node1", node.Object);
+            var otherNode = fixture.SetupBucketNode("node1", "other",
+                () => OneNodeBucketConfig("node1", map: true, name: "other"));
+
+            var open = fixture.Context.GetOrCreateBucketAsync("default").AsTask();
+            await clock.WaitForSleepAsync(FirstRefusedBucketWait).WaitAsync(Deadline);
+            var other = await fixture.Context.GetOrCreateBucketAsync("other").AsTask().WaitAsync(Deadline);
+
+            Assert.Same(otherNode.Object, Assert.Single(((BucketBase)other).Nodes));
+            Assert.False(open.IsCompleted);
+            fixture.Context.Dispose();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open.WaitAsync(Deadline));
+        }
+
+        /// <summary>
+        /// Steps the clock through the waits of an open between walks over the seeds, in milliseconds.
+        /// </summary>
+        private static async Task StepThroughWaitsAsync(SteppableClock clock, Task open, params int[] waits)
+        {
+            foreach (var milliseconds in waits)
+            {
+                var wait = TimeSpan.FromMilliseconds(milliseconds);
+                await clock.WaitForSleepAsync(wait).WaitAsync(Deadline);
+                Assert.False(open.IsCompleted);
+                clock.Advance(wait);
+            }
+        }
+
+        /// <summary>
+        /// The error of a bucket node when KV answers the bucket select with KeyNotFound.
+        /// </summary>
+        private static BucketNotFoundException RefusedBucket(string bucketName) =>
+            new(bucketName, new DocumentNotFoundException());
 
         [Fact]
         public async Task GetOrCreateBucketAsync_ConfigFetchFails_DisposesTheSeedNodeAndKeepsTheClusterNodes()
@@ -1372,13 +1487,26 @@ namespace Couchbase.UnitTests.Core
                 _nodeFactory.Setup(f => f.CreateAndConnectAsync(endPoint, It.IsAny<NodeAdapter>(), It.IsAny<string>(),
                         It.IsAny<CancellationToken>()))
                     .Returns((HostEndpointWithPort _, NodeAdapter _, string bucketName, CancellationToken _) =>
-                        Task.FromException<IClusterNode>(new BucketNotFoundException(bucketName)));
+                        Task.FromException<IClusterNode>(RefusedBucket(bucketName)));
                 _nodeFactory.Setup(f => f.CreateAndConnectAsync(endPoint, It.IsAny<NodeAdapter>(), It.IsAny<string>(),
                         It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                     .Returns((HostEndpointWithPort _, NodeAdapter _, string bucketName, bool acceptRefusedBucket,
                             CancellationToken _) => acceptRefusedBucket
                         ? Task.FromResult(node)
-                        : Task.FromException<IClusterNode>(new BucketNotFoundException(bucketName)));
+                        : Task.FromException<IClusterNode>(RefusedBucket(bucketName)));
+            }
+
+            /// <summary>
+            /// Sets up the node factory to refuse the bucket on a host for the first <paramref name="refusals"/>
+            /// connects, and then to return <paramref name="node"/>.
+            /// </summary>
+            public void SetupBucketRefusedAtFirst(string host, IClusterNode node, int refusals)
+            {
+                var connects = 0;
+                SetupSeedOrBucketNode(_nodeFactory, new HostEndpointWithPort(host, 11210), (_, _, _) =>
+                    Interlocked.Increment(ref connects) <= refusals
+                        ? Task.FromException<IClusterNode>(RefusedBucket("default"))
+                        : Task.FromResult(node));
             }
 
             /// <summary>

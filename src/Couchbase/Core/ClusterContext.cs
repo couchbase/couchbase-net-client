@@ -911,6 +911,14 @@ namespace Couchbase.Core
             return false;
         }
 
+        // When KV refuses the bucket, the open walks the seeds again after a wait that doubles from the first wait up
+        // to the max wait, until KvConnectTimeout.
+        private const int RefusedBucketFirstWaitMilliseconds = 32;
+        private const int RefusedBucketMaxWaitMilliseconds = 4096;
+
+        // The retry limit when KvConnectTimeout is infinite, which means a wrong bucket name does not wait forever.
+        private static readonly TimeSpan RefusedBucketRetryLimit = TimeSpan.FromSeconds(10);
+
         public ValueTask<IBucket> GetOrCreateBucketAsync(string name)
         {
             if (Buckets.TryGetValue(name, out var bucket))
@@ -925,18 +933,66 @@ namespace Couchbase.Core
 
         public async Task<IBucket> GetOrCreateBucketLockedAsync(string name)
         {
-            Exception lastException = null;
+            // Read once, because the property throws after the context is disposed.
+            var token = CancellationToken;
+            var started = _timeProvider.GetTimestamp();
+            var limit = ClusterOptions.KvConnectTimeout == Timeout.InfiniteTimeSpan
+                ? RefusedBucketRetryLimit
+                : ClusterOptions.KvConnectTimeout;
+            var waitMilliseconds = RefusedBucketFirstWaitMilliseconds;
 
-            await _semaphore.WaitAsync(CancellationToken).ConfigureAwait(false);
+            while (true)
+            {
+                var walk = await OpenBucketOnSeedsAsync(name, token).ConfigureAwait(false);
+                if (walk.Bucket != null)
+                {
+                    return walk.Bucket;
+                }
+
+                var left = limit - _timeProvider.GetElapsedTime(started);
+                if (!walk.CanRetry || left <= TimeSpan.Zero)
+                {
+                    if (walk.Error != null)
+                    {
+                        throw walk.Error;
+                    }
+                    throw new BucketNotFoundException(name);
+                }
+
+                // The wait runs outside the open lock, so the opens of other buckets go on meanwhile.
+                var wait = TimeSpan.FromMilliseconds(waitMilliseconds);
+                if (wait > left)
+                {
+                    wait = left;
+                }
+
+                _logger.LogInformation(LoggingEvents.BootstrapEvent,
+                    "Bootstrapping: KV refused bucket {name} and no seed opened it. Trying again in {wait}.",
+                    _redactor.MetaData(name), wait);
+                await _timeProvider.Delay(wait, token).ConfigureAwait(false);
+                waitMilliseconds = Math.Min(waitMilliseconds * 2, RefusedBucketMaxWaitMilliseconds);
+            }
+        }
+
+        /// <summary>
+        /// Walks the seeds once under the open lock and tries to open the bucket on each of them.
+        /// </summary>
+        private async Task<SeedWalk> OpenBucketOnSeedsAsync(string name, CancellationToken token)
+        {
+            Exception lastException = null;
+            var refused = false;
+            var denied = false;
+
+            await _semaphore.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 //Bucket was already created by the previously waiting thread
                 if (Buckets.TryGetValue(name, out var bucket))
                 {
-                    return bucket;
+                    return new SeedWalk(bucket);
                 }
 
-                // One map wait for the whole open, so the open lock is not held once per endpoint.
+                // One map wait for the whole walk, so the open lock is not held once per endpoint.
                 var mapWait = new MapWaitBudget(_timeProvider, ClusterOptions.KvTimeout);
                 foreach (var server in GetHostEndpointWithPorts(ClusterOptions.EnableTls))
                 {
@@ -957,7 +1013,7 @@ namespace Couchbase.Core
 
                         if (bucket is Bootstrapping.IBootstrappable {IsBootstrapped: true})
                         {
-                            return bucket;
+                            return new SeedWalk(bucket);
                         }
                     }
                     catch (RateLimitedException)
@@ -969,6 +1025,10 @@ namespace Couchbase.Core
                         _logger.LogInformation(LoggingEvents.BootstrapEvent, e,
                             "Bootstrapping: cannot bootstrap bucket {name}.", name);
                         lastException = e;
+                        // KV answers the bucket select with KeyNotFound when it has no ready bucket of that name,
+                        // as for a bucket that was just created.
+                        refused |= e is BucketNotFoundException { InnerException: DocumentNotFoundException };
+                        denied |= e is AuthenticationFailureException;
                         if (_disposed != 0)
                         {
                             // The context is disposed - whatever just failed, retrying another
@@ -1008,11 +1068,31 @@ namespace Couchbase.Core
                 }
             }
 
-            if(lastException != null)
+            return new SeedWalk(lastException, canRetry: refused && !denied);
+        }
+
+        /// <summary>
+        /// The outcome of one walk over the seeds. It holds the opened bucket, or the last error and whether the open
+        /// may walk the seeds again.
+        /// </summary>
+        private sealed class SeedWalk
+        {
+            public SeedWalk(IBucket bucket)
             {
-                throw lastException;
+                Bucket = bucket;
             }
-            throw new BucketNotFoundException(name);
+
+            public SeedWalk(Exception error, bool canRetry)
+            {
+                Error = error;
+                CanRetry = canRetry;
+            }
+
+            public IBucket Bucket { get; }
+
+            public Exception Error { get; }
+
+            public bool CanRetry { get; }
         }
 
         /// <summary>
@@ -1031,8 +1111,8 @@ namespace Couchbase.Core
 
         /// <param name="name">The name of the bucket.</param>
         /// <param name="endpoint">The node to bootstrap from.</param>
-        /// <param name="mapWait">The time the open may still wait for a vBucket map. All endpoints of one open share
-        /// it.</param>
+        /// <param name="mapWait">The time the walk over the seeds may still wait for a vBucket map. All endpoints of
+        /// one walk share it.</param>
         /// <remarks>
         /// The open creates a node of its own on the endpoint, which selects the bucket on each connection. A refused
         /// bucket or a failed connect fails this endpoint. A failed open disposes only what it created.
@@ -1185,8 +1265,8 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// The time one bucket open may wait for a vBucket map, shared by every endpoint the open tries. It counts
-        /// from the first config of the open that has no map, so a slow failing endpoint before it does not use it.
+        /// The time one walk over the seeds may wait for a vBucket map, shared by every endpoint of the walk. It counts
+        /// from the first config of the walk that has no map, so a slow failing endpoint before it does not use it.
         /// </summary>
         internal sealed class MapWaitBudget(TimeProvider timeProvider, TimeSpan budget)
         {
