@@ -232,7 +232,8 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal(expectedLookups, dnsLookups.Count);
     }
 
-    // With a bucket open, the bucket refreshers start the rebootstrap, because it also rebuilds every open bucket.
+    // With a bucket open, the bucket refreshers start the rebootstrap, as it also reloads the config of every open
+    // bucket.
     [Fact]
     public async Task Poll_WhenEveryNodeFailsWhileABucketIsOpen_DoesNotRebootstrap()
     {

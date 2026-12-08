@@ -1,3 +1,4 @@
+using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
@@ -44,6 +45,7 @@ namespace Couchbase.Core
         private readonly Redactor _redactor;
         private readonly IConfigHandler _configHandler;
         private readonly IClusterNodeFactory _clusterNodeFactory;
+        private readonly BucketRebootstrapper _bucketRebootstrapper;
         private readonly TimeProvider _timeProvider;
         private readonly CancellationTokenSource _tokenSource;
         protected readonly ConcurrentDictionary<string, BucketBase> Buckets = new();
@@ -87,6 +89,7 @@ namespace Couchbase.Core
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
             GlobalConfigRefresher = ServiceProvider.GetRequiredService<IConfigRefresherFactory>().CreateGlobalRefresher(this);
             _clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
+            _bucketRebootstrapper = new BucketRebootstrapper(this, _clusterNodeFactory, _logger, _redactor);
             _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             _httpClusterMapFactory = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>();
             _httpClusterMap = _httpClusterMapFactory.Create(this);
@@ -563,7 +566,19 @@ namespace Couchbase.Core
             RecomputeClusterFeatureSupport();
         }
 
-        public async Task BootstrapGlobalAsync(CancellationToken cancellationToken = default)
+        public Task BootstrapGlobalAsync(CancellationToken cancellationToken = default) =>
+            BootstrapGlobalAsync(rebootstrap: false, cancellationToken);
+
+        /// <summary>
+        /// Bootstraps the cluster from the hosts of the connection string, or from the DNS SRV records.
+        /// </summary>
+        /// <param name="rebootstrap">True when a bootstrap ran before. The network that the first bootstrap picked
+        /// then applies to the fetched config.</param>
+        /// <param name="cancellationToken">Cancels the bootstrap.</param>
+        /// <returns>The cluster config that the bootstrap stored and the host that returned it, or null when it stored
+        /// none, as with a server before 6.5.</returns>
+        private async Task<(BucketConfig Config, HostEndpointWithPort Host)?> BootstrapGlobalAsync(bool rebootstrap,
+            CancellationToken cancellationToken)
         {
             if (ClusterOptions.ConnectionStringValue == null)
             {
@@ -628,6 +643,8 @@ namespace Couchbase.Core
                 //if this is non null that means and we haven't bootstrapped
                 //then bootstrapping has failed and we can throw the agg exception
                 List<ExceptionDispatchInfo> exceptions = null;
+                BucketConfig config = null;
+                (BucketConfig Config, HostEndpointWithPort Host)? stored = null;
 
                 //Try to bootstrap each node in the servers list - either from DNS-SRV lookup or from client configuration
                 foreach (var server in ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions
@@ -643,19 +660,40 @@ namespace Couchbase.Core
                             .CreateAndConnectAsync(server, cts.Token)
                             .ConfigureAwait(false);
 
-                        GlobalConfig = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                        config = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
                         // Pushes and node views seen before can come from an older cluster behind the same DNS name.
                         GlobalConfigRefresher.ForgetPushedVersions();
                         foreach (var existingNode in GetAllNodes())
                         {
                             existingNode.ForgetNodesAdapterVersion();
                         }
-                        GlobalConfig.Name = BucketConfig.GlobalBucketName;
-                        GlobalConfig.SetEffectiveNetworkResolution(ClusterOptions);
+                        config.Name = BucketConfig.GlobalBucketName;
+                        if (rebootstrap && ClusterOptions.HasNetworkResolution)
+                        {
+                            // The first bootstrap picked the network, and every config the SDK applies uses that pick.
+                            config.NetworkResolution = ClusterOptions.EffectiveNetworkResolution;
+                        }
+                        else
+                        {
+                            config.SetEffectiveNetworkResolution(ClusterOptions);
+                        }
+
                         // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
-                        UpdateClusterCapsConfig(GlobalConfig, replace: true);
-                        UpdateClusterNodesConfig(GlobalConfig, replace: true);
-                        UpdateAppTelemetryConfig(GlobalConfig);
+                        // The wait ignores a dispose, as the seed handover below handles one and closes the seed.
+                        await _configMutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                        try
+                        {
+                            GlobalConfig = config;
+                            UpdateClusterCapsConfig(config, replace: true);
+                            UpdateClusterNodesConfig(config, replace: true);
+                        }
+                        finally
+                        {
+                            _configMutex.Release();
+                        }
+
+                        stored = (config, server);
+                        UpdateAppTelemetryConfig(config);
 
                         // A server with no cluster config never gets here, so nothing polls for one.
                         GlobalConfigRefresher.Start();
@@ -663,7 +701,7 @@ namespace Couchbase.Core
                         //If we are using alt addresses, we likely bootstrapped with a
                         //non-alt port, thus this node cannot be reused. We need to use
                         //the alt-address, so we will recreate this node.
-                        if (bootstrappedFromDnsSrv && GlobalConfig.UseAlternateAddresses)
+                        if (bootstrappedFromDnsSrv && config.UseAlternateAddresses)
                         {
                             node.Dispose();
                             node = null;
@@ -685,7 +723,7 @@ namespace Couchbase.Core
                             if (ctx.Status == ResponseStatus.BucketNotConnected)
                             {
                                 AddNode(node); //GCCCP is not supported - pre-6.5 server fall back to CCCP like SDK 2
-                                return;
+                                return null;
                             }
                         }
 
@@ -709,7 +747,7 @@ namespace Couchbase.Core
                         //Server is 6.5 and greater and supports GC3P. The other cluster nodes join at once and connect
                         //in the background. The seed is connected, so only a dispose stops this step, not the caller.
                         await AddBootstrapNodesAsync(node, contextToken).ConfigureAwait(false);
-                        return;
+                        return (config, server);
                     }
                     catch (Exception e)
                     {
@@ -731,6 +769,8 @@ namespace Couchbase.Core
                     throw new AggregateException("Bootstrapping has failed!",
                         exceptions.Select(static p => p.SourceException));
                 }
+
+                return stored;
             }
             finally
             {
@@ -1299,11 +1339,25 @@ namespace Couchbase.Core
             try
             {
                 _logger.LogInformation("Bootstrapping: no node returned a config, so the SDK bootstraps again from the connection string.");
-                await BootstrapGlobalAsync().ConfigureAwait(false);
-                if (rebuildBuckets)
+                var cluster = await BootstrapGlobalAsync(rebootstrap: true, CancellationToken.None).ConfigureAwait(false);
+                if (!rebuildBuckets)
                 {
-                    await RebootstrapAllBuckets().ConfigureAwait(false);
+                    return;
                 }
+
+                if (cluster is { } fetched)
+                {
+                    await _bucketRebootstrapper.ReloadAsync(Buckets.Values, fetched.Config, fetched.Host)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                // A server before 6.5 has no cluster config. The hosts are the DNS SRV records of the last lookup that
+                // returned records, read once as the list can be shuffled on each read.
+                _logger.LogInformation("Bootstrapping: the rebootstrap stored no cluster config. It reloads the buckets " +
+                                       "from the hosts of the connection string.");
+                var hosts = ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions.EnableTls).ToList();
+                await _bucketRebootstrapper.ReloadAsync(Buckets.Values, hosts).ConfigureAwait(false);
             }
             catch (Exception) when (_disposed != 0)
             {
@@ -1315,62 +1369,20 @@ namespace Couchbase.Core
             }
         }
 
-        public async Task RebootstrapAllBuckets()
-        {
-            foreach(var bucket in Buckets)
-            {
-                await RebootStrapAsync(bucket.Key).ConfigureAwait(false);
-            }
-        }
+        /// <summary>
+        /// Reloads the config of an open bucket from the KV nodes of <see cref="ClusterNodesConfig"/>, or of
+        /// <see cref="GlobalConfig"/>, or from the hosts of the connection string.
+        /// </summary>
+        /// <exception cref="BucketNotFoundException">No open bucket has the name.</exception>
         public async Task RebootStrapAsync(string name)
         {
-            if(Buckets.TryGetValue(name, out var bucket))
-            {
-                //start going through the bootstrap list trying to connect
-                foreach (var endpoint in ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions
-                    .EnableTls))
-                {
-                    _logger.LogInformation($"Bootstrapping: a rebootstrap action is starting on host {endpoint}.");
-
-                    // A node made only for the fetch stays out of the bucket list, so a concurrent apply cannot
-                    // remove it. The apply of the fetched config creates the bucket node there if the map lists it.
-                    IClusterNode fetchNode = null;
-                    if (!bucket.Nodes.TryGet(endpoint, out var node))
-                    {
-                        node = fetchNode = await _clusterNodeFactory
-                            .CreateAndConnectAsync(endpoint, null, name, CancellationToken)
-                            .ConfigureAwait(false);
-                    }
-
-                    try
-                    {
-                        var config = await FetchBucketConfigAsync(node, name, CancellationToken)
-                            .ConfigureAwait(false);
-
-                        //make sure the bucket has the latest config as the current config
-                        config.IgnoreRev = true;
-                        await bucket.ConfigUpdatedAsync(config).ConfigureAwait(false);
-                        // Pushes seen before can come from an older cluster behind the same DNS name.
-                        (bucket as CouchbaseBucket)?.ConfigRefresher.ForgetPushedVersions();
-                        UpdateAppTelemetryConfig(config);
-
-                        return;
-                    }
-                    catch (Exception e)
-                    {
-                        _logger.LogError(e, "Could not bootstrap bucket {name}.", _redactor.MetaData(name));
-                        UnRegisterBucket(bucket);
-                    }
-                    finally
-                    {
-                        fetchNode?.Dispose();
-                    }
-                }
-            }
-            else
+            if (!Buckets.TryGetValue(name, out var bucket))
             {
                 throw new BucketNotFoundException(name);
             }
+
+            await _bucketRebootstrapper.ReloadAsync(bucket, GetHostEndpointWithPorts(ClusterOptions.EnableTls).ToList())
+                .ConfigureAwait(false);
         }
 
         private readonly SemaphoreSlim _configMutex = new(1, 1);

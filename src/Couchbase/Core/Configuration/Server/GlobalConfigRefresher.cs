@@ -34,7 +34,8 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher
         base.Publish(config);
     }
 
-    // The rebootstrap also rebuilds every open bucket, so with a bucket open only the bucket refreshers start it.
+    // With a bucket open only the bucket refreshers start the rebootstrap, as it also reloads the config of every
+    // open bucket.
     protected override void SignalRefreshFailed()
     {
         if (!Context.HasOpenBuckets)
