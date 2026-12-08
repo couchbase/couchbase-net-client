@@ -804,7 +804,7 @@ namespace Couchbase.Core
                         _logger.LogInformation(nodeAdapter.ToString());
                     }
 
-                    seedTaken = seed is not null && TryAddSeed(seed, entries, GetEndPoints(entries));
+                    seedTaken = seed is not null && TryAddSeed(seed, entries, NodeMatch.GetEndPoints(entries, _clusterOptions));
                     ReconcileClusterNodes(view);
                 }
                 finally
@@ -834,12 +834,12 @@ namespace Couchbase.Core
 
             for (var i = 0; i < entries.Count; i++)
             {
-                if (!ClusterNodeList.IsNodeOf(seed, endPoints[i], entries[i]))
+                if (!NodeMatch.IsNodeOf(seed, endPoints[i], entries[i]))
                 {
                     continue;
                 }
 
-                if (FindNode(new List<IClusterNode>(Nodes), endPoints[i], entries[i]) is { } existing)
+                if (NodeMatch.FindNode(new List<IClusterNode>(Nodes), endPoints[i], entries[i]) is { } existing)
                 {
                     // A node that never connected has no connection to keep, and the seed has one.
                     if (!existing.HasKv || !existing.IsAwaitingFirstConnection)
@@ -1390,7 +1390,7 @@ namespace Couchbase.Core
             try
             {
                 mapNodes = config.GetNodes();
-                endPoints = GetEndPoints(mapNodes);
+                endPoints = NodeMatch.GetEndPoints(mapNodes, _clusterOptions);
 
                 if (FollowsClusterNodes(bucket, config))
                 {
@@ -1463,7 +1463,7 @@ namespace Couchbase.Core
             var nodes = bucket.Nodes.Snapshot();
             foreach (var node in nodes)
             {
-                if (FindKvEntry(node, mapNodes, endPoints) < 0)
+                if (NodeMatch.FindKvEntry(node, mapNodes, endPoints) < 0)
                 {
                     return false;
                 }
@@ -1471,7 +1471,7 @@ namespace Couchbase.Core
 
             for (var i = 0; i < mapNodes.Count; i++)
             {
-                if (mapNodes[i].IsKvNode && FindNode(nodes, endPoints[i], mapNodes[i]) is null)
+                if (mapNodes[i].IsKvNode && NodeMatch.FindNode(nodes, endPoints[i], mapNodes[i]) is null)
                 {
                     return false;
                 }
@@ -1479,7 +1479,7 @@ namespace Couchbase.Core
 
             foreach (var node in nodes)
             {
-                node.NodesAdapter = mapNodes[FindKvEntry(node, mapNodes, endPoints)];
+                node.NodesAdapter = mapNodes[NodeMatch.FindKvEntry(node, mapNodes, endPoints)];
             }
 
             return true;
@@ -1506,7 +1506,7 @@ namespace Couchbase.Core
             List<IClusterNode> left = null;
             foreach (var node in nodes)
             {
-                var entry = FindKvEntry(node, mapNodes, endPoints);
+                var entry = NodeMatch.FindKvEntry(node, mapNodes, endPoints);
                 if (entry < 0)
                 {
                     (left ??= []).Add(node);
@@ -1570,7 +1570,7 @@ namespace Couchbase.Core
                     //log any alternate address mapping
                     _logger.LogInformation(nodeAdapter.ToString());
 
-                    if (!nodeAdapter.IsKvNode || FindNode(nodes, endPoints[i], nodeAdapter) is not null)
+                    if (!nodeAdapter.IsKvNode || NodeMatch.FindNode(nodes, endPoints[i], nodeAdapter) is not null)
                     {
                         continue;
                     }
@@ -1598,37 +1598,6 @@ namespace Couchbase.Core
             }
 
             return created;
-        }
-
-        private static IClusterNode FindNode(List<IClusterNode> nodes, HostEndpointWithPort endPoint,
-            NodeAdapter nodeAdapter)
-        {
-            foreach (var node in nodes)
-            {
-                if (ClusterNodeList.IsNodeOf(node, endPoint, nodeAdapter))
-                {
-                    return node;
-                }
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// The index of the KV entry of the node, or -1 when no KV entry lists it.
-        /// </summary>
-        private static int FindKvEntry(IClusterNode node, List<NodeAdapter> mapNodes,
-            List<HostEndpointWithPort> endPoints)
-        {
-            for (var i = 0; i < mapNodes.Count; i++)
-            {
-                if (mapNodes[i].IsKvNode && ClusterNodeList.IsNodeOf(node, endPoints[i], mapNodes[i]))
-                {
-                    return i;
-                }
-            }
-
-            return -1;
         }
 
         /// <summary>
@@ -1664,12 +1633,12 @@ namespace Couchbase.Core
                 }
 
                 var entries = config.GetClusterNodes();
-                var endPoints = GetEndPoints(entries);
+                var endPoints = NodeMatch.GetEndPoints(entries, _clusterOptions);
 
                 foreach (var node in Nodes)
                 {
                     // A node with no adapter is the seed of a server before 6.5, which has no cluster config.
-                    if (node.NodesAdapter != null && !IsInMap(node, entries, endPoints))
+                    if (node.NodesAdapter != null && !NodeMatch.IsInMap(node, entries, endPoints))
                     {
                         _logger.LogDebug("Removing node {endPoint}, as config revision {rev} does not list it.",
                             _redactor.SystemData(node.EndPoint), config.ConfigVersion);
@@ -1681,7 +1650,7 @@ namespace Couchbase.Core
                 var nodes = new List<IClusterNode>(Nodes);
                 for (var i = 0; i < entries.Count; i++)
                 {
-                    if (HasNodeAt(nodes, endPoints[i], entries[i]))
+                    if (NodeMatch.HasNodeAt(nodes, endPoints[i], entries[i]))
                     {
                         SetAdapter(nodes, endPoints[i], entries[i]);
                         continue;
@@ -1740,13 +1709,13 @@ namespace Couchbase.Core
             }
 
             var entries = view.GetClusterNodes();
-            var endPoints = GetEndPoints(entries);
+            var endPoints = NodeMatch.GetEndPoints(entries, _clusterOptions);
             // Another thread can change the list during the match, so match against one snapshot.
             var nodes = new List<IClusterNode>(Nodes);
 
             foreach (var node in nodes)
             {
-                if (node.NodesAdapter != null && !IsInMap(node, entries, endPoints))
+                if (node.NodesAdapter != null && !NodeMatch.IsInMap(node, entries, endPoints))
                 {
                     return false;
                 }
@@ -1754,7 +1723,7 @@ namespace Couchbase.Core
 
             for (var i = 0; i < entries.Count; i++)
             {
-                if (!HasNodeAt(nodes, endPoints[i], entries[i]))
+                if (!NodeMatch.HasNodeAt(nodes, endPoints[i], entries[i]))
                 {
                     return false;
                 }
@@ -1769,42 +1738,15 @@ namespace Couchbase.Core
             return true;
         }
 
-        private static bool HasNodeAt(List<IClusterNode> nodes, HostEndpointWithPort endPoint, NodeAdapter nodeAdapter) =>
-            FindNode(nodes, endPoint, nodeAdapter) is not null;
-
         private static void SetAdapter(List<IClusterNode> nodes, HostEndpointWithPort endPoint, NodeAdapter nodeAdapter)
         {
             foreach (var node in nodes)
             {
-                if (ClusterNodeList.IsNodeOf(node, endPoint, nodeAdapter))
+                if (NodeMatch.IsNodeOf(node, endPoint, nodeAdapter))
                 {
                     node.NodesAdapter = nodeAdapter;
                 }
             }
-        }
-
-        private List<HostEndpointWithPort> GetEndPoints(List<NodeAdapter> mapNodes)
-        {
-            var endPoints = new List<HostEndpointWithPort>(mapNodes.Count);
-            foreach (var nodeAdapter in mapNodes)
-            {
-                endPoints.Add(HostEndpointWithPort.Create(nodeAdapter, _clusterOptions));
-            }
-
-            return endPoints;
-        }
-
-        private static bool IsInMap(IClusterNode node, List<NodeAdapter> mapNodes, List<HostEndpointWithPort> endPoints)
-        {
-            for (var i = 0; i < mapNodes.Count; i++)
-            {
-                if (ClusterNodeList.IsNodeOf(node, endPoints[i], mapNodes[i]))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         public async Task ConfigUpdatedAsync(BucketConfig globalConfig)
