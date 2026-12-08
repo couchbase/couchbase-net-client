@@ -73,7 +73,8 @@ namespace Couchbase.Diagnostics
 
                 var supported = serviceType switch
                 {
-                    // Views need an open bucket, the cluster level report never has a view entry.
+                    // KV and views belong to a bucket, which means only the bucket level wait checks them.
+                    ServiceType.KeyValue => bucketLevel,
 #pragma warning disable CS0618 // Type or member is obsolete
                     ServiceType.Views => bucketLevel
                                          && HasCouchApi(config)
@@ -124,40 +125,61 @@ namespace Couchbase.Diagnostics
                     continue;
                 }
 
-                var config = currentConfig();
+                var pass = await EvaluatePassAsync(context, options, bucketLevel, currentConfig(), logger, token)
+                    .ConfigureAwait(false);
+                onState(pass.Readiness.State);
 
-                // Recomputed every pass because the topology can change while we wait.
-                var requested = options.EffectiveServiceTypes(context).ToList();
-                var expected = ExpectedServices(context, config, requested, bucketLevel);
-
-                if (expected.Count == 0)
-                {
-                    LogNoServices(logger, string.Join(", ", requested));
-                }
-
-                // Ping only what we evaluate, otherwise every pass pays for a service we ignore.
-                var pingReport = await DiagnosticsReportProvider.CreatePingReportAsync(context, config,
-                    new PingOptions
-                    {
-                        ServiceTypesValue = expected.ToList(),
-                        Token = token
-                    }).ConfigureAwait(false);
-
-                var readiness = Evaluate(pingReport, expected, options.DesiredStateValue);
-                onState(readiness.State);
-
-                if (readiness.Ready)
+                if (pass.Readiness.Ready)
                 {
                     return;
                 }
 
                 if (logger.IsEnabled(LogLevel.Debug))
                 {
-                    LogStillWaiting(logger, readiness.State, options.DesiredStateValue, Describe(pingReport, expected));
+                    LogStillWaiting(logger, pass.Readiness.State, options.DesiredStateValue,
+                        Describe(pass.Report, pass.Expected));
                 }
 
                 await backoff.DelayAsync(token).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>
+        /// One pass of the wait, with no delay. It pings the expected services and evaluates the report.
+        /// </summary>
+        internal static async Task<WaitUntilReadyPass> EvaluatePassAsync(
+            ClusterContext context,
+            WaitUntilReadyOptions options,
+            bool bucketLevel,
+            BucketConfig? config,
+            ILogger logger,
+            CancellationToken token)
+        {
+            // Recomputed every pass because the topology can change while we wait.
+            var requested = options.EffectiveServiceTypes(context).ToList();
+            var expected = ExpectedServices(context, config, requested, bucketLevel);
+
+            if (expected.Count == 0)
+            {
+                // A default cluster level wait on a cluster with only the data service has nothing to check, which
+                // means only a set of services the application asked for is worth a warning.
+                var level = options.ExplicitServiceTypes is { Count: > 0 } ? LogLevel.Warning : LogLevel.Debug;
+                if (logger.IsEnabled(level))
+                {
+                    LogNoServices(logger, level, string.Join(", ", requested));
+                }
+            }
+
+            // Ping only what we evaluate, otherwise every pass pays for a service we ignore.
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, config,
+                new PingOptions
+                {
+                    ServiceTypesValue = expected.ToList(),
+                    Token = token
+                }).ConfigureAwait(false);
+
+            var readiness = Evaluate(report, expected, options.DesiredStateValue);
+            return new WaitUntilReadyPass(readiness, report, expected);
         }
 
         /// <summary>
@@ -363,8 +385,8 @@ namespace Couchbase.Diagnostics
         [LoggerMessage(LogLevel.Debug, "WaitUntilReady is {state} but wants {desiredState}, services: {services}")]
         private static partial void LogStillWaiting(ILogger logger, ClusterState state, ClusterState desiredState, string services);
 
-        [LoggerMessage(LogLevel.Warning, "WaitUntilReady has no verifiable service from the requested set {requested}, returning immediately")]
-        private static partial void LogNoServices(ILogger logger, string requested);
+        [LoggerMessage(Message = "WaitUntilReady has no verifiable service from the requested set {requested}, returning immediately")]
+        private static partial void LogNoServices(ILogger logger, LogLevel level, string requested);
     }
 
     /// <summary>
@@ -389,6 +411,28 @@ namespace Couchbase.Diagnostics
         }
 
         internal Task DelayAsync(CancellationToken cancellationToken) => Task.Delay(Next(), cancellationToken);
+    }
+
+    /// <summary>
+    /// The outcome of one pass of WaitUntilReady.
+    /// </summary>
+    internal sealed class WaitUntilReadyPass
+    {
+        public WaitUntilReadyPass(ReadinessResult readiness, IPingReport report, ICollection<ServiceType> expected)
+        {
+            Readiness = readiness;
+            Report = report;
+            Expected = expected;
+        }
+
+        public ReadinessResult Readiness { get; }
+
+        /// <summary>
+        /// The ping report as <see cref="DiagnosticsReportProvider"/> built it.
+        /// </summary>
+        public IPingReport Report { get; }
+
+        public ICollection<ServiceType> Expected { get; }
     }
 
     internal readonly struct ReadinessResult

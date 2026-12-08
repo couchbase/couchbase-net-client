@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Diagnostics;
@@ -282,6 +283,45 @@ namespace Couchbase.UnitTests.Diagnostics
         }
 
         [Fact]
+        public void ExpectedServices_Drops_Kv_At_The_Cluster_Level()
+        {
+            //arrange
+
+            var config = CreateConfigWithKvNodes();
+            using var context = new ClusterContext(new CancellationTokenSource(),
+                new ClusterOptions().WithPasswordAuthentication("username", "password"))
+            {
+                GlobalConfig = config
+            };
+
+            //act
+
+            var expected = WaitUntilReadyEvaluator.ExpectedServices(context, config,
+                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketLevel: false);
+
+            //assert
+
+            Assert.Equal(new HashSet<ServiceType> { ServiceType.Query }, expected);
+        }
+
+        [Fact]
+        public void ExpectedServices_Keeps_Kv_At_The_Bucket_Level()
+        {
+            //arrange
+
+            var config = CreateConfigWithKvNodes();
+
+            //act
+
+            var expected = WaitUntilReadyEvaluator.ExpectedServices(null, config,
+                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketLevel: true);
+
+            //assert
+
+            Assert.Equal(new HashSet<ServiceType> { ServiceType.KeyValue, ServiceType.Query }, expected);
+        }
+
+        [Fact]
         public void HasTopology_Is_False_Without_A_Config_And_Without_Nodes()
         {
             Assert.False(WaitUntilReadyEvaluator.HasTopology(null, Array.Empty<IClusterNode>()));
@@ -329,6 +369,14 @@ namespace Couchbase.UnitTests.Diagnostics
                     }
                 }
             };
+
+        // A config lists its KV hosts in nodes too, or the KV service of the host is not ready yet.
+        private static BucketConfig CreateConfigWithKvNodes()
+        {
+            var config = CreateConfig();
+            config.Nodes = new List<Node> { new() { Hostname = "node1:8091" } };
+            return config;
+        }
 
         private static IPingReport CreateReport(params (string Key, ServiceState[] States)[] services)
         {
