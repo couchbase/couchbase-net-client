@@ -228,6 +228,7 @@ namespace Couchbase.Core
         /// </summary>
         internal async Task StoreBootstrapConfigAsync(BucketConfig config)
         {
+            // The wait ignores a dispose, as the caller's seed handover handles one and closes the seed.
             await _configMutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {

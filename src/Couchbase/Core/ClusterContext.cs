@@ -55,6 +55,13 @@ namespace Couchbase.Core
         private readonly SemaphoreSlim _semaphore = new(1);
         private readonly HttpClusterMapBase _httpClusterMap;
         private readonly IHttpClusterMapFactory _httpClusterMapFactory;
+        private readonly ClusterTopology _topology;
+        private readonly GlobalConfigRefresher _globalConfigRefresher;
+        private readonly Func<CancellationToken> _getContextToken;
+        private readonly Func<IDnsResolver> _getDnsResolver;
+        private readonly Func<List<IClusterNode>> _getAllNodes;
+        private readonly Action<BucketConfig> _updateAppTelemetryConfig;
+        private readonly Action _subscribeToConfigUpdates;
 
         // Maintains a list of objects to be disposed when the context is disposed.
         private readonly List<IDisposable> _ownedObjects = new();
@@ -93,6 +100,13 @@ namespace Couchbase.Core
                 ServiceProvider.GetRequiredService<ILogger<ClusterTopology>>(), _redactor, () => IsDisposed,
                 RecomputeClusterFeatureSupport, () => GlobalConfigRefresher.NodesChanged());
             GlobalConfigRefresher = ServiceProvider.GetRequiredService<IConfigRefresherFactory>().CreateGlobalRefresher(this);
+            _topology = Topology;
+            _globalConfigRefresher = GlobalConfigRefresher;
+            _getContextToken = () => CancellationToken;
+            _getDnsResolver = () => ServiceProvider.GetRequiredService<IDnsResolver>();
+            _getAllNodes = GetAllNodes;
+            _updateAppTelemetryConfig = UpdateAppTelemetryConfig;
+            _subscribeToConfigUpdates = () => _configHandler.Subscribe(this);
             _bucketRebootstrapper = new BucketRebootstrapper(this, _clusterNodeFactory, _logger, _redactor);
             _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             _httpClusterMapFactory = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>();
@@ -457,13 +471,13 @@ namespace Couchbase.Core
         private async Task<(BucketConfig Config, HostEndpointWithPort Host)?> BootstrapGlobalAsync(bool rebootstrap,
             CancellationToken cancellationToken)
         {
-            if (ClusterOptions.ConnectionStringValue == null)
+            if (_clusterOptions.ConnectionStringValue == null)
             {
                 ThrowHelper.ThrowInvalidOperationException("ConnectionString has not been set.");
             }
 
             // Read once, because the property throws after Dispose and a seed would then miss its cleanup.
-            var contextToken = CancellationToken;
+            var contextToken = _getContextToken();
 
             // Combine the input CancellationToken with the Dispose token, we'll cancel if either is triggered
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(contextToken, cancellationToken);
@@ -471,18 +485,18 @@ namespace Couchbase.Core
             try
             {
                 bool bootstrappedFromDnsSrv = false;
-                if (ClusterOptions.ConnectionStringValue.IsValidDnsSrv())
+                if (_clusterOptions.ConnectionStringValue.IsValidDnsSrv())
                 {
                     try
                     {
                         // Always try to use DNS SRV to bootstrap if connection string is valid
                         // It can be disabled by returning an empty URI list from IDnsResolver
-                        var dnsResolver = ServiceProvider.GetRequiredService<IDnsResolver>();
+                        var dnsResolver = _getDnsResolver();
 
                         //if we have a cached original DNS SRV uri we can use that to bootstrap
-                        var bootstrapUri = ClusterOptions.ConnectionStringValue.IsDnsSrv
-                            ? ClusterOptions.ConnectionStringValue.DnsSrvUri
-                            : ClusterOptions.ConnectionStringValue.GetDnsBootStrapUri();
+                        var bootstrapUri = _clusterOptions.ConnectionStringValue.IsDnsSrv
+                            ? _clusterOptions.ConnectionStringValue.DnsSrvUri
+                            : _clusterOptions.ConnectionStringValue.GetDnsBootStrapUri();
 
                         var servers = (await dnsResolver.GetDnsSrvEntriesAsync(bootstrapUri, cts.Token)
                             .ConfigureAwait(false)).ToList();
@@ -490,8 +504,8 @@ namespace Couchbase.Core
                         {
                             _logger.LogInformation(
                                 $"Successfully retrieved DNS SRV entries: [{_redactor.SystemData(string.Join(",", servers))}]");
-                            ClusterOptions.ConnectionStringValue =
-                                new ConnectionString(ClusterOptions.ConnectionStringValue, servers, true, bootstrapUri);
+                            _clusterOptions.ConnectionStringValue =
+                                new ConnectionString(_clusterOptions.ConnectionStringValue, servers, true, bootstrapUri);
                             bootstrappedFromDnsSrv = true;
                         }
                         else
@@ -524,7 +538,7 @@ namespace Couchbase.Core
                 (BucketConfig Config, HostEndpointWithPort Host)? stored = null;
 
                 //Try to bootstrap each node in the servers list - either from DNS-SRV lookup or from client configuration
-                foreach (var server in ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions
+                foreach (var server in _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions
                              .EnableTls))
                 {
                     IClusterNode node = null;
@@ -539,31 +553,30 @@ namespace Couchbase.Core
 
                         config = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
                         // Pushes and node views seen before can come from an older cluster behind the same DNS name.
-                        GlobalConfigRefresher.ForgetPushedVersions();
-                        foreach (var existingNode in GetAllNodes())
+                        _globalConfigRefresher.ForgetPushedVersions();
+                        foreach (var existingNode in _getAllNodes())
                         {
                             existingNode.ForgetNodesAdapterVersion();
                         }
                         config.Name = BucketConfig.GlobalBucketName;
-                        if (rebootstrap && ClusterOptions.HasNetworkResolution)
+                        if (rebootstrap && _clusterOptions.HasNetworkResolution)
                         {
                             // The first bootstrap picked the network, and every config the SDK applies uses that pick.
-                            config.NetworkResolution = ClusterOptions.EffectiveNetworkResolution;
+                            config.NetworkResolution = _clusterOptions.EffectiveNetworkResolution;
                         }
                         else
                         {
-                            config.SetEffectiveNetworkResolution(ClusterOptions);
+                            config.SetEffectiveNetworkResolution(_clusterOptions);
                         }
 
                         // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
-                        // The wait ignores a dispose, as the seed handover below handles one and closes the seed.
-                        await Topology.StoreBootstrapConfigAsync(config).ConfigureAwait(false);
+                        await _topology.StoreBootstrapConfigAsync(config).ConfigureAwait(false);
 
                         stored = (config, server);
-                        UpdateAppTelemetryConfig(config);
+                        _updateAppTelemetryConfig(config);
 
                         // A server with no cluster config never gets here, so nothing polls for one.
-                        GlobalConfigRefresher.Start();
+                        _globalConfigRefresher.Start();
 
                         //If we are using alt addresses, we likely bootstrapped with a
                         //non-alt port, thus this node cannot be reused. We need to use
@@ -589,7 +602,7 @@ namespace Couchbase.Core
                         {
                             if (ctx.Status == ResponseStatus.BucketNotConnected)
                             {
-                                AddNode(node); //GCCCP is not supported - pre-6.5 server fall back to CCCP like SDK 2
+                                _topology.AddNode(node); //GCCCP is not supported - pre-6.5 server fall back to CCCP like SDK 2
                                 return null;
                             }
                         }
@@ -613,7 +626,7 @@ namespace Couchbase.Core
                     {
                         //Server is 6.5 and greater and supports GC3P. The other cluster nodes join at once and connect
                         //in the background. The seed is connected, so only a dispose stops this step, not the caller.
-                        await AddBootstrapNodesAsync(node, contextToken).ConfigureAwait(false);
+                        await _topology.AddBootstrapNodesAsync(node, contextToken).ConfigureAwait(false);
                         return (config, server);
                     }
                     catch (Exception e)
@@ -642,7 +655,7 @@ namespace Couchbase.Core
             finally
             {
                 //subscribe for config updates
-                _configHandler.Subscribe(this);
+                _subscribeToConfigUpdates();
             }
         }
 
