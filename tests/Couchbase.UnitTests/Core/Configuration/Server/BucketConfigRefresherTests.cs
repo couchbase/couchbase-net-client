@@ -1339,10 +1339,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var context = bucket.Context;
         var hosts = context.ClusterOptions.ConnectionStringValue!.GetBootstrapEndpoints(context.ClusterOptions.EnableTls)
             .ToList();
-        return new BucketRebootstrapper(context, context.ServiceProvider.GetRequiredService<IClusterNodeFactory>(),
-                context.ServiceProvider.GetRequiredService<ILogger<ClusterContext>>(),
-                context.ServiceProvider.GetRequiredService<Redactor>())
-            .ReloadAsync(bucket, hosts);
+        return context.Rebootstrapper.ReloadAsync(bucket, hosts);
     }
 
     /// <summary>

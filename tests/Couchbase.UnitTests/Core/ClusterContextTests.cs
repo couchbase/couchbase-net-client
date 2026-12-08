@@ -2764,7 +2764,7 @@ namespace Couchbase.UnitTests.Core
         // The rebootstrap creates a node for the fetch and disposes it after. The bucket apply makes the nodes of the
         // bucket.
         [Fact]
-        public async Task BucketRebootstrapper_FetchesOnANewBucketNode()
+        public async Task Rebootstrapper_FetchesOnANewBucketNode()
         {
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             var seed = new HostEndpointWithPort(PlainHost(0), 11210);
@@ -2780,10 +2780,7 @@ namespace Couchbase.UnitTests.Core
             context.RegisterBucket(bucket);
 
             var hosts = context.ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(context.ClusterOptions.EnableTls).ToList();
-            await new BucketRebootstrapper(context, factory.Object,
-                    context.ServiceProvider.GetRequiredService<ILogger<ClusterContext>>(),
-                    context.ServiceProvider.GetRequiredService<Redactor>())
-                .ReloadAsync(bucket, hosts).WaitAsync(Deadline);
+            await context.Rebootstrapper.ReloadAsync(bucket, hosts).WaitAsync(Deadline);
 
             Assert.True(Assert.Single(bucket.Configs).IgnoreRev);
             node.Verify(x => x.Dispose(), Times.Once);

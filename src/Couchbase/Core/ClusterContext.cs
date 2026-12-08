@@ -45,7 +45,6 @@ namespace Couchbase.Core
         private readonly Redactor _redactor;
         private readonly IConfigHandler _configHandler;
         private readonly IClusterNodeFactory _clusterNodeFactory;
-        private readonly BucketRebootstrapper _bucketRebootstrapper;
         private readonly TimeProvider _timeProvider;
         private readonly CancellationTokenSource _tokenSource;
         protected readonly ConcurrentDictionary<string, BucketBase> Buckets = new();
@@ -54,6 +53,10 @@ namespace Couchbase.Core
         private long? _lastRebootstrap;
         private readonly ClusterBootstrap _clusterBootstrap;
         private readonly BucketOpener _bucketOpener;
+        private readonly ClusterTopology _topology;
+        private readonly Func<bool> _hasOpenBuckets;
+        private readonly Func<ICollection<BucketBase>> _getOpenBuckets;
+        private readonly Func<bool> _isDisposed;
 
         // Maintains a list of objects to be disposed when the context is disposed.
         private readonly List<IDisposable> _ownedObjects = new();
@@ -96,13 +99,19 @@ namespace Couchbase.Core
                 () => ServiceProvider.GetRequiredService<IDnsResolver>(), _clusterNodeFactory, Topology,
                 GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
                 ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
-            _bucketRebootstrapper = new BucketRebootstrapper(this, _clusterNodeFactory, _logger, _redactor);
             _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             var httpClusterMap = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>().Create(this);
             _bucketOpener = new BucketOpener(options, () => CancellationToken, () => _disposed != 0, Buckets.TryGetValue,
                 RegisterBucket, UpdateAppTelemetryConfig, Topology, _clusterNodeFactory,
                 () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, _timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
+            Rebootstrapper = new Rebootstrapper(options, () => CancellationToken, () => IsDisposed,
+                UpdateAppTelemetryConfig, _clusterNodeFactory, ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(),
+                _redactor);
+            _topology = Topology;
+            _hasOpenBuckets = () => !Buckets.IsEmpty;
+            _getOpenBuckets = () => Buckets.Values;
+            _isDisposed = () => IsDisposed;
 
             // Dispose per-cluster meters (like LoggingMeter) when the cluster is disposed.
             var meter = ServiceProvider.GetRequiredService<IMeter>();
@@ -116,6 +125,11 @@ namespace Couchbase.Core
         /// The cluster config and the cluster nodes.
         /// </summary>
         internal ClusterTopology Topology { get; }
+
+        /// <summary>
+        /// Bootstraps again when no node returns a config, and reloads the open buckets.
+        /// </summary>
+        internal Rebootstrapper Rebootstrapper { get; }
 
         public ClusterNodeList Nodes => Topology.Nodes;
 
@@ -494,8 +508,8 @@ namespace Couchbase.Core
         internal void SignalConfigRefreshFailed()
         {
             // Read before the bootstrap, which can replace the connection string with a DNS SRV one.
-            var dnsSrv = ClusterOptions.ConnectionStringValue is { IsDnsSrv: true };
-            if (!dnsSrv && (HasOpenBuckets || !IsAwaitingEveryClusterConnection()))
+            var dnsSrv = _clusterOptions.ConnectionStringValue is { IsDnsSrv: true };
+            if (!dnsSrv && (_hasOpenBuckets() || !_topology.IsAwaitingEveryClusterConnection()))
             {
                 return;
             }
@@ -532,7 +546,7 @@ namespace Couchbase.Core
 
                 if (cluster is { } fetched)
                 {
-                    await _bucketRebootstrapper.ReloadAsync(Buckets.Values, fetched.Config, fetched.Host)
+                    await Rebootstrapper.ReloadAsync(_getOpenBuckets(), fetched.Config, fetched.Host)
                         .ConfigureAwait(false);
                     return;
                 }
@@ -541,10 +555,10 @@ namespace Couchbase.Core
                 // returned records, read once as the list can be shuffled on each read.
                 _logger.LogInformation("Bootstrapping: the rebootstrap stored no cluster config. It reloads the buckets " +
                                        "from the hosts of the connection string.");
-                var hosts = ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(ClusterOptions.EnableTls).ToList();
-                await _bucketRebootstrapper.ReloadAsync(Buckets.Values, hosts).ConfigureAwait(false);
+                var hosts = _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions.EnableTls).ToList();
+                await Rebootstrapper.ReloadAsync(_getOpenBuckets(), hosts).ConfigureAwait(false);
             }
-            catch (Exception) when (_disposed != 0)
+            catch (Exception) when (_isDisposed())
             {
                 // Dispose cancels the bootstrap, which is not a failure.
             }

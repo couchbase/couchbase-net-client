@@ -20,17 +20,24 @@ namespace Couchbase.Core.Bootstrapping
     /// Each fetch creates a node of its own with a full pool, and disposes it after the fetch. The bucket stays open,
     /// also when no host returns its config.
     /// </remarks>
-    internal sealed class BucketRebootstrapper
+    internal sealed class Rebootstrapper
     {
-        private readonly ClusterContext _context;
+        private readonly ClusterOptions _clusterOptions;
+        private readonly Func<CancellationToken> _getContextToken;
+        private readonly Func<bool> _isDisposed;
+        private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly IClusterNodeFactory _clusterNodeFactory;
-        private readonly ILogger _logger;
+        private readonly ILogger<Rebootstrapper> _logger;
         private readonly Redactor _redactor;
 
-        public BucketRebootstrapper(ClusterContext context, IClusterNodeFactory clusterNodeFactory, ILogger logger,
-            Redactor redactor)
+        public Rebootstrapper(ClusterOptions clusterOptions, Func<CancellationToken> getContextToken,
+            Func<bool> isDisposed, Action<BucketConfig> updateAppTelemetryConfig,
+            IClusterNodeFactory clusterNodeFactory, ILogger<Rebootstrapper> logger, Redactor redactor)
         {
-            _context = context;
+            _clusterOptions = clusterOptions;
+            _getContextToken = getContextToken;
+            _isDisposed = isDisposed;
+            _updateAppTelemetryConfig = updateAppTelemetryConfig;
             _clusterNodeFactory = clusterNodeFactory;
             _logger = logger;
             _redactor = redactor;
@@ -51,7 +58,7 @@ namespace Couchbase.Core.Bootstrapping
         public Task ReloadAsync(IEnumerable<BucketBase> buckets, BucketConfig clusterConfig,
             HostEndpointWithPort answered)
         {
-            var hosts = clusterConfig.GetBootstrapEndpoints(_context.ClusterOptions.EnableTls).ToList();
+            var hosts = clusterConfig.GetBootstrapEndpoints(_clusterOptions.EnableTls).ToList();
             if (hosts.Remove(answered))
             {
                 hosts.Insert(0, answered);
@@ -87,10 +94,10 @@ namespace Couchbase.Core.Bootstrapping
             }
 
             // Read once, because the property throws after the context is disposed.
-            var token = _context.CancellationToken;
+            var token = _getContextToken();
             foreach (var host in hosts)
             {
-                if (_context.IsDisposed || bucket.Disposed)
+                if (_isDisposed() || bucket.Disposed)
                 {
                     return;
                 }
@@ -101,7 +108,7 @@ namespace Couchbase.Core.Bootstrapping
                 }
             }
 
-            if (!_context.IsDisposed && !bucket.Disposed)
+            if (!_isDisposed() && !bucket.Disposed)
             {
                 _logger.LogWarning("Bootstrapping: no host returned the config of bucket {name}. The bucket keeps its " +
                                    "config until the next rebootstrap.", _redactor.MetaData(bucket.Name));
@@ -144,12 +151,12 @@ namespace Couchbase.Core.Bootstrapping
 
                 // The forced config can come from a cluster with lower revisions behind the same DNS name. A push from
                 // that cluster can then be at or below a version that the old cluster pushed, and it must still be fetched.
-                (bucket as CouchbaseBucket)?.ConfigRefresher.ForgetPushedVersions();
+                bucket.Refresher?.ForgetPushedVersions();
                 await bucket.ConfigUpdatedAsync(config).ConfigureAwait(false);
 
                 if (ReferenceEquals(bucket.CurrentConfig, config))
                 {
-                    _context.UpdateAppTelemetryConfig(config);
+                    _updateAppTelemetryConfig(config);
                     return true;
                 }
 
