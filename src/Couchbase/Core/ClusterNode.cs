@@ -25,7 +25,6 @@ using Couchbase.Core.IO.HTTP;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Operations.Authentication;
 using Couchbase.Core.IO.Operations.Collections;
-using Couchbase.Core.IO.Operations.Configuration;
 using Couchbase.Core.IO.Operations.Errors;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
@@ -157,7 +156,7 @@ namespace Couchbase.Core
         /// </summary>
         private ConfigRefresher ConfigRefresher => Owner switch
         {
-            CouchbaseBucket bucket => bucket.ConfigRefresher,
+            BucketBase bucket => bucket.Refresher,
             null when FixedBucketName == null => _context.GlobalConfigRefresher,
             _ => null
         };
@@ -1011,37 +1010,8 @@ namespace Couchbase.Core
         /// <summary>
         /// Handles a clustermap change notification the server sent on a connection of this node.
         /// </summary>
-        internal void HandleClusterMapChangeNotification(SlicedMemoryOwner<byte> operationResponse)
-        {
-            BucketConfig bucketConfig = null;
-            using (operationResponse)
-            {
-                var clusterMapChangeNotificationOp = new ClusterMapChangeNotification
-                {
-                    Transcoder = _context.GlobalTranscoder
-                };
-                clusterMapChangeNotificationOp.HandleOperationCompleted(operationResponse);
-                MetricTracker.KeyValue.TrackOperation(clusterMapChangeNotificationOp, TimeSpan.Zero, errorType: null);
-
-                if (clusterMapChangeNotificationOp.HasExtras)
-                {
-                    ConfigRefresher?.RequestRefresh(clusterMapChangeNotificationOp.GetConfigVersion);
-                }
-                else
-                {
-                    //assume the config is on the body
-                    bucketConfig = clusterMapChangeNotificationOp.GetValue();
-                }
-            }
-
-            if (bucketConfig is not null)
-            {
-                bucketConfig.ReplacePlaceholderWithBootstrapHost(EndPoint.Host);
-                bucketConfig.NetworkResolution = _context.ClusterOptions.EffectiveNetworkResolution;
-
-                _context.PublishConfig(bucketConfig);
-            }
-        }
+        internal void HandleClusterMapChangeNotification(SlicedMemoryOwner<byte> operationResponse) =>
+            _context.ConfigPushHandler.Handle(operationResponse, EndPoint.Host, ConfigRefresher);
 
         async Task IConnectionInitializer.SelectBucketAsync(IConnection connection, string bucketName, CancellationToken cancellationToken)
         {

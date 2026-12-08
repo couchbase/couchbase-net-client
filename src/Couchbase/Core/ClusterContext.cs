@@ -82,6 +82,8 @@ namespace Couchbase.Core
             // Register this instance of ClusterContext
             options.AddClusterService(this);
 
+            ConfigPushHandler = new ConfigPushHandler(GlobalTranscoder, options, PublishConfig);
+
             ServiceProvider = options.BuildServiceProvider();
 
             _logger = ServiceProvider.GetRequiredService<ILogger<ClusterContext>>();
@@ -149,6 +151,11 @@ namespace Couchbase.Core
         /// Keeps <see cref="GlobalConfig"/> up to date over KV.
         /// </summary>
         internal GlobalConfigRefresher GlobalConfigRefresher { get; }
+
+        /// <summary>
+        /// Handles the config pushes that the server sends on the KV connections of every node.
+        /// </summary>
+        internal ConfigPushHandler ConfigPushHandler { get; }
 
         public bool IsGlobal => GlobalConfig != null && GlobalConfig.IsGlobal;
 
