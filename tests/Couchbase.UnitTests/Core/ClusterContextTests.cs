@@ -38,7 +38,6 @@ using Xunit.Abstractions;
 using TraceListener = Couchbase.Core.Diagnostics.Tracing.TraceListener;
 using UnambiguousTimeoutException = Couchbase.Core.Exceptions.UnambiguousTimeoutException;
 
-#pragma warning disable CS8632
 namespace Couchbase.UnitTests.Core
 {
     public class ClusterContextTests
@@ -3205,19 +3204,6 @@ namespace Couchbase.UnitTests.Core
             return node;
         }
 
-        private static BucketConfig ClusterRunBucketConfig(ulong rev)
-        {
-            var config = ClusterRunConfig(rev, "default");
-            config.VBucketServerMap = new VBucketServerMapDto
-            {
-                HashAlgorithm = "CRC",
-                NumReplicas = 1,
-                ServerList = ["127.0.0.1:12000", "127.0.0.1:12002"],
-                VBucketMap = [[0, 1], [1, 0]]
-            };
-            return config;
-        }
-
         private static string DockerHost(int index) => $"172.18.0.{index + 2}";
 
         private static int DockerKvPort(int index) => 32010 + 100 * index;
@@ -3370,15 +3356,6 @@ namespace Couchbase.UnitTests.Core
                     It.IsAny<NodeAdapter>(), It.IsAny<IBucket>()))
                 .Returns((HostEndpointWithPort e, NodeAdapter nodeAdapter, IBucket owner) =>
                     Owned(create(e, nodeAdapter, CancellationToken.None).GetAwaiter().GetResult(), owner));
-        }
-
-        private static async Task<IClusterNode> CreateAfterAsync(Task gate, HostEndpointWithPort endPoint,
-            NodeAdapter nodeAdapter, List<IClusterNode> created)
-        {
-            await gate.ConfigureAwait(false);
-            var node = CreateGlobalNode(endPoint, nodeAdapter);
-            created.Add(node);
-            return node;
         }
 
         private static List<IClusterNode> AddGlobalNodes(ClusterContext context, BucketConfig config,
@@ -4631,72 +4608,6 @@ namespace Couchbase.UnitTests.Core
             {
                 base.Dispose();
                 Disposed = true;
-            }
-        }
-
-        public class CustomRequestTracer : IRequestTracer
-        {
-            public void Dispose()
-            {
-                throw new NotImplementedException();
-            }
-
-            public IRequestSpan RequestSpan(string name, IRequestSpan parentSpan = null)
-            {
-                return new CustomRequestSpan();
-            }
-
-            public IRequestTracer Start(TraceListener listener)
-            {
-                return new CustomRequestTracer();
-            }
-        }
-
-        public class CustomRequestSpan : IRequestSpan
-        {
-            public void Dispose()
-            {
-                throw new NotImplementedException();
-            }
-
-            public IRequestSpan SetAttribute(string key, bool value)
-            {
-                throw new NotImplementedException();
-            }
-
-            public IRequestSpan SetAttribute(string key, string value)
-            {
-                throw new NotImplementedException();
-            }
-
-            public IRequestSpan SetAttribute(string key, uint value)
-            {
-                throw new NotImplementedException();
-            }
-
-            public IRequestSpan AddEvent(string name, DateTimeOffset? timestamp = null)
-            {
-                throw new NotImplementedException();
-            }
-
-            public void End()
-            {
-                throw new NotImplementedException();
-            }
-
-            public IRequestSpan? Parent { get; set; }
-            public IRequestSpan ChildSpan(string name)
-            {
-                throw new NotImplementedException();
-            }
-
-            public bool CanWrite { get; }
-            public string? Id { get; }
-            public uint? Duration { get; }
-
-            public IRequestSpan SetStatus(RequestSpanStatusCode code)
-            {
-                throw new NotImplementedException();
             }
         }
 
