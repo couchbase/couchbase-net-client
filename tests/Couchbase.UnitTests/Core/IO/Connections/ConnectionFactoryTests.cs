@@ -167,7 +167,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         }
 
         [Fact]
-        public async Task CallerCancelsDuringTcp_ThrowsTheTimeoutError()
+        public async Task CallerCancelsDuringTcp_ThrowsCancel()
         {
             using var cts = new CancellationTokenSource();
             var factory = new ScriptedFactory(this);
@@ -176,8 +176,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             cts.Cancel();
 
-            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
-            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
             Assert.All(factory.Tokens, token => Assert.True(token.IsCancellationRequested));
             Assert.Equal(0, _clock.LiveTimers);
         }

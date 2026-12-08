@@ -89,6 +89,11 @@ namespace Couchbase.Core.IO.Connections
             }
             catch (Exception) when (token.IsCancellationRequested)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
                 throw new SocketException(ConnectionTimedOut);
             }
 

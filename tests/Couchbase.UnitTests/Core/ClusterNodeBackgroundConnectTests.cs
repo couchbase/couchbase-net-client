@@ -227,7 +227,7 @@ namespace Couchbase.UnitTests.Core
             Assert.True(node.HasFailedFirstConnect);
         }
 
-        // The real connection factory ends a cancelled connect with a socket timeout. A dispose is still no failure.
+        // A cancelled connect can end with a socket error. A dispose is still no failure.
         [Fact]
         public async Task CreateClusterNode_DisposedDuringTheFirstConnect_HasNoFailedFirstConnect()
         {
