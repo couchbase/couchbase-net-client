@@ -58,6 +58,9 @@ namespace Couchbase.Core
         private readonly SemaphoreSlim _semaphore = new(1);
         private readonly HttpClusterMapBase _httpClusterMap;
         private readonly IHttpClusterMapFactory _httpClusterMapFactory;
+        private readonly Func<bool> _isDisposed;
+        private readonly Action _recomputeClusterFeatureSupport;
+        private readonly Action _clusterNodesChanged;
 
         // Maintains a list of objects to be disposed when the context is disposed.
         private readonly List<IDisposable> _ownedObjects = new();
@@ -78,6 +81,9 @@ namespace Couchbase.Core
             ClusterOptions = options;
             _tokenSource = tokenSource;
             _clusterOptions = options;
+            _isDisposed = () => IsDisposed;
+            _recomputeClusterFeatureSupport = RecomputeClusterFeatureSupport;
+            _clusterNodesChanged = () => GlobalConfigRefresher.NodesChanged();
 
             // Register this instance of ClusterContext
             options.AddClusterService(this);
@@ -449,7 +455,7 @@ namespace Couchbase.Core
             {
                 _logger.LogDebug("Added node {endPoint} to {nodes}", _redactor.SystemData(node.EndPoint), Nodes.Count);
 
-                RecomputeClusterFeatureSupport();
+                _recomputeClusterFeatureSupport();
             }
         }
 
@@ -507,14 +513,14 @@ namespace Couchbase.Core
         /// </remarks>
         private bool TryAddNodeUnlessDisposed(IClusterNode node)
         {
-            if (IsDisposed)
+            if (_isDisposed())
             {
                 node.Dispose();
                 return false;
             }
 
             AddNode(node);
-            if (!IsDisposed)
+            if (!_isDisposed())
             {
                 return true;
             }
@@ -535,7 +541,7 @@ namespace Couchbase.Core
                 removedNode.Dispose();
 
                 //A node leaving can restore a feature the whole cluster now offers.
-                RecomputeClusterFeatureSupport();
+                _recomputeClusterFeatureSupport();
                 return true;
             }
             return false;
@@ -546,10 +552,7 @@ namespace Couchbase.Core
         /// </summary>
         public void RemoveAllNodes()
         {
-            foreach (var removedNode in Nodes.Clear())
-            {
-                removedNode.Dispose();
-            }
+            ClearNodes();
 
             foreach (var bucket in Buckets)
             {
@@ -561,6 +564,17 @@ namespace Couchbase.Core
 
             //The bulk paths clear the list directly, so they must recompute too.
             RecomputeClusterFeatureSupport();
+        }
+
+        /// <summary>
+        /// Removes and disposes every cluster node.
+        /// </summary>
+        internal void ClearNodes()
+        {
+            foreach (var removedNode in Nodes.Clear())
+            {
+                removedNode.Dispose();
+            }
         }
 
         public Task BootstrapGlobalAsync(CancellationToken cancellationToken = default) =>
@@ -677,17 +691,7 @@ namespace Couchbase.Core
 
                         // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
                         // The wait ignores a dispose, as the seed handover below handles one and closes the seed.
-                        await _configMutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-                        try
-                        {
-                            GlobalConfig = config;
-                            UpdateClusterCapsConfig(config, replace: true);
-                            UpdateClusterNodesConfig(config, replace: true);
-                        }
-                        finally
-                        {
-                            _configMutex.Release();
-                        }
+                        await StoreBootstrapConfigAsync(config).ConfigureAwait(false);
 
                         stored = (config, server);
                         UpdateAppTelemetryConfig(config);
@@ -777,6 +781,25 @@ namespace Couchbase.Core
         }
 
         /// <summary>
+        /// Stores the config of a bootstrap as <see cref="GlobalConfig"/>, <see cref="ClusterCapsConfig"/> and
+        /// <see cref="ClusterNodesConfig"/>, in place of any newer one, under the config lock.
+        /// </summary>
+        internal async Task StoreBootstrapConfigAsync(BucketConfig config)
+        {
+            await _configMutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                GlobalConfig = config;
+                UpdateClusterCapsConfig(config, replace: true);
+                UpdateClusterNodesConfig(config, replace: true);
+            }
+            finally
+            {
+                _configMutex.Release();
+            }
+        }
+
+        /// <summary>
         /// Makes the bootstrap seed the cluster node of its entry in <see cref="ClusterNodesConfig"/>, then runs the
         /// cluster reconcile that a config apply runs, under the config lock. The other nodes join at once and connect
         /// in the background.
@@ -827,7 +850,7 @@ namespace Couchbase.Core
         /// </summary>
         private bool TryAddSeed(IClusterNode seed, List<NodeAdapter> entries, List<HostEndpointWithPort> endPoints)
         {
-            if (IsDisposed)
+            if (_isDisposed())
             {
                 return false;
             }
@@ -1496,7 +1519,7 @@ namespace Couchbase.Core
         private void ReconcileBucketNodes(BucketBase bucket, BucketConfig config,
             List<NodeAdapter> mapNodes, List<HostEndpointWithPort> endPoints)
         {
-            if (bucket.Disposed || IsDisposed)
+            if (bucket.Disposed || _isDisposed())
             {
                 return;
             }
@@ -1543,7 +1566,7 @@ namespace Couchbase.Core
 
             // Dispose does not take the config lock. It sets its flag before it clears the nodes, so a clear that ran
             // before the replace is caught here.
-            if (bucket.Disposed || IsDisposed)
+            if (bucket.Disposed || _isDisposed())
             {
                 foreach (var node in bucket.Nodes.Clear())
                 {
@@ -1551,7 +1574,7 @@ namespace Couchbase.Core
                 }
             }
 
-            RecomputeClusterFeatureSupport();
+            _recomputeClusterFeatureSupport();
         }
 
         /// <summary>
@@ -1627,7 +1650,7 @@ namespace Couchbase.Core
             var changed = false;
             while (true)
             {
-                if (IsDisposed)
+                if (_isDisposed())
                 {
                     return;
                 }
@@ -1681,7 +1704,7 @@ namespace Couchbase.Core
 
                     if (changed)
                     {
-                        GlobalConfigRefresher.NodesChanged();
+                        _clusterNodesChanged();
                     }
 
                     return;
@@ -1759,6 +1782,15 @@ namespace Couchbase.Core
             }
 #endif
 
+            await ApplyClusterConfigAsync(globalConfig).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Applies a config from the config handler. Every config updates the cluster capabilities, and a cluster
+        /// config also updates <see cref="GlobalConfig"/> and the cluster nodes, under the config lock.
+        /// </summary>
+        internal async Task ApplyClusterConfigAsync(BucketConfig globalConfig)
+        {
             // Every config reaches here, bucket configs included.
             UpdateClusterCapsConfig(globalConfig);
 
@@ -1769,7 +1801,7 @@ namespace Couchbase.Core
                 globalConfig.MergeClusterLabels(GlobalConfig);
             }
 
-            if (globalConfig.Name == Name)
+            if (globalConfig.Name == BucketConfig.GlobalBucketName)
             {
                 using var cts = new CancellationTokenSource();
                 await _configMutex.WaitAsync(cts.Token).ConfigureAwait(false);
@@ -1778,7 +1810,7 @@ namespace Couchbase.Core
                 {
                     _logger.LogDebug("Got global config revision: {rev}", globalConfig.Rev);
 
-                    if (!globalConfig.HasConfigChanges(GlobalConfig, Name))
+                    if (!globalConfig.HasConfigChanges(GlobalConfig, BucketConfig.GlobalBucketName))
                     {
                         return;
                     }
