@@ -830,7 +830,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var bucket = new CouchbaseBucket("default", context, new Mock<IScopeFactory>().Object,
             new Mock<IRetryOrchestrator>().Object, new Mock<IVBucketKeyMapperFactory> { DefaultValue = DefaultValue.Mock }.Object,
             new Mock<ILogger<CouchbaseBucket>>().Object, new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+            NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object, new BestEffortRetryStrategy(), ServerMap(2, forward: false),
             refresherFactory.Object);
         var node = AddNode(bucket, "node-0", push: true);
@@ -1374,7 +1374,6 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             new Mock<IVBucketKeyMapperFactory>().Object,
             bucketLogger ?? context.ServiceProvider.GetRequiredService<ILogger<CouchbaseBucket>>(),
             new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object,
             NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object,
             new BestEffortRetryStrategy(),
@@ -1492,7 +1491,6 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             new Mock<IRetryOrchestrator>().Object,
             new TestOutputLogger(outputHelper, nameof(BucketConfigRefresherTests)),
             new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object,
             NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object,
             new BestEffortRetryStrategy(),

@@ -17,7 +17,6 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Logging;
@@ -49,7 +48,6 @@ namespace Couchbase.Core
             IRetryOrchestrator retryOrchestrator,
             ILogger logger,
             Redactor redactor,
-            IBootstrapperFactory bootstrapperFactory,
             IRequestTracer tracer,
             IOperationConfigurator operationConfigurator,
             IRetryStrategy retryStrategy,
@@ -64,7 +62,6 @@ namespace Couchbase.Core
             Redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             Tracer = tracer;
             RetryStrategy = retryStrategy ?? throw new ArgumentNullException(nameof(retryStrategy));
-            _ = bootstrapperFactory ?? throw new ArgumentNullException(nameof(bootstrapperFactory));
         }
 
         protected IRetryStrategy RetryStrategy { get; }

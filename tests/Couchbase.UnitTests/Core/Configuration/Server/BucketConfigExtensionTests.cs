@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
@@ -1400,7 +1399,6 @@ public class BucketConfigExtensionTests
             keyMapperFactory ?? new Mock<IVBucketKeyMapperFactory>().Object,
             new Mock<ILogger<CouchbaseBucket>>().Object,
             new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object,
             NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object,
             new BestEffortRetryStrategy(),

@@ -1,5 +1,4 @@
 using System;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -26,7 +25,6 @@ namespace Couchbase.Core.DI
         private readonly ILogger<CouchbaseBucket> _couchbaseLogger;
         private readonly ILogger<MemcachedBucket> _memcachedLogger;
         private readonly Redactor _redactor;
-        private readonly IBootstrapperFactory _bootstrapperFactory;
         private readonly IRequestTracer _tracer;
         private readonly IOperationConfigurator _operationConfigurator;
         private readonly IRetryStrategy _retryStrategy;
@@ -42,7 +40,6 @@ namespace Couchbase.Core.DI
             ILogger<CouchbaseBucket> couchbaseLogger,
             ILogger<MemcachedBucket> memcachedLogger,
             Redactor redactor,
-            IBootstrapperFactory bootstrapperFactory,
             IRequestTracer tracer,
             IOperationConfigurator operationConfigurator,
             IRetryStrategy retryStrategy,
@@ -58,7 +55,6 @@ namespace Couchbase.Core.DI
             _couchbaseLogger = couchbaseLogger ?? throw new ArgumentNullException(nameof(couchbaseLogger));
             _memcachedLogger = memcachedLogger ?? throw new ArgumentNullException(nameof(memcachedLogger));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
-            _bootstrapperFactory = bootstrapperFactory ?? throw new ArgumentNullException(nameof(bootstrapperFactory));
             _tracer = tracer ?? throw new ArgumentNullException(nameof(tracer));
             _operationConfigurator = operationConfigurator ?? throw new ArgumentNullException(nameof(operationConfigurator));
             _retryStrategy = retryStrategy ?? throw new ArgumentNullException(nameof(retryStrategy));
@@ -71,11 +67,11 @@ namespace Couchbase.Core.DI
             bucketType switch
             {
                 BucketType.Couchbase =>
-                    new CouchbaseBucket(name, _clusterContext, _scopeFactory, _retryOrchestrator, _vBucketKeyMapperFactory, _couchbaseLogger, _redactor, _bootstrapperFactory, _tracer, _operationConfigurator, _retryStrategy, config, _configRefresherFactory),
+                    new CouchbaseBucket(name, _clusterContext, _scopeFactory, _retryOrchestrator, _vBucketKeyMapperFactory, _couchbaseLogger, _redactor, _tracer, _operationConfigurator, _retryStrategy, config, _configRefresherFactory),
                 BucketType.Ephemeral =>
-                    new CouchbaseBucket(name, _clusterContext, _scopeFactory, _retryOrchestrator, _vBucketKeyMapperFactory, _couchbaseLogger, _redactor, _bootstrapperFactory, _tracer, _operationConfigurator, _retryStrategy, config, _configRefresherFactory),
+                    new CouchbaseBucket(name, _clusterContext, _scopeFactory, _retryOrchestrator, _vBucketKeyMapperFactory, _couchbaseLogger, _redactor, _tracer, _operationConfigurator, _retryStrategy, config, _configRefresherFactory),
                 BucketType.Memcached =>
-                    new MemcachedBucket(name, _clusterContext, _scopeFactory, _retryOrchestrator, _ketamaKeyMapperFactory, _memcachedLogger, _redactor, _bootstrapperFactory, _tracer, _operationConfigurator, _retryStrategy, _httpClusterMapFactory, config),
+                    new MemcachedBucket(name, _clusterContext, _scopeFactory, _retryOrchestrator, _ketamaKeyMapperFactory, _memcachedLogger, _redactor, _tracer, _operationConfigurator, _retryStrategy, _httpClusterMapFactory, config),
                 _ => throw new ArgumentOutOfRangeException(nameof(bucketType), bucketType, null)
             };
     }

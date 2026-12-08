@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Diagnostics;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -33,7 +32,6 @@ namespace Couchbase.UnitTests
                 new Mock<IVBucketKeyMapperFactory>().Object,
                 new Mock<ILogger<CouchbaseBucket>>().Object,
                 new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object,
                 NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
@@ -101,7 +99,6 @@ namespace Couchbase.UnitTests
                 new Mock<IVBucketKeyMapperFactory>().Object,
                 new Mock<ILogger<CouchbaseBucket>>().Object,
                 new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object,
                 NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),

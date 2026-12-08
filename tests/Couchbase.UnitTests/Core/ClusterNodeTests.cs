@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
@@ -228,7 +227,7 @@ namespace Couchbase.UnitTests.Core
             using var bucket = new CouchbaseBucket("default", context, new Mock<IScopeFactory>().Object,
                 new Mock<IRetryOrchestrator>().Object, new Mock<IVBucketKeyMapperFactory>().Object,
                 new Mock<ILogger<CouchbaseBucket>>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+                NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object, new BestEffortRetryStrategy(), new BucketConfig(),
                 context.ServiceProvider.GetRequiredService<IConfigRefresherFactory>());
             var bucketNode = MockKvNode(owner: bucket, onFetch: () => { });

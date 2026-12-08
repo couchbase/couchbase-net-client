@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Analytics;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -168,7 +167,7 @@ namespace Couchbase.UnitTests.Core.Retry
 
             var bucketMock = new Mock<BucketBase>("fake", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), new Mock<Couchbase.Core.DI.IScopeFactory>().Object,
                 retryOrchestrator, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object,
+                NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(), new BucketConfig());
 
             bucketMock
@@ -285,7 +284,7 @@ namespace Couchbase.UnitTests.Core.Retry
             new("fake", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")),
                 new Mock<Couchbase.Core.DI.IScopeFactory>().Object,
                 retryOrchestrator, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+                NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
                 new BucketConfig());
@@ -326,7 +325,7 @@ namespace Couchbase.UnitTests.Core.Retry
 
             var bucketMock = new Mock<BucketBase>("fake", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), new Mock<Couchbase.Core.DI.IScopeFactory>().Object,
                 retryOrchestrator, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+                NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
                 new BucketConfig());
@@ -354,7 +353,7 @@ namespace Couchbase.UnitTests.Core.Retry
             var op = new Get<dynamic> {RetryStrategy = new BestEffortRetryStrategy()};
             var bucketMock = new Mock<BucketBase>("fake", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), new Mock<Couchbase.Core.DI.IScopeFactory>().Object,
                 retryOrchestrator, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+                NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
                 new BucketConfig());
@@ -393,7 +392,7 @@ namespace Couchbase.UnitTests.Core.Retry
 
             var bucketMock = new Mock<BucketBase>("fake", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), new Mock<Couchbase.Core.DI.IScopeFactory>().Object,
                 retryOrchestrator, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+                NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
                 new BucketConfig());
@@ -418,7 +417,7 @@ namespace Couchbase.UnitTests.Core.Retry
 
             var bucketMock = new Mock<BucketBase>("fake", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), new Mock<Couchbase.Core.DI.IScopeFactory>().Object,
                 retryOrchestrator, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+                NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
                 new BucketConfig());
@@ -449,7 +448,6 @@ namespace Couchbase.UnitTests.Core.Retry
 
             var bucketMock = new Mock<BucketBase>("name", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), new Mock<Couchbase.Core.DI.IScopeFactory>().Object,
                 retryOrchestrator, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object,
                 NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
