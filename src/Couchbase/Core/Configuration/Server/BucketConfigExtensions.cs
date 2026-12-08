@@ -205,43 +205,6 @@ namespace Couchbase.Core.Configuration.Server
                 Version = config.ClusterCapabilitiesVersion
             };
         }
-
-        /// <summary>
-        /// Replaces the $HOST placeholder with the Uri.Host used to bootstrap. This occurs in a single-node cluster.
-        /// </summary>
-        /// <param name="config">Configuration to update.</param>
-        /// <param name="host">New host value for $HOST.</param>
-        public static void ReplacePlaceholderWithBootstrapHost(this BucketConfig config, string host)
-        {
-            const string hostPlaceHolder = "$HOST";
-            foreach (var nodesExt in config.NodesExt)
-            {
-                nodesExt.Hostname ??= host;
-
-                if (nodesExt.Hostname.Contains(hostPlaceHolder))
-                    nodesExt.Hostname = nodesExt.Hostname.Replace(hostPlaceHolder, host);
-            }
-
-            if (config.Nodes != null)
-            {
-                foreach (var node in config.Nodes)
-                {
-                    node.Hostname ??= host;
-
-                    if (node.Hostname.Contains(hostPlaceHolder))
-                        node.Hostname = node.Hostname.Replace(hostPlaceHolder, host);
-                }
-            }
-
-            if (config.VBucketServerMap?.ServerList != null)
-            {
-                var servers = config.VBucketServerMap.ServerList;
-                for (var i = 0; i < servers.Length; i++)
-                {
-                    servers[i] = servers[i].Replace(hostPlaceHolder, host);
-                }
-            }
-        }
     }
 }
 
