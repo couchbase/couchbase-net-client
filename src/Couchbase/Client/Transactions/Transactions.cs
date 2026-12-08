@@ -129,9 +129,9 @@ namespace Couchbase.Client.Transactions
 
             _cleaner = new Cleaner(cluster, Config.KeyValueTimeout, loggerFactory, creatorName: nameof(Transactions));
 
-            _logger.LogInformation($"Creating new Transactions instance, {InstancesCreated} created");
+            _logger.LogInformation("Creating new Transactions instance, {instancesCreated} created", InstancesCreated);
             if (!config.CleanupConfig.CleanupLostAttempts) return;
-            _logger.LogInformation($"Transactions creating new LostTransactionManager");
+            _logger.LogInformation("Transactions creating new LostTransactionManager");
             var collections = config.CleanupConfig.CollectionsList;
             if (config.MetadataCollection != null)
             {

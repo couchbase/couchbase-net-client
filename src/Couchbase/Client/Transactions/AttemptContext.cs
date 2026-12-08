@@ -349,7 +349,8 @@ namespace Couchbase.Client.Transactions
                 }
 
                 var getResult = TransactionGetResult.FromQueryGet(collection, id, firstResult, _defaultUserTranscoder);
-                Logger.LogDebug("GetWithQuery found doc (id = {id}, cas = {cas})", id, getResult.Cas);
+                Logger.LogDebug("GetWithQuery found doc (id = {id}, cas = {cas})",
+                    Redactor.UserData(id), getResult.Cas);
                 return getResult;
             }
             catch (TransactionOperationFailedException)
@@ -805,7 +806,7 @@ namespace Couchbase.Client.Transactions
             var stagedOld = _stagedMutations.Find(collection, id);
             if (stagedOld?.Type == StagedMutationType.Insert || stagedOld?.Type == StagedMutationType.Replace)
             {
-                Logger.LogDebug("{id} already staged, raising DocumentExistsExceptin", id);
+                Logger.LogDebug("{id} already staged, raising DocumentExistsException", Redactor.UserData(id));
                 throw new DocumentExistsException();
             }
 
@@ -1111,8 +1112,8 @@ namespace Couchbase.Client.Transactions
                         var tRemaining = tc - tElapsed;
                         var exp = (ulong)Math.Max(Math.Min(tRemaining.TotalMilliseconds, tc.TotalMilliseconds), 0);
                         await _atr.MutateAtrPending(exp, docDurability).CAF();
-                        Logger?.LogDebug(
-                            $"{nameof(SetAtrPending)} for {Redactor.UserData(_atr.FullPath)} (attempt={AttemptId})");
+                        Logger?.LogDebug("{method} for {atr} (attempt={attemptId})", nameof(SetAtrPending),
+                            Redactor.UserData(_atr.FullPath), AttemptId);
                         await _testHooks.AfterAtrPending(this).CAF();
                         AttemptState = AttemptStates.PENDING;
                         return RepeatAction.NoRepeat;
@@ -1244,8 +1245,8 @@ namespace Couchbase.Client.Transactions
                 {
                     await _testHooks.BeforeStagedRemove(this, doc.Id).CAF();
                     (var updatedCas, var mutationToken) = await _docs.MutateStagedRemove(doc, _atr!).CAF();
-                    Logger?.LogDebug(
-                        $"{nameof(CreateStagedRemove)} for {Redactor.UserData(doc.Id)}, attemptId={AttemptId}, preCas={doc.Cas}, postCas={updatedCas}");
+                    Logger?.LogDebug("{method} for {id}, attemptId={attemptId}, preCas={preCas}, postCas={postCas}",
+                        nameof(CreateStagedRemove), Redactor.UserData(doc.Id), AttemptId, doc.Cas, updatedCas);
                     await _testHooks.AfterStagedRemoveComplete(this, doc.Id).CAF();
 
                     doc.Cas = updatedCas;
@@ -1427,8 +1428,8 @@ namespace Couchbase.Client.Transactions
             {
                 await _testHooks.BeforeAtrComplete(this).CAF();
                 await _atr!.MutateAtrComplete().CAF();
-                Logger?.LogDebug(
-                    $"{nameof(SetAtrComplete)} for {Redactor.UserData(_atr.FullPath)} (attempt={AttemptId})");
+                Logger?.LogDebug("{method} for {atr} (attempt={attemptId})", nameof(SetAtrComplete),
+                    Redactor.UserData(_atr.FullPath), AttemptId);
                 await _testHooks.AfterAtrComplete(this).CAF();
                 AttemptState = AttemptStates.COMPLETED;
                 UnstagingComplete = true;
@@ -1611,7 +1612,7 @@ namespace Couchbase.Client.Transactions
                             return returnVal;
                         case ErrorClass.FailDocNotFound:
                             // TODO: publish IllegalDocumentState event to the application.
-                            Logger?.LogError("IllegalDocumentState: " + triaged.ec);
+                            Logger?.LogError("IllegalDocumentState: {errorClass}", triaged.ec);
                             insertMode = true;
                             return RepeatAction.RepeatWithDelay;
                         case ErrorClass.FailDocAlreadyExists:
@@ -2847,7 +2848,7 @@ namespace Couchbase.Client.Transactions
                     }
                     else
                     {
-                        Logger.LogDebug(result.ToString());
+                        Logger.LogDebug("BEGIN WORK returned {result}", result);
                     }
                 }
             }

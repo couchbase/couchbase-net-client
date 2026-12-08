@@ -142,7 +142,10 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         {
             try
             {
+                // The callers pass constant templates; this method only forwards them.
+#pragma warning disable CA2254
                 _logger.Log(level, message, args);
+#pragma warning restore CA2254
             }
             catch
             {
@@ -202,7 +205,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         {
             if (_cancelToken.IsCancellationRequested)
             {
-                _logger.LogDebug($"{ClientUuid} TimerCallback after already disposed.");
+                _logger.LogDebug("{clientUuid} TimerCallback after already disposed.", ClientUuid);
                 // could be we notice this before setting the task completion token so set it here just in case
                 return;
             }
@@ -319,7 +322,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             ClientRecordDetails clientRecordDetails = await EnsureClientRecordIsUpToDate().CAF();
             if (_cancelToken.IsCancellationRequested)
             {
-                _logger.LogDebug($"{ClientUuid} Process Client cancelled.");
+                _logger.LogDebug("{clientUuid} Process Client cancelled.", ClientUuid);
                 return clientRecordDetails;
             }
             if (clientRecordDetails.OverrideActive)

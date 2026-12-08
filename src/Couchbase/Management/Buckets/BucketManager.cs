@@ -616,7 +616,7 @@ namespace Couchbase.Management.Buckets
             {
                 operationElapsed = requestStopwatch.Elapsed;
                 tracker.SetError(exception);
-                _logger.LogError(exception, $"Failed to get bucket with name {bucketName} - {uri}",
+                _logger.LogError(exception, "Failed to get bucket with name {bucketName} - {uri}",
                     _redactor.MetaData(bucketName), _redactor.SystemData(uri));
 
                 MetricTracker.AppTelemetry.TrackError(

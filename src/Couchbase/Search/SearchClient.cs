@@ -108,7 +108,7 @@ namespace Couchbase.Search
             };
 
             _logger.LogDebug("Sending FTS query with a context id {contextId} to server {searchUri}",
-                ftsSearchRequest.ClientContextId, uriBuilder.ToString());
+                ftsSearchRequest.ClientContextId, _redactor.SystemData(uriBuilder.ToString()));
 
             var searchResult = new SearchResult();
 

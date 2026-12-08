@@ -184,7 +184,7 @@ namespace Couchbase.Management.Views
             var uri = GetUri(designDocument.Name, @namespace);
             _logger.LogInformation("Attempting to upsert design document {_bucketName}/{designDocument.Name} - {uri}",
                 _redactor.MetaData(_bucketName), _redactor.MetaData(designDocument.Name), _redactor.SystemData(uri));
-            _logger.LogDebug(json);
+            _logger.LogDebug("Design document {designDocument}", _redactor.UserData(json));
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Views.UpsertDesignDocument,

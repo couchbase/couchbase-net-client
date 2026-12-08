@@ -61,7 +61,7 @@ namespace Couchbase.Core.Diagnostics.Metrics
                 // But don't spend cycles serializing to JSON if logging is disabled
                 if (_options.ReportingEnabledValue && _logger.IsEnabled(LogLevel.Information))
                 {
-                    _logger.LogInformation(report.ToString());
+                    _logger.LogInformation("{report}", report.ToString());
                 }
             }
             catch(Exception e)

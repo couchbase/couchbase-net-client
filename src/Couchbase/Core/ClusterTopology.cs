@@ -268,7 +268,7 @@ namespace Couchbase.Core
                     foreach (var nodeAdapter in entries)
                     {
                         //log any alternate address mapping
-                        _logger.LogInformation(nodeAdapter.ToString());
+                        nodeAdapter.LogNetworkMapping(_logger, _redactor);
                     }
 
                     seedTaken = seed is not null && TryAddSeed(seed, entries, NodeMatch.GetEndPoints(entries, _clusterOptions));
@@ -540,7 +540,7 @@ namespace Couchbase.Core
                     var nodeAdapter = mapNodes[i];
 
                     //log any alternate address mapping
-                    _logger.LogInformation(nodeAdapter.ToString());
+                    nodeAdapter.LogNetworkMapping(_logger, _redactor);
 
                     if (!nodeAdapter.IsKvNode || NodeMatch.FindNode(nodes, endPoints[i], nodeAdapter) is not null)
                     {

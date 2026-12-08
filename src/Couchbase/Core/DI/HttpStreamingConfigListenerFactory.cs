@@ -2,6 +2,7 @@ using System;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.IO.HTTP;
+using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
 #nullable enable
@@ -28,7 +29,7 @@ namespace Couchbase.Core.DI
         public HttpStreamingConfigListener Create(IConfigUpdateEventSink configSubscriber, IConfigHandler configHandler) =>
             new HttpStreamingConfigListener(configSubscriber, _clusterOptions,
                 _serviceProvider.GetRequiredService<ICouchbaseHttpClientFactory>(), // Get each time so it's not a singleton
-                configHandler, _logger);
+                configHandler, _logger, _serviceProvider.GetRequiredService<Redactor>());
     }
 }
 

@@ -12,6 +12,7 @@ using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Management.Eventing.Internal;
 using Couchbase.Utils;
+using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 using CollectionNotFoundException = Couchbase.Management.Collections.CollectionNotFoundException;
 
@@ -21,14 +22,18 @@ namespace Couchbase.Management.Eventing
     {
         private readonly IEventingFunctionService _service;
         private readonly ILogger<EventingFunctionManager> _logger;
+        private readonly Redactor _redactor;
         private readonly IRequestTracer _tracer;
         private readonly EventingFunctionKeyspace? _managementScope;
         private readonly IServiceUriProvider _serviceUriProvider;
 
-        public EventingFunctionManager(IEventingFunctionService service, ILogger<EventingFunctionManager> logger, IRequestTracer tracer, IServiceUriProvider serviceUriProvider, EventingFunctionKeyspace? managementScope = null)
+        public EventingFunctionManager(IEventingFunctionService service, ILogger<EventingFunctionManager> logger,
+            Redactor redactor, IRequestTracer tracer, IServiceUriProvider serviceUriProvider,
+            EventingFunctionKeyspace? managementScope = null)
         {
             _service = service;
             _logger = logger;
+            _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _tracer = tracer ?? NoopRequestTracer.Instance;
             _managementScope = managementScope;
             _serviceUriProvider = serviceUriProvider ?? throw new ArgumentNullException(nameof(serviceUriProvider));
@@ -132,7 +137,8 @@ namespace Couchbase.Management.Eventing
                     eventingNode.NodeUuid);
                 tracker.SetError(e);
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
-                _logger.LogError(e, $"An error occurred while upserting event function {function.Name}.");
+                _logger.LogError(e, "An error occurred while upserting event function {name}.",
+                    _redactor.MetaData(function.Name));
                 throw;
             }
         }
@@ -382,7 +388,7 @@ namespace Couchbase.Management.Eventing
                     eventingNode.NodeUuid);
                 tracker.SetError(e);
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
-                _logger.LogError(e, $"An error occurred while getting event function {name}.");
+                _logger.LogError(e, "An error occurred while getting event function {name}.", _redactor.MetaData(name));
                 throw;
             }
         }
@@ -454,7 +460,8 @@ namespace Couchbase.Management.Eventing
                 MetricTracker.AppTelemetry.TrackError(AppTelemetryServiceType.Eventing, e, options.Timeout, operationElapsed, eventingNode.NodesAdapter.CanonicalHostname, eventingNode.NodesAdapter.AlternateHostname, eventingNode.NodeUuid);
                 tracker.SetError(e);
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
-                _logger.LogError(e, $"An error occurred while pausing eventing function '{name}'.");
+                _logger.LogError(e, "An error occurred while pausing eventing function {name}.",
+                    _redactor.MetaData(name));
                 throw;
             }
         }
@@ -531,7 +538,8 @@ namespace Couchbase.Management.Eventing
                     eventingNode.NodeUuid);
                 tracker.SetError(e);
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
-                _logger.LogError(e, $"An error occurred while resume eventing function '{name}'.");
+                _logger.LogError(e, "An error occurred while resume eventing function {name}.",
+                    _redactor.MetaData(name));
                 throw;
             }
         }
@@ -608,7 +616,8 @@ namespace Couchbase.Management.Eventing
                     eventingNode.NodeUuid);
                 tracker.SetError(e);
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
-                _logger.LogError(e, $"An error occurred while pausing eventing function '{name}'.");
+                _logger.LogError(e, "An error occurred while pausing eventing function {name}.",
+                    _redactor.MetaData(name));
                 throw;
             }
         }
@@ -685,7 +694,8 @@ namespace Couchbase.Management.Eventing
                     eventingNode.NodeUuid);
                 tracker.SetError(e);
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
-                _logger.LogError(e, $"An error occurred while un-deploying eventing function '{name}'.");
+                _logger.LogError(e, "An error occurred while un-deploying eventing function {name}.",
+                    _redactor.MetaData(name));
                 throw;
             }
         }

@@ -21,6 +21,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
         private const int InitialDelayMs = 100;
         private const int MaxDelayMs = 10000;
         private readonly ILogger<HttpStreamingConfigListener> _logger;
+        private readonly Redactor _redactor;
         private readonly ClusterOptions _clusterOptions;
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly IConfigHandler _configHandler;
@@ -42,8 +43,9 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             static (duration, cancellationToken) => Task.Delay(duration, cancellationToken);
 
         public HttpStreamingConfigListener(IConfigUpdateEventSink configSubscriber, ClusterOptions clusterOptions, ICouchbaseHttpClientFactory httpClientFactory,
-            IConfigHandler configHandler, ILogger<HttpStreamingConfigListener> logger)
+            IConfigHandler configHandler, ILogger<HttpStreamingConfigListener> logger, Redactor redactor)
         {
+            _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _configSubscriber = configSubscriber ?? throw new ArgumentNullException(nameof(configSubscriber));
             _streamingUriPath = "/pools/default/bs/" + _configSubscriber.Name;
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
@@ -143,7 +145,9 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                 {
                                     if (config != string.Empty)
                                     {
-                                        _logger.LogDebug(LoggingEvents.ConfigEvent, config);
+                                        _logger.LogDebug(LoggingEvents.ConfigEvent,
+                                            "Received config on the HTTP stream {config}",
+                                                _redactor.SystemData(config));
                                         _configHandler.Publish(ConfigParser.Parse(config, node.EndPoint.Host));
                                     }
 
