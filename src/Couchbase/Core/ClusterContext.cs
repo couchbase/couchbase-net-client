@@ -56,6 +56,13 @@ namespace Couchbase.Core
         private readonly HttpClusterMapBase _httpClusterMap;
         private readonly IHttpClusterMapFactory _httpClusterMapFactory;
         private readonly ClusterBootstrap _clusterBootstrap;
+        private readonly ClusterTopology _topology;
+        private readonly Func<CancellationToken> _getContextToken;
+        private readonly Func<bool> _isDisposed;
+        private readonly TryGetBucket _tryGetBucket;
+        private readonly Action<BucketBase> _registerBucket;
+        private readonly Action<BucketConfig> _updateAppTelemetryConfig;
+        private readonly Func<IBucketFactory> _getBucketFactory;
 
         // Maintains a list of objects to be disposed when the context is disposed.
         private readonly List<IDisposable> _ownedObjects = new();
@@ -102,6 +109,13 @@ namespace Couchbase.Core
             _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             _httpClusterMapFactory = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>();
             _httpClusterMap = _httpClusterMapFactory.Create(this);
+            _topology = Topology;
+            _getContextToken = () => CancellationToken;
+            _isDisposed = () => _disposed != 0;
+            _tryGetBucket = Buckets.TryGetValue;
+            _registerBucket = RegisterBucket;
+            _updateAppTelemetryConfig = UpdateAppTelemetryConfig;
+            _getBucketFactory = () => ServiceProvider.GetRequiredService<IBucketFactory>();
 
             // Dispose per-cluster meters (like LoggingMeter) when the cluster is disposed.
             var meter = ServiceProvider.GetRequiredService<IMeter>();
@@ -453,6 +467,11 @@ namespace Couchbase.Core
 
         internal Task AddBootstrapNodesAsync(IClusterNode seed, CancellationToken cancellationToken) => Topology.AddBootstrapNodesAsync(seed, cancellationToken);
 
+        /// <summary>
+        /// Looks up an open bucket by name.
+        /// </summary>
+        internal delegate bool TryGetBucket(string name, out BucketBase bucket);
+
         // When KV refuses the bucket, the open walks the seeds again after a wait that doubles from the first wait up
         // to the max wait, until KvConnectTimeout.
         private const int RefusedBucketFirstWaitMilliseconds = 32;
@@ -476,11 +495,11 @@ namespace Couchbase.Core
         public async Task<IBucket> GetOrCreateBucketLockedAsync(string name)
         {
             // Read once, because the property throws after the context is disposed.
-            var token = CancellationToken;
+            var token = _getContextToken();
             var started = _timeProvider.GetTimestamp();
-            var limit = ClusterOptions.KvConnectTimeout == Timeout.InfiniteTimeSpan
+            var limit = _clusterOptions.KvConnectTimeout == Timeout.InfiniteTimeSpan
                 ? RefusedBucketRetryLimit
-                : ClusterOptions.KvConnectTimeout;
+                : _clusterOptions.KvConnectTimeout;
             var waitMilliseconds = RefusedBucketFirstWaitMilliseconds;
 
             while (true)
@@ -529,21 +548,21 @@ namespace Couchbase.Core
             try
             {
                 //Bucket was already created by the previously waiting thread
-                if (Buckets.TryGetValue(name, out var bucket))
+                if (_tryGetBucket(name, out var bucket))
                 {
                     return new SeedWalk(bucket);
                 }
 
                 // One map wait for the whole walk, so the open lock is not held once per endpoint.
-                var mapWait = new MapWaitBudget(_timeProvider, ClusterOptions.KvTimeout);
-                foreach (var server in GetHostEndpointWithPorts(ClusterOptions.EnableTls))
+                var mapWait = new MapWaitBudget(_timeProvider, _clusterOptions.KvTimeout);
+                foreach (var server in GetHostEndpointWithPorts(_clusterOptions.EnableTls))
                 {
                     try
                     {
                         bucket = await CreateAndBootStrapBucketAsync(name, server, mapWait)
                             .ConfigureAwait(false);
 
-                        if (_disposed != 0)
+                        if (_isDisposed())
                         {
                             // Some awaits in CreateAndBootStrapBucketAsync do not observe cancellation, for
                             // example the node connect and BootstrapAsync. So a bucket can bootstrap after
@@ -568,7 +587,7 @@ namespace Couchbase.Core
                         // as for a bucket that was just created.
                         refused |= e is BucketNotFoundException { InnerException: DocumentNotFoundException };
                         denied |= e is AuthenticationFailureException;
-                        if (_disposed != 0)
+                        if (_isDisposed())
                         {
                             // The context is disposed - whatever just failed, retrying another
                             // endpoint against a disposed context wastes work and risks surfacing an
@@ -640,12 +659,12 @@ namespace Couchbase.Core
         /// </summary>
         private IEnumerable<HostEndpointWithPort> GetHostEndpointWithPorts(bool? enableTls)
         {
-            var config = ClusterNodesConfig ?? GlobalConfig;
+            var config = _topology.ClusterNodesConfig ?? _topology.GlobalConfig;
             if (config != null)
             {
                 return config.GetBootstrapEndpoints(enableTls);
             }
-            return ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(enableTls);
+            return _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(enableTls);
         }
 
         /// <param name="name">The name of the bucket.</param>
@@ -661,7 +680,7 @@ namespace Couchbase.Core
             MapWaitBudget mapWait)
         {
             // Read once, because the property throws after the context is disposed.
-            var token = CancellationToken;
+            var token = _getContextToken();
             var node = await _clusterNodeFactory.CreateAndConnectAsync(endpoint, null, name, token)
                 .ConfigureAwait(false);
 
@@ -683,11 +702,11 @@ namespace Couchbase.Core
                         .ConfigureAwait(false);
                 }
 
-                var nodeAdapter = config.GetNodes().Find(x=>HostEndpointWithPort.Create(x, ClusterOptions) == endpoint);
+                var nodeAdapter = config.GetNodes().Find(x=>HostEndpointWithPort.Create(x, _clusterOptions) == endpoint);
                 node.NodesAdapter = nodeAdapter ??
                                     throw new NullReferenceException($"Could not find an adapter for {endpoint}.");
 
-                var bucketFactory = ServiceProvider.GetRequiredService<IBucketFactory>();
+                var bucketFactory = _getBucketFactory();
                 bucket = bucketFactory.Create(name, type, config);
             }
             catch
@@ -706,8 +725,8 @@ namespace Couchbase.Core
                     type.GetDescription(), _redactor.MetaData(name));
 
                 await bucket.BootstrapAsync(node).ConfigureAwait(false);
-                RegisterBucket(bucket);
-                UpdateAppTelemetryConfig(bucket.CurrentConfig);
+                _registerBucket(bucket);
+                _updateAppTelemetryConfig(bucket.CurrentConfig);
                 bootstrapped = true;
             }
             catch (Exception e)
@@ -770,8 +789,8 @@ namespace Couchbase.Core
                     "Bootstrapping: the config of bucket {name} has no vBucket map yet. Waiting for it.",
                     _redactor.MetaData(name));
 
-                var interval = ClusterOptions.ConfigPollFloorInterval > TimeSpan.Zero
-                    ? ClusterOptions.ConfigPollFloorInterval
+                var interval = _clusterOptions.ConfigPollFloorInterval > TimeSpan.Zero
+                    ? _clusterOptions.ConfigPollFloorInterval
                     : ClusterOptions.DefaultConfigPollFloorInterval;
                 do
                 {
@@ -795,7 +814,7 @@ namespace Couchbase.Core
             {
                 _logger.LogWarning("Bootstrapping: the config of bucket {name} has no vBucket map after the " +
                     "KvTimeout of {kvTimeout}. The bootstrap from this node fails.",
-                    _redactor.MetaData(name), ClusterOptions.KvTimeout);
+                    _redactor.MetaData(name), _clusterOptions.KvTimeout);
                 throw new BucketNotFoundException(name);
             }
 
