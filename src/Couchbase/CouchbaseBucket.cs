@@ -320,7 +320,7 @@ namespace Couchbase
 
             if (op.RequiresVBucketId)
             {
-                VBucket vBucket = MapVBucket(keyMapper, op);
+                VBucket vBucket = MapVBucket(keyMapper, op, snapshot.Config?.ConfigVersion);
 
                 HostEndpointWithPort? endPoint;
                 if (op.ReplicaStrategy is { } strategy)
@@ -343,7 +343,12 @@ namespace Couchbase
 
                 if (Nodes.TryGet(endPoint.GetValueOrDefault(), out var clusterNode))
                 {
-                    return await clusterNode.SendAsync(op, tokenPair).ConfigureAwait(false);
+                    var status = await clusterNode.SendAsync(op, tokenPair).ConfigureAwait(false);
+                    if (status == ResponseStatus.VBucketBelongsToAnotherServer)
+                    {
+                        op.NotMyVBucketConfigVersion = snapshot.Config?.ConfigVersion;
+                    }
+                    return status;
                 }
 
                 //We could not find a candidate node to send so put into the retry queue
@@ -379,12 +384,23 @@ namespace Couchbase
             return await node.SendAsync(op, tokenPair).ConfigureAwait(false);
         }
 
-        private static VBucket MapVBucket(IKeyMapper keyMapper, IOperation op)
+        private static VBucket MapVBucket(IKeyMapper keyMapper, IOperation op, ConfigVersion? configVersion)
         {
             if (!(op is IPreMappedVBucketOperation preMappedOp))
             {
                 // for normal, non-management ops, use the Key to lookup the VBucketId.
-                return (VBucket)keyMapper.MapKey(op.EncodedKey, op.WasNmvb());
+                var vBucket = (VBucket)keyMapper.MapKey(op.EncodedKey);
+
+                // Reads of a replica by index keep the current map.
+                if (op.NotMyVBucketConfigVersion is { } refusedVersion && op.ReplicaIdx is null or < 0)
+                {
+                    var forward = keyMapper is VBucketKeyMapper vkm && vkm.TryGetForwardVBucket(vBucket.Index, out var f)
+                        ? (VBucket)f
+                        : null;
+                    vBucket = NotMyVBucketRetry.Select(vBucket, forward, refusedVersion, configVersion, op.ReplicaStrategy);
+                }
+
+                return vBucket;
             }
 
             if (preMappedOp.VBucketId.HasValue)

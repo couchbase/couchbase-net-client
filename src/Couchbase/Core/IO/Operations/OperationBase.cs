@@ -800,12 +800,6 @@ namespace Couchbase.Core.IO.Operations
             }
         }
 
-        /// <inheritdoc />
-        public bool WasNmvb()
-        {
-            return Header.Status == ResponseStatus.VBucketBelongsToAnotherServer;
-        }
-
         public long? LastServerDuration { get; protected set; }
 
         public string? LastDispatchedFrom => _lastDispatchedFrom;
@@ -826,6 +820,9 @@ namespace Couchbase.Core.IO.Operations
         }
 
         public ConfigVersion? ConfigVersion { get; set; }
+
+        /// <inheritdoc />
+        public ConfigVersion? NotMyVBucketConfigVersion { get; set; }
 
         #endregion
 

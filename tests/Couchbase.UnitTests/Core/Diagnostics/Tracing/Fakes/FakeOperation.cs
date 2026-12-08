@@ -109,11 +109,6 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
             throw new NotImplementedException();
         }
 
-        public bool WasNmvb()
-        {
-            throw new NotImplementedException();
-        }
-
         public long? LastServerDuration { get; }
 
         public string LastDispatchedFrom => throw new NotImplementedException();
@@ -127,6 +122,8 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
         }
 
         public ConfigVersion? ConfigVersion { get; set; }
+
+        public ConfigVersion? NotMyVBucketConfigVersion { get; set; }
 
         public string LastErrorMessage { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 

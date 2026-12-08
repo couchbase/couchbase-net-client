@@ -188,12 +188,6 @@ namespace Couchbase.Core.IO.Operations
         /// </remarks>
         BucketConfig? ReadConfig(ITypeTranscoder transcoder);
 
-        /// <summary>
-        /// Returns true if the previous attempt of the operation resulted in a Not My VBucket response from the server.
-        /// </summary>
-        /// <returns></returns>
-        bool WasNmvb();
-
         long? LastServerDuration { get; }
 
         string? LastDispatchedFrom { get; }
@@ -213,6 +207,12 @@ namespace Couchbase.Core.IO.Operations
         /// The version of the cluster map config used for each send.
         /// </summary>
         ConfigVersion? ConfigVersion { get; set; }
+
+        /// <summary>
+        /// The config version of the last send that the server refused with not-my-vbucket.
+        /// <see cref="Reset"/> keeps it, as the next send reads it to choose the forward map.
+        /// </summary>
+        ConfigVersion? NotMyVBucketConfigVersion { get; set; }
     }
 }
 

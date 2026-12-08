@@ -166,6 +166,12 @@ namespace Couchbase.Core.Sharding
             return _vForwardBuckets;
         }
 
+        /// <summary>
+        /// Gets the forward map vBucket at the index. Returns false when the config has no forward map.
+        /// </summary>
+        internal bool TryGetForwardVBucket(short index, out IVBucket forward) =>
+            _vForwardBuckets.TryGetValue(index, out forward);
+
         public ulong Rev { get; set; }
 
         public override string ToString()

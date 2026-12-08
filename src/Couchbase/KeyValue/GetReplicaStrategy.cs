@@ -35,6 +35,11 @@ namespace Couchbase.KeyValue
         /// Returns the server index to read from. The replica chain is the vBucket map row without the active.
         /// </summary>
         internal abstract short SelectReplica(ReadOnlySpan<short> replicaChain, int numReplicas, int serverCount);
+
+        /// <summary>
+        /// Whether <see cref="SelectReplica"/> finds a replica in this chain instead of throwing.
+        /// </summary>
+        internal abstract bool CanSelectReplica(ReadOnlySpan<short> replicaChain, int numReplicas, int serverCount);
     }
 
     internal sealed class GetReplicaFromIndexStrategy : GetReplicaStrategy
@@ -50,38 +55,48 @@ namespace Couchbase.KeyValue
 
         internal override short SelectReplica(ReadOnlySpan<short> replicaChain, int numReplicas, int serverCount)
         {
-            if (numReplicas == 0)
+            var position = FindReadable(replicaChain, numReplicas, serverCount);
+            if (position >= 0)
             {
-                throw new ReplicaIndexOutOfBoundsException(OutOfBoundsMessage(numReplicas));
-            }
-
-            if (_wrap)
-            {
-                var start = _index % numReplicas;
-                var position = start;
-                while (!IsReadable(replicaChain, position, serverCount))
-                {
-                    position = (position + 1) % numReplicas;
-                    if (position == start)
-                    {
-                        throw new ReplicaIndexCurrentlyUnavailableException(UnavailableMessage(replicaChain.Length, numReplicas));
-                    }
-                }
-
                 return replicaChain[position];
             }
 
-            if (_index >= numReplicas)
+            if (numReplicas == 0 || (!_wrap && _index >= numReplicas))
             {
                 throw new ReplicaIndexOutOfBoundsException(OutOfBoundsMessage(numReplicas));
             }
 
-            if (!IsReadable(replicaChain, _index, serverCount))
+            throw new ReplicaIndexCurrentlyUnavailableException(UnavailableMessage(replicaChain.Length, numReplicas));
+        }
+
+        internal override bool CanSelectReplica(ReadOnlySpan<short> replicaChain, int numReplicas, int serverCount) =>
+            FindReadable(replicaChain, numReplicas, serverCount) >= 0;
+
+        // Returns the chain position to read, or -1 when there is none.
+        private int FindReadable(ReadOnlySpan<short> chain, int numReplicas, int serverCount)
+        {
+            if (numReplicas == 0)
             {
-                throw new ReplicaIndexCurrentlyUnavailableException(UnavailableMessage(replicaChain.Length, numReplicas));
+                return -1;
             }
 
-            return replicaChain[_index];
+            if (!_wrap)
+            {
+                return _index < numReplicas && IsReadable(chain, _index, serverCount) ? _index : -1;
+            }
+
+            var start = _index % numReplicas;
+            var position = start;
+            do
+            {
+                if (IsReadable(chain, position, serverCount))
+                {
+                    return position;
+                }
+                position = (position + 1) % numReplicas;
+            } while (position != start);
+
+            return -1;
         }
 
         // A chain entry is readable only when it names a node that is in the server list.

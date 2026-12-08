@@ -212,15 +212,7 @@ namespace Couchbase.UnitTests.Core.Sharding
                 new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
             var vBucket = (IVBucket)mapper.MapKey(Key);
 
-            var op = new Get<dynamic>()
-            {
-                Header = new OperationHeader
-                {
-                    Status = responseStatus
-                }
-            };
-
-            var mappedKey = mapper.MapKey("mykey", op.WasNmvb());
+            var mappedKey = mapper.MapKey("mykey", responseStatus == ResponseStatus.VBucketBelongsToAnotherServer);
             Assert.Equal(nodeIp, mappedKey.LocatePrimary().ToString());
         }
     }

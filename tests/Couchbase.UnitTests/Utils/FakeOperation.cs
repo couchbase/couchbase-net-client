@@ -101,11 +101,6 @@ namespace Couchbase.UnitTests.Utils
             throw new NotImplementedException();
         }
 
-        public bool WasNmvb()
-        {
-            throw new NotImplementedException();
-        }
-
         public long? LastServerDuration { get; }
 
         public void LogOrphaned()
@@ -153,6 +148,8 @@ namespace Couchbase.UnitTests.Utils
         }
 
         public ConfigVersion? ConfigVersion { get; set; }
+
+        public ConfigVersion? NotMyVBucketConfigVersion { get; set; }
 
         public string LastErrorMessage { get; set; }
         public bool PreferReturns { get; }
