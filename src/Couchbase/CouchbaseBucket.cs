@@ -341,9 +341,12 @@ namespace Couchbase
                 op.VBucketId = vBucket.Index;
                 op.ConfigVersion = snapshot.Config?.ConfigVersion;
 
-                Logger.LogDebug(
-                    "Mapping op {OpCode} to {Endpoint} for key {Key} and opaque {Opaque} using configVersion: {ConfigVersion}",
-                    op.OpCode, Redactor.SystemData(endPoint), Redactor.OperationKey(op), op.Opaque, vBucket.ToString());
+                if (Logger.IsEnabled(LogLevel.Debug))
+                {
+                    Logger.LogDebug(
+                        "Mapping op {OpCode} to {Endpoint} for key {Key} and opaque {Opaque} using configVersion: {ConfigVersion}",
+                        op.OpCode, Redactor.SystemData(endPoint), Redactor.OperationKey(op), op.Opaque, vBucket.ToString());
+                }
 
                 if (Nodes.TryGet(endPoint.GetValueOrDefault(), out var clusterNode))
                 {
