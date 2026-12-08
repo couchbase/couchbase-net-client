@@ -420,7 +420,8 @@ namespace Couchbase
         }
 
         /// <summary>
-        /// Waits until bootstrapping has completed and all services have been initialized.
+        /// Waits until bootstrapping has completed and query, search and analytics are ready, as only a bucket level
+        /// wait checks KV and views.
         /// </summary>
         /// <param name="timeout">The amount of time to wait for the desired <see cref="ClusterState"/>.</param>
         /// <param name="options">The optional arguments.</param>

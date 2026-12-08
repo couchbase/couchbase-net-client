@@ -90,23 +90,6 @@ public class AllNodesReadersTests
         }
     }
 
-    // A cluster node never gets a SingleConnectionPool.
-    [Theory]
-    [InlineData("channel")]
-    [InlineData("dataflow")]
-    public async Task ClusterWaitPass_KvClusterNodeWhosePoolIsDisposed_ChangesNothing(string poolType)
-    {
-        using var client = OneBucketClient.Create();
-        var node = client.AddClusterNode("node-4", hasKv: true);
-        using var pool = DisposedPool(poolType);
-        node.SetupGet(n => n.ConnectionPool).Returns(pool);
-
-        var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
-
-        Assert.Equal(0, pass.KvNodesWithNoConnection);
-        Assert.Equal(ClusterState.Online, pass.Readiness.State);
-    }
-
     private static IConnectionPool DisposedPool(string poolType)
     {
         var initializer = new Mock<IConnectionInitializer>();
@@ -125,22 +108,6 @@ public class AllNodesReadersTests
         };
         pool.Dispose();
         return pool;
-    }
-
-    /// <summary>
-    /// The pool of one connection that a cluster node gets.
-    /// </summary>
-    private static IConnectionPool ClusterPool(IConnectionFactory connections)
-    {
-        var initializer = new Mock<IConnectionInitializer>();
-        initializer.SetupGet(i => i.EndPoint).Returns(new HostEndpointWithPort("node-1", 11210));
-        return new Couchbase.Core.IO.Connections.Channels.ChannelConnectionPool(initializer.Object, connections,
-            new Mock<IConnectionPoolScaleController>().Object, new Redactor(RedactionLevel.None),
-            NullLogger<Couchbase.Core.IO.Connections.Channels.ChannelConnectionPool>.Instance, new SteppableClock(), 1024)
-        {
-            MinimumSize = 1,
-            MaximumSize = 1
-        };
     }
 
     [Fact]
@@ -185,155 +152,91 @@ public class AllNodesReadersTests
     }
 
     [Fact]
-    public async Task ClusterWaitUntilReady_WaitsForKvAndQuery_AndIsOnline()
+    public async Task ClusterWaitUntilReady_WaitsForQueryOnly_AndIsOnline()
     {
         using var client = OneBucketClient.Create();
         var options = new WaitUntilReadyOptions();
 
         var expected = WaitUntilReadyEvaluator.ExpectedServices(client.Context, client.Context.GlobalConfig,
             options.EffectiveServiceTypes(client.Context), bucketLevel: false);
-        var state = await PollClusterAsync(client, options);
+        var states = await PollClusterAsync(client.Context, options);
 
-        Assert.Equal(new HashSet<ServiceType> { ServiceType.KeyValue, ServiceType.Query }, expected);
-        Assert.Equal(ClusterState.Online, state);
+        Assert.Equal(new HashSet<ServiceType> { ServiceType.Query }, expected);
+        Assert.Equal([ClusterState.Online], states);
     }
 
     [Fact]
-    public async Task ClusterWaitUntilReady_BucketConnectionFailsItsPing_IsDegraded()
-    {
-        using var client = OneBucketClient.Create();
-        client.FailPing(client.BucketNodes[OneBucketClient.KvHosts[1]]);
-
-        var state = await PollClusterAsync(client, new WaitUntilReadyOptions().DesiredState(ClusterState.Degraded));
-
-        Assert.Equal(ClusterState.Degraded, state);
-    }
-
-    // The count reads the same empty pool here as for a node that lost its connection. With that test, this pins that
-    // the count ignores whether the node ever connected.
-    [Fact]
-    public async Task ClusterWaitPass_OneKvClusterNodeStillConnecting_IsDegraded()
-    {
-        using var client = OneBucketClient.Create();
-        var node = client.ClusterNodes[OneBucketClient.KvHosts[1]];
-        var connectStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var connections = new Mock<IConnectionFactory>();
-        connections
-            .Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
-            .Returns((HostEndpointWithPort _, CancellationToken token) =>
-            {
-                var connect = new TaskCompletionSource<IConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
-                token.Register(() => connect.TrySetCanceled(token));
-                connectStarted.TrySetResult(true);
-                return connect.Task;
-            });
-        using var pool = ClusterPool(connections.Object);
-        node.SetupGet(n => n.ConnectionPool).Returns(pool);
-        node.SetupGet(n => n.IsAwaitingFirstConnection).Returns(() => pool.IsAwaitingFirstConnection);
-        var firstConnect = pool.InitializeAsync();
-        await connectStarted.Task.WaitAsync(Timeout);
-
-        var wantsOnline = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
-        var wantsDegraded = await EvaluateClusterPassAsync(client,
-            new WaitUntilReadyOptions().DesiredState(ClusterState.Degraded));
-
-        Assert.True(node.Object.IsAwaitingFirstConnection);
-        Assert.False(firstConnect.IsCompleted);
-        Assert.Equal(1, wantsOnline.KvNodesWithNoConnection);
-        Assert.Equal(ClusterState.Degraded, wantsOnline.Readiness.State);
-        Assert.False(wantsOnline.Readiness.Ready);
-        Assert.True(wantsDegraded.Readiness.Ready);
-
-        pool.Dispose();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstConnect.WaitAsync(Timeout));
-    }
-
-    [Fact]
-    public async Task ClusterWaitPass_KvClusterNodeThatLostItsOnlyConnection_IsDegraded()
-    {
-        using var client = OneBucketClient.Create();
-        var node = client.ClusterNodes[OneBucketClient.KvHosts[2]];
-        OneBucketClient.RemoveConnections(node);
-        node.SetupGet(n => n.IsAwaitingFirstConnection).Returns(false);
-
-        var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
-
-        Assert.Equal(1, pass.KvNodesWithNoConnection);
-        Assert.Equal(ClusterState.Degraded, pass.Readiness.State);
-    }
-
-    [Fact]
-    public async Task ClusterWaitPass_EveryKvClusterNodeConnected_IsOnline()
+    public async Task ClusterWaitPass_PingsNoKvConnection_AndHasNoKvEntry()
     {
         using var client = OneBucketClient.Create();
 
         var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
 
-        Assert.Equal(0, pass.KvNodesWithNoConnection);
+        Assert.False(pass.Report.Services.ContainsKey("kv"));
+        Assert.All(client.KvNodes, node => node.Verify(
+            n => n.ExecuteOp(It.IsAny<IConnection>(), It.IsAny<IOperation>(), It.IsAny<CancellationTokenPair>()),
+            Times.Never));
+    }
+
+    [Fact]
+    public async Task ClusterWaitPass_NoKvClusterConnectionAndQueryUp_IsOnline()
+    {
+        using var client = OneBucketClient.Create();
+        foreach (var node in client.ClusterNodes.Values)
+        {
+            OneBucketClient.RemoveConnections(node);
+        }
+
+        var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
+
+        Assert.Equal([ServiceType.Query], pass.Expected.ToList());
         Assert.Equal(ClusterState.Online, pass.Readiness.State);
         Assert.True(pass.Readiness.Ready);
     }
 
     [Fact]
-    public async Task ClusterWaitPass_NoKvConnectionAtAll_IsOffline()
+    public async Task ClusterWaitPass_BucketConnectionFailsItsPing_IsOnline()
     {
         using var client = OneBucketClient.Create();
-        client.KvNodes.ForEach(OneBucketClient.RemoveConnections);
+        client.FailPing(client.BucketNodes[OneBucketClient.KvHosts[1]]);
 
         var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
 
-        Assert.Equal(OneBucketClient.KvHosts.Length, pass.KvNodesWithNoConnection);
-        Assert.Equal(ClusterState.Offline, pass.Readiness.State);
+        Assert.Equal(ClusterState.Online, pass.Readiness.State);
+        Assert.True(pass.Readiness.Ready);
     }
 
     [Fact]
-    public async Task ClusterWaitPass_ClusterNodeWithNoKvServiceAndNoConnection_ChangesNothing()
+    public async Task ClusterWaitUntilReady_DataServiceOnly_IsOnlineInOnePassAndLogsAtDebug()
     {
-        using var client = OneBucketClient.Create();
-        var node = client.AddClusterNode("node-4", hasKv: false);
-        node.SetupGet(n => n.IsAwaitingFirstConnection).Returns(true);
+        using var context = DataServiceOnlyContext(out var node);
+        var logger = EnabledLogger();
 
-        var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
+        var states = await PollClusterAsync(context, new WaitUntilReadyOptions(), logger.Object);
 
-        Assert.Equal(0, pass.KvNodesWithNoConnection);
-        Assert.Equal(ClusterState.Online, pass.Readiness.State);
-    }
-
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task ClusterWaitPass_DisposedKvClusterNode_ChangesNothing(bool isDead, bool poolThrows)
-    {
-        using var client = OneBucketClient.Create();
-        var node = client.AddClusterNode("node-4", hasKv: true);
-        node.SetupGet(n => n.IsDead).Returns(isDead);
-        if (poolThrows)
-        {
-            Mock.Get(node.Object.ConnectionPool).Setup(x => x.GetConnections())
-                .Throws(new ObjectDisposedException("pool"));
-        }
-
-        var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
-
-        Assert.Equal(0, pass.KvNodesWithNoConnection);
-        Assert.Equal(ClusterState.Online, pass.Readiness.State);
+        Assert.Equal([ClusterState.Online], states);
+        VerifyNoServicesLogged(logger, LogLevel.Debug);
+        VerifyNoServicesLogged(logger, LogLevel.Warning, Times.Never());
+        node.Verify(n => n.ExecuteOp(It.IsAny<IConnection>(), It.IsAny<IOperation>(), It.IsAny<CancellationTokenPair>()),
+            Times.Never);
     }
 
     [Fact]
-    public async Task ClusterWaitPass_KvNotExpected_ChangesNothing()
+    public async Task ClusterWaitUntilReady_DataServiceOnlyAskingForKv_IsOnlineInOnePassAndWarns()
     {
-        using var client = OneBucketClient.Create();
-        OneBucketClient.RemoveConnections(client.ClusterNodes[OneBucketClient.KvHosts[1]]);
+        using var context = DataServiceOnlyContext(out _);
+        var logger = EnabledLogger();
 
-        var pass = await EvaluateClusterPassAsync(client,
-            new WaitUntilReadyOptions().ServiceTypes(ServiceType.Query));
+        var states = await PollClusterAsync(context, new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue),
+            logger.Object);
 
-        Assert.Equal(0, pass.KvNodesWithNoConnection);
-        Assert.Equal(ClusterState.Online, pass.Readiness.State);
+        Assert.Equal([ClusterState.Online], states);
+        VerifyNoServicesLogged(logger, LogLevel.Warning);
+        VerifyNoServicesLogged(logger, LogLevel.Debug, Times.Never());
     }
 
     [Fact]
-    public async Task ClusterWaitPass_KvClusterNodeWithNoConnection_AddsNoPingEntry()
+    public async Task ClusterPing_KvClusterNodeWithNoConnection_AddsNoPingEntry()
     {
         using var client = OneBucketClient.Create();
         var node = client.ClusterNodes[OneBucketClient.KvHosts[1]];
@@ -344,12 +247,9 @@ public class AllNodesReadersTests
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
 
-        var pass = await EvaluateClusterPassAsync(client, new WaitUntilReadyOptions());
         var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig,
             new PingOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(Timeout);
 
-        Assert.Equal(1, pass.KvNodesWithNoConnection);
-        Assert.Equal(connected, pass.Report.Services["kv"].Select(e => e.Remote).OrderBy(r => r, StringComparer.Ordinal));
         Assert.Equal(connected, ping.Services["kv"].Select(e => e.Remote).OrderBy(r => r, StringComparer.Ordinal));
     }
 
@@ -365,7 +265,6 @@ public class AllNodesReadersTests
         // Online on the first pass, so the wait has no backoff delay.
         await client.Bucket.WaitUntilReadyAsync(Timeout).WaitAsync(Timeout);
 
-        Assert.Equal(0, pass.KvNodesWithNoConnection);
         Assert.Contains(ServiceType.KeyValue, pass.Expected);
         Assert.Equal(ClusterState.Online, pass.Readiness.State);
     }
@@ -448,16 +347,56 @@ public class AllNodesReadersTests
             client.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
 
-    private static async Task<ClusterState?> PollClusterAsync(OneBucketClient client, WaitUntilReadyOptions options)
+    /// <returns>The state of each pass.</returns>
+    private static async Task<List<ClusterState>> PollClusterAsync(ClusterContext context, WaitUntilReadyOptions options,
+        ILogger? logger = null)
     {
         using var cts = new CancellationTokenSource(Timeout);
-        ClusterState? state = null;
-        await WaitUntilReadyEvaluator.PollAsync(client.Context, options, bucketLevel: false,
-            () => client.Context.GlobalConfig,
+        var states = new List<ClusterState>();
+        await WaitUntilReadyEvaluator.PollAsync(context, options, bucketLevel: false,
+            () => context.GlobalConfig,
             _ => new ValueTask<bool>(true),
-            s => state = s,
-            NullLogger.Instance, cts.Token).WaitAsync(Timeout);
-        return state;
+            states.Add,
+            logger ?? NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+        return states;
+    }
+
+    private static Mock<ILogger> EnabledLogger()
+    {
+        var logger = new Mock<ILogger>();
+        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        return logger;
+    }
+
+    private static void VerifyNoServicesLogged(Mock<ILogger> logger, LogLevel level, Times? times = null) =>
+        logger.Verify(l => l.Log(level, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("has no verifiable service")),
+                null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            times ?? Times.Once());
+
+    /// <summary>
+    /// A cluster with one node that runs only the data service. The node has no connection.
+    /// </summary>
+    private static ClusterContext DataServiceOnlyContext(out Mock<IClusterNode> node)
+    {
+        var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+        OneBucketClient.Configure(options);
+        var context = new ClusterContext(new CancellationTokenSource(), options)
+        {
+            GlobalConfig = new BucketConfig
+            {
+                Name = BucketConfig.GlobalBucketName,
+                NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210, Capi = 8092 } }]
+            }
+        };
+
+        node = new Mock<IClusterNode>();
+        node.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node-0", 11210));
+        node.SetupGet(x => x.HasKv).Returns(true);
+        node.SetupGet(x => x.HasViews).Returns(true);
+        node.SetupGet(x => x.ConnectionPool).Returns(new Mock<IConnectionPool>().Object);
+        context.AddNode(node.Object);
+        return context;
     }
 
     /// <summary>

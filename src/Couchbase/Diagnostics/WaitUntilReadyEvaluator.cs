@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
-using Couchbase.Core.IO.Connections;
 using Couchbase.Views;
 using Microsoft.Extensions.Logging;
 
@@ -74,7 +73,8 @@ namespace Couchbase.Diagnostics
 
                 var supported = serviceType switch
                 {
-                    // Views need an open bucket, the cluster level report never has a view entry.
+                    // KV and views belong to a bucket, which means only the bucket level wait checks them.
+                    ServiceType.KeyValue => bucketLevel,
 #pragma warning disable CS0618 // Type or member is obsolete
                     ServiceType.Views => bucketLevel
                                          && HasCouchApi(config)
@@ -137,7 +137,7 @@ namespace Couchbase.Diagnostics
                 if (logger.IsEnabled(LogLevel.Debug))
                 {
                     LogStillWaiting(logger, pass.Readiness.State, options.DesiredStateValue,
-                        Describe(pass.Report, pass.Expected, pass.KvNodesWithNoConnection));
+                        Describe(pass.Report, pass.Expected));
                 }
 
                 await backoff.DelayAsync(token).ConfigureAwait(false);
@@ -161,16 +161,14 @@ namespace Couchbase.Diagnostics
 
             if (expected.Count == 0)
             {
-                LogNoServices(logger, string.Join(", ", requested));
+                // A default cluster level wait on a cluster with only the data service has nothing to check, which
+                // means only a set of services the application asked for is worth a warning.
+                var level = options.ExplicitServiceTypes is { Count: > 0 } ? LogLevel.Warning : LogLevel.Debug;
+                if (logger.IsEnabled(level))
+                {
+                    LogNoServices(logger, level, string.Join(", ", requested));
+                }
             }
-
-            // RFC 61 makes the cluster wait cover the KV connections of the cluster nodes. A KV node with no
-            // connection does not appear in the ping report, so we count those nodes here and treat each one as an
-            // entry that is not Ok. We count before the ping, which means a node that connects in between is still
-            // counted as not connected for this pass.
-            var kvNodesWithNoConnection = !bucketLevel && expected.Contains(ServiceType.KeyValue)
-                ? CountKvNodesWithNoConnection(context.Nodes)
-                : 0;
 
             // Ping only what we evaluate, otherwise every pass pays for a service we ignore.
             var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, config,
@@ -180,35 +178,8 @@ namespace Couchbase.Diagnostics
                     Token = token
                 }).ConfigureAwait(false);
 
-            var readiness = Evaluate(report, expected, options.DesiredStateValue, kvNodesWithNoConnection);
-            return new WaitUntilReadyPass(readiness, report, expected, kvNodesWithNoConnection);
-        }
-
-        /// <summary>
-        /// The live nodes with KV whose pool has no connection to ping right now.
-        /// </summary>
-        /// <remarks>
-        /// It reads the pool as the ping report does. The two reads are not atomic, so a connection that opens or
-        /// closes between them can put a node in both or in neither for one pass.
-        /// </remarks>
-        internal static int CountKvNodesWithNoConnection(IEnumerable<IClusterNode> nodes)
-        {
-            var count = 0;
-            foreach (var node in nodes)
-            {
-                if (!node.HasKv || node.IsDead)
-                {
-                    continue;
-                }
-
-                // A pool disposed after the IsDead check belongs to a node that is leaving.
-                if (node.ConnectionPool.TryGetConnections(out var connections) && !connections.Any())
-                {
-                    count++;
-                }
-            }
-
-            return count;
+            var readiness = Evaluate(report, expected, options.DesiredStateValue);
+            return new WaitUntilReadyPass(readiness, report, expected);
         }
 
         /// <summary>
@@ -237,12 +208,7 @@ namespace Couchbase.Diagnostics
         /// <summary>
         /// Applies the RFC 61 cluster state rules to a ping report.
         /// </summary>
-        /// <param name="report">The ping report.</param>
-        /// <param name="expected">The services to verify.</param>
-        /// <param name="desired">The state the wait wants.</param>
-        /// <param name="kvNodesWithNoConnection">KV entries to add to the report, each found and not Ok.</param>
-        internal static ReadinessResult Evaluate(IPingReport report, ICollection<ServiceType> expected, ClusterState desired,
-            int kvNodesWithNoConnection = 0)
+        internal static ReadinessResult Evaluate(IPingReport report, ICollection<ServiceType> expected, ClusterState desired)
         {
             // Nothing to verify, the caller decides whether that is worth a warning.
             if (expected.Count == 0)
@@ -257,7 +223,7 @@ namespace Couchbase.Diagnostics
 
             foreach (var serviceType in expected)
             {
-                CountEntries(report, serviceType, kvNodesWithNoConnection, out var serviceFound, out var serviceOk);
+                CountEntries(report, serviceType, out var serviceFound, out var serviceOk);
 
                 found += serviceFound;
                 ok += serviceOk;
@@ -300,8 +266,7 @@ namespace Couchbase.Diagnostics
         /// <summary>
         /// A short per service summary of the ping report, for logging why WaitUntilReady is still waiting.
         /// </summary>
-        internal static string Describe(IPingReport report, ICollection<ServiceType> expected,
-            int kvNodesWithNoConnection = 0)
+        internal static string Describe(IPingReport report, ICollection<ServiceType> expected)
         {
             if (expected.Count == 0)
             {
@@ -316,7 +281,7 @@ namespace Couchbase.Diagnostics
                     builder.Append(", ");
                 }
 
-                CountEntries(report, serviceType, kvNodesWithNoConnection, out var serviceFound, out var serviceOk);
+                CountEntries(report, serviceType, out var serviceFound, out var serviceOk);
                 builder.Append(ReportKey(serviceType) ?? serviceType.ToString());
                 builder.Append(serviceFound == 0 ? " missing" : $" {serviceOk}/{serviceFound} ok");
             }
@@ -324,10 +289,9 @@ namespace Couchbase.Diagnostics
             return builder.ToString();
         }
 
-        private static void CountEntries(IPingReport report, ServiceType serviceType, int kvNodesWithNoConnection,
-            out int found, out int ok)
+        private static void CountEntries(IPingReport report, ServiceType serviceType, out int found, out int ok)
         {
-            found = serviceType == ServiceType.KeyValue ? kvNodesWithNoConnection : 0;
+            found = 0;
             ok = 0;
 
             var key = ReportKey(serviceType);
@@ -421,8 +385,8 @@ namespace Couchbase.Diagnostics
         [LoggerMessage(LogLevel.Debug, "WaitUntilReady is {state} but wants {desiredState}, services: {services}")]
         private static partial void LogStillWaiting(ILogger logger, ClusterState state, ClusterState desiredState, string services);
 
-        [LoggerMessage(LogLevel.Warning, "WaitUntilReady has no verifiable service from the requested set {requested}, returning immediately")]
-        private static partial void LogNoServices(ILogger logger, string requested);
+        [LoggerMessage(Message = "WaitUntilReady has no verifiable service from the requested set {requested}, returning immediately")]
+        private static partial void LogNoServices(ILogger logger, LogLevel level, string requested);
     }
 
     /// <summary>
@@ -454,13 +418,11 @@ namespace Couchbase.Diagnostics
     /// </summary>
     internal sealed class WaitUntilReadyPass
     {
-        public WaitUntilReadyPass(ReadinessResult readiness, IPingReport report, ICollection<ServiceType> expected,
-            int kvNodesWithNoConnection)
+        public WaitUntilReadyPass(ReadinessResult readiness, IPingReport report, ICollection<ServiceType> expected)
         {
             Readiness = readiness;
             Report = report;
             Expected = expected;
-            KvNodesWithNoConnection = kvNodesWithNoConnection;
         }
 
         public ReadinessResult Readiness { get; }
@@ -471,11 +433,6 @@ namespace Couchbase.Diagnostics
         public IPingReport Report { get; }
 
         public ICollection<ServiceType> Expected { get; }
-
-        /// <summary>
-        /// The KV cluster nodes counted as not Ok because they had no connection to ping.
-        /// </summary>
-        public int KvNodesWithNoConnection { get; }
     }
 
     internal readonly struct ReadinessResult

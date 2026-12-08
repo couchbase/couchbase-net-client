@@ -31,6 +31,7 @@ namespace Couchbase.Diagnostics
 
         /// <summary>
         /// The service types to check, if not provided all service types reported by the cluster will be checked.
+        /// A cluster level wait skips KV and views, which only a bucket level wait checks.
         /// </summary>
         internal IList<ServiceType> ExplicitServiceTypes { get; set; }
 
@@ -50,6 +51,7 @@ namespace Couchbase.Diagnostics
 
         /// <summary>
         /// The service types to check, if not provided all service types will be checked.
+        /// A cluster level wait skips KV and views, which only a bucket level wait checks.
         /// </summary>
         public WaitUntilReadyOptions ServiceTypes(params ServiceType[] serviceTypes)
         {
