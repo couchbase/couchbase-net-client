@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1117,7 +1118,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
 
         served = NodeMap(5);
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         Assert.Equal(served.ConfigVersion, bucket.CurrentConfig!.ConfigVersion);
 
         served = Version(6);
@@ -1162,7 +1163,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
 
         served = NodeMap(5);
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         Assert.True(pushed);
         await publishes.WaitForAsync(2).WaitAsync(Deadline);
 
@@ -1182,7 +1183,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
 
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         bucket.ConfigRefresher.RequestRefresh(new ConfigVersion(1, pushedRev));
 
         // Reaching the next sleep means a pass ran after the push.
@@ -1213,7 +1214,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var retryDelay = ConfigRefresher.GetNullConfigRetryDelay(0);
         await clock.WaitForSleepAsync(retryDelay).WaitAsync(Deadline);
 
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         served = NodeMap(7);
         clock.Advance(retryDelay);
 
@@ -1328,6 +1329,20 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         config.NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210 } }];
         config.VBucketServerMap = new VBucketServerMapDto { ServerList = ["node-0:11210"], VBucketMap = [[0]] };
         return config;
+    }
+
+    /// <summary>
+    /// Reloads the bucket from the hosts of the connection string, as a rebootstrap does when it has no cluster config.
+    /// </summary>
+    private static Task ReloadAsync(CouchbaseBucket bucket)
+    {
+        var context = bucket.Context;
+        var hosts = context.ClusterOptions.ConnectionStringValue!.GetBootstrapEndpoints(context.ClusterOptions.EnableTls)
+            .ToList();
+        return new BucketRebootstrapper(context, context.ServiceProvider.GetRequiredService<IClusterNodeFactory>(),
+                context.ServiceProvider.GetRequiredService<ILogger<ClusterContext>>(),
+                context.ServiceProvider.GetRequiredService<Redactor>())
+            .ReloadAsync(bucket, hosts);
     }
 
     /// <summary>

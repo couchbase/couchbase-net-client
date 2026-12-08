@@ -209,8 +209,6 @@ namespace Couchbase
         [Obsolete("The View service has been deprecated use the Query service instead.")]
         public override async Task<IViewResult<TKey, TValue>> ViewQueryAsync<TKey, TValue>(string designDocument, string viewName, ViewOptions? options = null)
         {
-            ThrowIfBootStrapFailed();
-
             options ??= new ViewOptions();
             // create old style query
             var query = new ViewQuery(GetViewUri().ToString())
@@ -455,7 +453,6 @@ namespace Couchbase
                 throw new NotSupportedException();
             }
 
-            Bootstrapper.Start(this);
             ConfigRefresher.Start();
         }
 

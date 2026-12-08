@@ -173,9 +173,6 @@ namespace Couchbase
                 Logger.LogDebug(LoggingEvents.BootstrapEvent, e, "");
                 throw;
             }
-
-            //If we cannot bootstrap initially will loop and retry again.
-            Bootstrapper.Start(this);
         }
     }
 }

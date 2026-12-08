@@ -961,10 +961,7 @@ namespace Couchbase.Core
                             throw new ObjectDisposedException(nameof(ClusterContext));
                         }
 
-                        if (bucket is Bootstrapping.IBootstrappable {IsBootstrapped: true})
-                        {
-                            return new SeedWalk(bucket);
-                        }
+                        return new SeedWalk(bucket);
                     }
                     catch (RateLimitedException)
                     {
@@ -1117,12 +1114,9 @@ namespace Couchbase.Core
                     type.GetDescription(), _redactor.MetaData(name));
 
                 await bucket.BootstrapAsync(node).ConfigureAwait(false);
-                if (bucket is Bootstrapping.IBootstrappable { IsBootstrapped: true })
-                {
-                    RegisterBucket(bucket);
-                    UpdateAppTelemetryConfig(bucket.CurrentConfig);
-                    bootstrapped = true;
-                }
+                RegisterBucket(bucket);
+                UpdateAppTelemetryConfig(bucket.CurrentConfig);
+                bootstrapped = true;
             }
             catch (Exception e)
             {
@@ -1132,7 +1126,7 @@ namespace Couchbase.Core
             }
             finally
             {
-                // Dispose removes the bucket and its nodes, and stops its bootstrapper and config refresher.
+                // Dispose removes the bucket and its nodes, and stops its config refresher.
                 if (!bootstrapped)
                 {
                     await bucket.DisposeAsync().ConfigureAwait(false);
@@ -1357,22 +1351,6 @@ namespace Couchbase.Core
             {
                 _logger.LogWarning(ex, "Bootstrapping: the rebootstrap from the connection string failed.");
             }
-        }
-
-        /// <summary>
-        /// Reloads the config of an open bucket from the KV nodes of <see cref="ClusterNodesConfig"/>, or of
-        /// <see cref="GlobalConfig"/>, or from the hosts of the connection string.
-        /// </summary>
-        /// <exception cref="BucketNotFoundException">No open bucket has the name.</exception>
-        public async Task RebootStrapAsync(string name)
-        {
-            if (!Buckets.TryGetValue(name, out var bucket))
-            {
-                throw new BucketNotFoundException(name);
-            }
-
-            await _bucketRebootstrapper.ReloadAsync(bucket, GetHostEndpointWithPorts(ClusterOptions.EnableTls).ToList())
-                .ConfigureAwait(false);
         }
 
         private readonly SemaphoreSlim _configMutex = new(1, 1);

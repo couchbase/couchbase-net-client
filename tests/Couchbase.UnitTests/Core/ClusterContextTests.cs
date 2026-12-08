@@ -800,7 +800,7 @@ namespace Couchbase.UnitTests.Core
 
             await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
             Assert.Equal(2, fetches);
-            Assert.Empty(fixture.Bootstrappers);
+            Assert.Empty(fixture.CreatedBuckets);
             Assert.Null(node.Object.Owner);
             fixture.AssertClusterNodesKept();
             node.Verify(x => x.Dispose(), Times.Once);
@@ -837,7 +837,7 @@ namespace Couchbase.UnitTests.Core
             clock.Advance(MapWaitTimeout);
             var bucket = Assert.IsType<CouchbaseBucket>(await open.WaitAsync(Deadline));
 
-            Assert.Same(bucket.Bootstrapper, Assert.Single(fixture.Bootstrappers));
+            Assert.Same(bucket, Assert.Single(fixture.CreatedBuckets));
             Assert.Null(node1.Object.Owner);
             node1.Verify(x => x.Dispose(), Times.Once);
             Assert.Same(node2.Object, Assert.Single(bucket.Nodes));
@@ -893,7 +893,7 @@ namespace Couchbase.UnitTests.Core
             fixture.Logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("has no vBucket map after the KvTimeout")),
                 null, It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Exactly(2));
-            Assert.Empty(fixture.Bootstrappers);
+            Assert.Empty(fixture.CreatedBuckets);
             fixture.AssertClusterNodesKept();
             node1.Verify(x => x.Dispose(), Times.Once);
             node2.Verify(x => x.Dispose(), Times.Once);
@@ -990,7 +990,7 @@ namespace Couchbase.UnitTests.Core
 
             await Assert.ThrowsAsync<TimeoutException>(() => open.WaitAsync(Deadline));
             Assert.Equal(3, fetches);
-            Assert.Empty(fixture.Bootstrappers);
+            Assert.Empty(fixture.CreatedBuckets);
             fixture.AssertClusterNodesKept();
             node.Verify(x => x.Dispose(), Times.AtLeastOnce);
             fixture.ConfigHandler.Verify(x => x.Subscribe(It.IsAny<IConfigUpdateEventSink>()), Times.Never);
@@ -1008,7 +1008,7 @@ namespace Couchbase.UnitTests.Core
             fixture.Context.Dispose();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open.WaitAsync(Deadline));
-            Assert.Empty(fixture.Bootstrappers);
+            Assert.Empty(fixture.CreatedBuckets);
         }
 
         [Fact]
@@ -1069,7 +1069,7 @@ namespace Couchbase.UnitTests.Core
             var error = await Assert.ThrowsAsync<BucketNotFoundException>(() => open.WaitAsync(Deadline));
             Assert.IsType<DocumentNotFoundException>(error.InnerException);
             Assert.Equal(11, clock.TimersCreated - timers);
-            Assert.Empty(fixture.Bootstrappers);
+            Assert.Empty(fixture.CreatedBuckets);
             fixture.AssertClusterNodesKept();
         }
 
@@ -1218,7 +1218,7 @@ namespace Couchbase.UnitTests.Core
                 fixture.Context.GetOrCreateBucketAsync("default").AsTask().WaitAsync(Deadline));
 
             node.Verify(x => x.Dispose(), Times.Once);
-            Assert.Empty(fixture.Bootstrappers);
+            Assert.Empty(fixture.CreatedBuckets);
             fixture.AssertClusterNodesKept();
         }
 
@@ -1299,7 +1299,7 @@ namespace Couchbase.UnitTests.Core
 
         // NCBC-4414
         [Fact]
-        public async Task GetOrCreateBucketAsync_BootstrapFails_StartsNoBootstrapperOrRefresherAndDisposesTheBucket()
+        public async Task GetOrCreateBucketAsync_BootstrapFails_StartsNoRefresherAndDisposesTheBucket()
         {
             var clock = new SteppableClock();
             using var fixture = new BucketOpenFixture(clock, "node1");
@@ -1316,7 +1316,7 @@ namespace Couchbase.UnitTests.Core
 
         // NCBC-4414
         [Fact]
-        public async Task GetOrCreateBucketAsync_BootstrapSucceeds_StartsTheBootstrapperAndTheRefresher()
+        public async Task GetOrCreateBucketAsync_BootstrapSucceeds_StartsTheRefresher()
         {
             var clock = new SteppableClock();
             using var fixture = new BucketOpenFixture(clock, "node1");
@@ -1325,7 +1325,6 @@ namespace Couchbase.UnitTests.Core
             var bucket = Assert.IsType<CouchbaseBucket>(await fixture.Context.GetOrCreateBucketAsync("default")
                 .AsTask().WaitAsync(Deadline));
 
-            Mock.Get(bucket.Bootstrapper).Verify(x => x.Start(bucket), Times.Once);
             Assert.True(bucket.ConfigRefresher.IsStarted);
         }
 
@@ -1342,7 +1341,6 @@ namespace Couchbase.UnitTests.Core
             var bucket = Assert.IsType<CouchbaseBucket>(await fixture.Context.GetOrCreateBucketAsync("default")
                 .AsTask().WaitAsync(Deadline));
 
-            Assert.True(((IBootstrappable)bucket).IsBootstrapped);
             Assert.Same(node2.Object, Assert.Single(bucket.Nodes));
             AssertFailedBucketsDisposed(node1);
             fixture.ConfigHandler.Verify(x => x.Subscribe(It.IsAny<IConfigUpdateEventSink>()), Times.Once);
@@ -1404,7 +1402,6 @@ namespace Couchbase.UnitTests.Core
             var bucket = Assert.IsType<CouchbaseBucket>(await fixture.Context.GetOrCreateBucketAsync("default")
                 .AsTask().WaitAsync(Deadline));
 
-            Assert.True(((IBootstrappable)bucket).IsBootstrapped);
             Assert.Equal(["node1", "node2"], bucket.Nodes.Select(n => n.EndPoint.Host).OrderBy(h => h, StringComparer.Ordinal));
             Assert.Contains(seed.Object, bucket.Nodes);
             var other = bucket.Nodes.Single(n => n.EndPoint.Host == "node2");
@@ -1471,25 +1468,33 @@ namespace Couchbase.UnitTests.Core
         }
 
         /// <summary>
-        /// Checks that the bucket of each failed seed started no bootstrapper and no config refresher, and that the
-        /// bucket and the seed are disposed.
+        /// Checks that the bucket of each failed seed started no config refresher, and that the bucket and the seed
+        /// are disposed.
         /// </summary>
         private static void AssertFailedBucketsDisposed(params Mock<IClusterNode>[] failedSeeds)
         {
             foreach (var seed in failedSeeds)
             {
                 var bucket = Assert.IsType<CouchbaseBucket>(seed.Object.Owner);
-                var bootstrapper = Mock.Get(bucket.Bootstrapper);
-                bootstrapper.Verify(x => x.Start(It.IsAny<IBootstrappable>()), Times.Never);
-                bootstrapper.Verify(x => x.Dispose(), Times.Once);
                 Assert.False(bucket.ConfigRefresher.IsStarted);
                 Assert.Empty(bucket.Nodes);
                 seed.Verify(x => x.Dispose(), Times.Once);
             }
         }
 
+        private sealed class RecordingBucketFactory(IBucketFactory inner, ConcurrentQueue<BucketBase> created)
+            : IBucketFactory
+        {
+            public BucketBase Create(string name, BucketType bucketType, BucketConfig config)
+            {
+                var bucket = inner.Create(name, bucketType, config);
+                created.Enqueue(bucket);
+                return bucket;
+            }
+        }
+
         /// <summary>
-        /// A context that opens real buckets on mock nodes. Each bucket gets a mock bootstrapper.
+        /// A context that opens real buckets on mock nodes and records each bucket that an open creates.
         /// </summary>
         private sealed class BucketOpenFixture : IDisposable
         {
@@ -1498,14 +1503,6 @@ namespace Couchbase.UnitTests.Core
 
             public BucketOpenFixture(TimeProvider clock, params string[] hosts)
             {
-                var bootstrapperFactory = new Mock<IBootstrapperFactory>();
-                bootstrapperFactory.Setup(x => x.Create(It.IsAny<TimeSpan>()))
-                    .Returns(() =>
-                    {
-                        var bootstrapper = new Mock<IBootstrapper>().Object;
-                        Bootstrappers.Enqueue(bootstrapper);
-                        return bootstrapper;
-                    });
                 var httpClusterMapFactory = new Mock<IHttpClusterMapFactory>();
                 httpClusterMapFactory.Setup(x => x.Create(It.IsAny<ClusterContext>())).Returns(_httpClusterMap.Object);
 
@@ -1518,7 +1515,10 @@ namespace Couchbase.UnitTests.Core
                 options.AddClusterService<TimeProvider>(clock);
                 options.AddClusterService(_nodeFactory.Object);
                 options.AddClusterService(ConfigHandler.Object);
-                options.AddClusterService(bootstrapperFactory.Object);
+                options.AddClusterService<IBucketFactory, RecordingBucketFactory>(provider =>
+                    new RecordingBucketFactory(
+                        Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<BucketFactory>(provider),
+                        CreatedBuckets));
                 options.AddClusterService(httpClusterMapFactory.Object);
                 options.AddClusterService(Logger.Object);
                 Context = new ClusterContext(new CancellationTokenSource(), options);
@@ -1535,9 +1535,9 @@ namespace Couchbase.UnitTests.Core
             public Mock<IConfigHandler> ConfigHandler { get; } = new();
 
             /// <summary>
-            /// The bootstrapper of each bucket that an open created, in order.
+            /// Each bucket that an open created, in order.
             /// </summary>
-            public ConcurrentQueue<IBootstrapper> Bootstrappers { get; } = new();
+            public ConcurrentQueue<BucketBase> CreatedBuckets { get; } = new();
 
             /// <summary>
             /// Adds a cluster node, as the cluster bootstrap leaves it, and sets up the node factory to create the bucket
@@ -2765,7 +2765,7 @@ namespace Couchbase.UnitTests.Core
         // The rebootstrap creates a node for the fetch and disposes it after. The bucket apply makes the nodes of the
         // bucket.
         [Fact]
-        public async Task RebootStrapAsync_FetchesOnANewBucketNode()
+        public async Task BucketRebootstrapper_FetchesOnANewBucketNode()
         {
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             var seed = new HostEndpointWithPort(PlainHost(0), 11210);
@@ -2780,7 +2780,11 @@ namespace Couchbase.UnitTests.Core
             var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
             context.RegisterBucket(bucket);
 
-            await context.RebootStrapAsync("default").WaitAsync(Deadline);
+            var hosts = context.ClusterOptions.ConnectionStringValue.GetBootstrapEndpoints(context.ClusterOptions.EnableTls).ToList();
+            await new BucketRebootstrapper(context, factory.Object,
+                    context.ServiceProvider.GetRequiredService<ILogger<ClusterContext>>(),
+                    context.ServiceProvider.GetRequiredService<Redactor>())
+                .ReloadAsync(bucket, hosts).WaitAsync(Deadline);
 
             Assert.True(Assert.Single(bucket.Configs).IgnoreRev);
             node.Verify(x => x.Dispose(), Times.Once);
