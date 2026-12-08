@@ -35,34 +35,32 @@ namespace Couchbase.Core.IO.Connections
         /// A cluster node gets one connection, as RFC 48 asks. It never gets <see cref="SingleConnectionPool"/>, because
         /// that pool does not retry a failed first connect.
         /// </remarks>
-        public IConnectionPool Create(ClusterNode clusterNode)
+        public IConnectionPool Create(IConnectionInitializer connectionInitializer, string? bucketName)
         {
-            var bucketName = clusterNode.FixedBucketName;
-
             if (bucketName is null)
             {
-                return CreateDataFlowPool(clusterNode, bucketName, minimumSize: 1, maximumSize: 1);
+                return CreateDataFlowPool(connectionInitializer, bucketName, minimumSize: 1, maximumSize: 1);
             }
 
             if (_clusterOptions.NumKvConnections <= 1 && _clusterOptions.MaxKvConnections <= 1)
             {
                 _dataFlowLogger.LogInformation("Using the SingleConnectionPool.");
 
-                return new SingleConnectionPool(clusterNode, _connectionFactory, _dataFlowLogger, bucketName);
+                return new SingleConnectionPool(connectionInitializer, _connectionFactory, _dataFlowLogger, bucketName);
             }
 
-            return CreateDataFlowPool(clusterNode, bucketName, _clusterOptions.NumKvConnections,
+            return CreateDataFlowPool(connectionInitializer, bucketName, _clusterOptions.NumKvConnections,
                 _clusterOptions.MaxKvConnections);
         }
 
-        private DataFlowConnectionPool CreateDataFlowPool(ClusterNode clusterNode, string? bucketName, int minimumSize,
+        private DataFlowConnectionPool CreateDataFlowPool(IConnectionInitializer connectionInitializer, string? bucketName, int minimumSize,
             int maximumSize)
         {
             _dataFlowLogger.LogInformation("Using the DataFlowConnectionPool.");
 
             var scaleController = _scaleControllerFactory.Create();
 
-            return new DataFlowConnectionPool(clusterNode, _connectionFactory, scaleController,
+            return new DataFlowConnectionPool(connectionInitializer, _connectionFactory, scaleController,
                 _redactor, _dataFlowLogger, _clusterOptions.KvSendQueueCapacity, bucketName)
             {
                 MinimumSize = minimumSize,

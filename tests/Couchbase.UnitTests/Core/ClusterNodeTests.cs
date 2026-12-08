@@ -157,7 +157,7 @@ namespace Couchbase.UnitTests.Core
                 });
 
             var exception = await Assert.ThrowsAsync<ConnectException>(() =>
-                ((IConnectionInitializer) clusterNode).InitializeConnectionAsync(connection.Object, default));
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default));
 
             Assert.Contains("HELO failed", exception.Message);
         }
@@ -189,7 +189,7 @@ namespace Couchbase.UnitTests.Core
                 });
 
             await Assert.ThrowsAsync<ConnectException>(() =>
-                ((IConnectionInitializer) clusterNode).InitializeConnectionAsync(connection.Object, default));
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default));
 
             logger.Verify(
                 l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
@@ -302,7 +302,7 @@ namespace Couchbase.UnitTests.Core
                 .Setup(m => m.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(connection.Object);
 
-            using var pool = new ChannelConnectionPool(clusterNode, connectionFactory.Object,
+            using var pool = new ChannelConnectionPool(clusterNode.ConnectionInitializer, connectionFactory.Object,
                 new Mock<IConnectionPoolScaleController>().Object, new Redactor(RedactionLevel.None),
                 NullLogger<ChannelConnectionPool>.Instance, new FakeTimeProvider(), 1024, bucketName: "default");
 
@@ -341,7 +341,7 @@ namespace Couchbase.UnitTests.Core
 
             // Act
 
-            var thrown = await Assert.ThrowsAsync<BucketNotFoundException>(() => ((IConnectionInitializer)clusterNode)
+            var thrown = await Assert.ThrowsAsync<BucketNotFoundException>(() => clusterNode.ConnectionInitializer
                 .SelectBucketAsync(connection.Object, "travel-sample").WaitAsync(Deadline));
 
             // Assert
@@ -365,7 +365,7 @@ namespace Couchbase.UnitTests.Core
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.InitializeAsync(It.IsAny<CancellationToken>())).Returns(Task.FromException(error));
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
-            connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+            connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
 
             var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             var factory = new ClusterNodeFactory(context, connectionPoolFactory.Object,
@@ -393,8 +393,8 @@ namespace Couchbase.UnitTests.Core
             string nameAtPoolCreation = "not read";
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
             connectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
-                .Callback((ClusterNode node) => nameAtPoolCreation = node.FixedBucketName)
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
+                .Callback((IConnectionInitializer _, string bucketName) => nameAtPoolCreation = bucketName)
                 .Returns(new Mock<IConnectionPool>().Object);
 
             using var node = CreateClusterNode(context, connectionPoolFactory.Object, "travel-sample");
@@ -410,8 +410,8 @@ namespace Couchbase.UnitTests.Core
             string nameAtPoolCreation = "not read";
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
             connectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
-                .Callback((ClusterNode node) => nameAtPoolCreation = node.FixedBucketName)
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
+                .Callback((IConnectionInitializer _, string bucketName) => nameAtPoolCreation = bucketName)
                 .Returns(new Mock<IConnectionPool>().Object);
 
             using var node = CreateClusterNode(context, connectionPoolFactory.Object);
@@ -495,7 +495,7 @@ namespace Couchbase.UnitTests.Core
         private ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool, string bucketName = null)
         {
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
-            connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(connectionPool);
+            connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(connectionPool);
 
             return CreateClusterNode(context, connectionPoolFactory.Object, bucketName);
         }
@@ -534,7 +534,7 @@ namespace Couchbase.UnitTests.Core
 
             var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
             mockConnectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
                 .Returns(mockConnectionPool.Object);
 
             var node1 = new ClusterNode(

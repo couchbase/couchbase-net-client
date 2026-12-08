@@ -286,7 +286,7 @@ namespace Couchbase.UnitTests.Core
             using var context = CreateContext();
             var pool = new Mock<IConnectionPool>();
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
             var factory = CreateFactory(context, poolFactory.Object, new CapturingLogger());
 
             using var node = factory.CreateClusterNode(new HostEndpointWithPort("query", 0),
@@ -307,7 +307,7 @@ namespace Couchbase.UnitTests.Core
             pool.Setup(p => p.InitializeAsync(It.IsAny<CancellationToken>()))
                 .Returns(() => Task.Run(() => seen.TrySetResult(callerValue.Value)));
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
             var factory = CreateFactory(context, poolFactory.Object, new CapturingLogger());
 
             callerValue.Value = "caller";
@@ -399,7 +399,7 @@ namespace Couchbase.UnitTests.Core
         {
             using var context = CreateContext();
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(new Mock<IConnectionPool>().Object);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(new Mock<IConnectionPool>().Object);
             using var node = CreateNode(context, poolFactory.Object, bucketName: null);
             context.AddNode(node);
             Assert.False(context.SupportsPreserveTtl);
@@ -419,7 +419,7 @@ namespace Couchbase.UnitTests.Core
                 });
 
             await Assert.ThrowsAnyAsync<Exception>(() =>
-                ((IConnectionInitializer)node).InitializeConnectionAsync(connection.Object, default).WaitAsync(Deadline));
+                node.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default).WaitAsync(Deadline));
 
             Assert.True(context.SupportsPreserveTtl);
             Assert.True(context.SupportsBinaryXattr);
@@ -508,7 +508,7 @@ namespace Couchbase.UnitTests.Core
             pool.MinimumSize = 1;
             pool.MaximumSize = 1;
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool);
             var factory = CreateFactory(context, poolFactory.Object, new CapturingLogger());
 
             using var node = factory.CreateClusterNode(EndPoint, KvAdapter());

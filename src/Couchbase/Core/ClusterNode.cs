@@ -39,7 +39,7 @@ using BucketNotFoundException = Couchbase.Management.Buckets.BucketNotFoundExcep
 namespace Couchbase.Core
 {
     [DebuggerDisplay("{EndPoint}-{_bucketName}-Rev#{NodesAdapter?.ConfigVersion}")]
-    internal sealed partial class ClusterNode : IClusterNode, IConnectionInitializer, IKvHandshakeNode, IEquatable<ClusterNode>
+    internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IEquatable<ClusterNode>
     {
         private readonly Guid _id = Guid.NewGuid();
         private readonly ClusterContext _context;
@@ -104,7 +104,7 @@ namespace Couchbase.Core
             _connectionInitializer = new KvConnectionInitializer(this, context.ClusterOptions, context.GlobalTranscoder,
                 () => context.ServiceProvider.GetRequiredService<ICompressionAlgorithm>(), _operationBuilderPool,
                 saslMechanismFactory, _tracer, connectionInitializerLogger, _redactor);
-            ConnectionPool = connectionPoolFactory.Create(this);
+            ConnectionPool = connectionPoolFactory.Create(_connectionInitializer, FixedBucketName);
 
             if (nodeAdapter != null)
             {
@@ -762,13 +762,7 @@ namespace Couchbase.Core
 
         #endregion
 
-        #region IConnectionInitializer
-
-        Task IConnectionInitializer.InitializeConnectionAsync(IConnection connection, CancellationToken cancellationToken) =>
-            _connectionInitializer.InitializeConnectionAsync(connection, cancellationToken);
-
-        Task IConnectionInitializer.SelectBucketAsync(IConnection connection, string bucketName, CancellationToken cancellationToken) =>
-            _connectionInitializer.SelectBucketAsync(connection, bucketName, cancellationToken);
+        #region IKvHandshakeNode
 
         /// <summary>
         /// Handles a clustermap change notification the server sent on a connection of this node.

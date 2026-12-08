@@ -86,10 +86,10 @@ namespace Couchbase.UnitTests.Core.DI
                     return new TaskCompletionSource<bool>().Task;
                 });
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
-            connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>()))
-                .Returns((ClusterNode node) =>
+            connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
+                .Returns((IConnectionInitializer initializer, string _) =>
                 {
-                    created = node;
+                    created = NodeOf(initializer);
                     return pool.Object;
                 });
             var factory = CreateFactory(context, connectionPoolFactory.Object);
@@ -131,6 +131,15 @@ namespace Couchbase.UnitTests.Core.DI
             pool.Verify(p => p.Dispose(), Times.Once);
         }
 
+        // The pool factory gets only the initializer, so the test reads the node it was built for.
+        private static ClusterNode NodeOf(IConnectionInitializer initializer)
+        {
+            var field = typeof(KvConnectionInitializer).GetField("_node",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            Assert.NotNull(field);
+            return Assert.IsType<ClusterNode>(field.GetValue(initializer));
+        }
+
         private static IBucket Owner(string name) => Mock.Of<IBucket>(b => b.Name == name);
 
         private static NodeAdapter KvAdapter()
@@ -162,7 +171,7 @@ namespace Couchbase.UnitTests.Core.DI
         private ClusterNodeFactory CreateFactory(ClusterContext context, Mock<IConnectionPool> pool)
         {
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
-            connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+            connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
             return CreateFactory(context, connectionPoolFactory.Object);
         }
 

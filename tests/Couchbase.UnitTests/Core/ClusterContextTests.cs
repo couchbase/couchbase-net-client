@@ -1657,7 +1657,7 @@ namespace Couchbase.UnitTests.Core
             public void SetupConnectingBucketNode(string host, IConnectionPool pool)
             {
                 var poolFactory = new Mock<IConnectionPoolFactory>();
-                poolFactory.Setup(x => x.Create(It.IsAny<ClusterNode>())).Returns(pool);
+                poolFactory.Setup(x => x.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool);
                 var realFactory = new ClusterNodeFactory(Context, poolFactory.Object, new Mock<ILogger<ClusterNode>>().Object,
                     new Mock<ILogger<KvConnectionInitializer>>().Object,
                     new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
@@ -2701,7 +2701,7 @@ namespace Couchbase.UnitTests.Core
             public RealBucketNodeFixture(IConnectionPool pool, params NodesExt[] clusterNodes)
             {
                 var poolFactory = new Mock<IConnectionPoolFactory>();
-                poolFactory.Setup(x => x.Create(It.IsAny<ClusterNode>())).Returns(pool);
+                poolFactory.Setup(x => x.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool);
                 ClusterNodeFactory nodeFactory = null;
                 Factory = BucketNodeFactory((endPoint, nodeAdapter, owner) =>
                     nodeFactory!.CreateBucketNode(endPoint, nodeAdapter, owner));
@@ -4450,7 +4450,7 @@ namespace Couchbase.UnitTests.Core
         {
             var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
             mockConnectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
                 .Returns(connectionPool ?? new Mock<IConnectionPool>().Object);
 
             return new ClusterNode(new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), mockConnectionPoolFactory.Object,

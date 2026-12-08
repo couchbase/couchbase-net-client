@@ -226,7 +226,7 @@ namespace Couchbase.UnitTests.KeyValue
 
                 var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
                 mockConnectionPoolFactory
-                    .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+                    .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
                     .Returns(mockConnectionPool.Object);
 
                 var clusterNode = new ClusterNode(new ClusterContext(), mockConnectionPoolFactory.Object,

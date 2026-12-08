@@ -42,7 +42,7 @@ namespace Couchbase.UnitTests.Core.IO.Errors
 
             var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
             mockConnectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
                 .Returns(mockConnectionPool.Object);
 
             var node = new ClusterNode(new ClusterContext(new CancellationTokenSource(),
@@ -106,7 +106,7 @@ namespace Couchbase.UnitTests.Core.IO.Errors
 
             var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
             mockConnectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
                 .Returns(mockConnectionPool.Object);
 
             var node = new ClusterNode(new ClusterContext(new CancellationTokenSource(),

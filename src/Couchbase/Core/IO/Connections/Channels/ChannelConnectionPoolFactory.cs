@@ -37,27 +37,25 @@ namespace Couchbase.Core.IO.Connections.Channels
         /// less. Both get a <see cref="ChannelConnectionPool"/>, because <see cref="SingleConnectionPool"/> does not retry
         /// a failed first connect.
         /// </remarks>
-        public IConnectionPool Create(ClusterNode clusterNode)
+        public IConnectionPool Create(IConnectionInitializer connectionInitializer, string? bucketName)
         {
-            var bucketName = clusterNode.FixedBucketName;
-
             if (bucketName is null || (_clusterOptions.NumKvConnections <= 1 && _clusterOptions.MaxKvConnections <= 1))
             {
-                return CreateChannelPool(clusterNode, bucketName, minimumSize: 1, maximumSize: 1);
+                return CreateChannelPool(connectionInitializer, bucketName, minimumSize: 1, maximumSize: 1);
             }
 
-            return CreateChannelPool(clusterNode, bucketName, _clusterOptions.NumKvConnections,
+            return CreateChannelPool(connectionInitializer, bucketName, _clusterOptions.NumKvConnections,
                 _clusterOptions.MaxKvConnections);
         }
 
-        private ChannelConnectionPool CreateChannelPool(ClusterNode clusterNode, string? bucketName, int minimumSize,
+        private ChannelConnectionPool CreateChannelPool(IConnectionInitializer connectionInitializer, string? bucketName, int minimumSize,
             int maximumSize)
         {
             LogUsingConnectionPool("Channel");
 
             var scaleController = _scaleControllerFactory.Create();
 
-            return new ChannelConnectionPool(clusterNode, _connectionFactory, scaleController,
+            return new ChannelConnectionPool(connectionInitializer, _connectionFactory, scaleController,
                 _redactor, _channelPoolLogger, _timeProvider, (int) _clusterOptions.KvSendQueueCapacity, bucketName)
             {
                 MinimumSize = minimumSize,
