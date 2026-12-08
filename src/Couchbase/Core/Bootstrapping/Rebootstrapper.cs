@@ -13,10 +13,12 @@ using Microsoft.Extensions.Logging;
 namespace Couchbase.Core.Bootstrapping
 {
     /// <summary>
-    /// Reloads the config of open buckets after a rebootstrap, on a new node at each host.
+    /// Bootstraps the cluster again from the connection string when a config refresh finds no node that returns a
+    /// config, and limits how often that starts. With a DNS SRV connection string it then reloads the config of each
+    /// open bucket, on a new node at each host.
     /// </summary>
     /// <remarks>
-    /// A rebootstrap starts when the nodes of the bucket return no config, which means the fetch cannot rely on them.
+    /// A rebootstrap starts when the nodes return no config, which means the bucket reload cannot rely on them.
     /// Each fetch creates a node of its own with a full pool, and disposes it after the fetch. The bucket stays open,
     /// also when no host returns its config.
     /// </remarks>
@@ -191,7 +193,7 @@ namespace Couchbase.Core.Bootstrapping
                 return;
             }
 
-            // Read once, because the property throws after the context is disposed.
+            // Read once, because the read throws after the context is disposed.
             var token = _getContextToken();
             foreach (var host in hosts)
             {

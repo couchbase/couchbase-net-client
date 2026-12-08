@@ -220,8 +220,6 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
         #endregion
 
-        #region Nodes that share a host
-
         // The rebootstrap creates a node for the fetch and disposes it after. The bucket apply makes the nodes of the
         // bucket.
         [Fact]
@@ -248,8 +246,6 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Empty(bucket.Nodes);
             Assert.Empty(context.Nodes);
         }
-
-        #endregion
 
         #region DNS SRV rebootstrap
 

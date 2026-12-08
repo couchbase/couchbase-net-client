@@ -68,7 +68,7 @@ namespace Couchbase.Core.Bootstrapping
                 ThrowHelper.ThrowInvalidOperationException("ConnectionString has not been set.");
             }
 
-            // Read once, because the property throws after Dispose and a seed would then miss its cleanup.
+            // Read once, because the read throws after the context is disposed and a seed would then miss its cleanup.
             var contextToken = _getContextToken();
 
             // Combine the input CancellationToken with the Dispose token, we'll cancel if either is triggered

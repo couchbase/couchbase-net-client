@@ -1,14 +1,11 @@
 using System;
 using Couchbase.Core.Sharding;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Linq;
 using System.Text.Json.Serialization;
-using Couchbase.Core.Compatibility;
 using Couchbase.Core.Diagnostics;
 using Couchbase.Core.Exceptions;
 using Couchbase.Utils;
-using Google.Protobuf.WellKnownTypes;
 
 namespace Couchbase.Core.Configuration.Server
 {

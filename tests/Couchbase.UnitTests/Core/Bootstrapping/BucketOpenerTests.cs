@@ -33,7 +33,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         #region Dispose vs. in-flight bucket open
 
         /// <summary>
-        /// GetOrCreateBucketLockedAsync holds _semaphore for the duration of the bootstrap attempt.
+        /// BucketOpener.OpenAsync holds _semaphore for the duration of the bootstrap attempt.
         /// If Dispose() runs concurrently and disposes the semaphore before this call gets back to
         /// releasing it, the bare _semaphore.Release() in its finally block used to throw
         /// ObjectDisposedException - discarding whatever the bootstrap attempt actually produced and
@@ -65,7 +65,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
             var context = new ClusterContext(new CancellationTokenSource(), options);
 
-            // Starts GetOrCreateBucketLockedAsync, which acquires _semaphore and blocks inside
+            // Starts BucketOpener.OpenAsync, which acquires _semaphore and blocks inside
             // CreateAndConnectAsync - simulating a bucket open still in flight when shutdown begins.
             var bucketTask = context.GetOrCreateBucketAsync("default").AsTask();
 
@@ -1263,8 +1263,6 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
         #endregion
 
-        #region Nodes that share a host
-
         /// <summary>
         /// Sets up every node factory call that creates a seed or a bucket node at <paramref name="endPoint"/>, or at
         /// any endpoint when it is null. The adapter is null for a seed.
@@ -1285,7 +1283,5 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                 .Returns((HostEndpointWithPort e, NodeAdapter nodeAdapter, IBucket owner) =>
                     Owned(create(e, nodeAdapter, CancellationToken.None).GetAwaiter().GetResult(), owner));
         }
-
-        #endregion
     }
 }

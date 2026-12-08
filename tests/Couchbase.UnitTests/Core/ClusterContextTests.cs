@@ -11,7 +11,6 @@ using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
 using Couchbase.Core.IO.Operations;
 using Couchbase.KeyValue;
-using Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Moq;
@@ -253,8 +252,6 @@ namespace Couchbase.UnitTests.Core
 
         #endregion
 
-        #region Nodes that share a host
-
         // Query reads the cluster nodes, so a host counts once whatever the open buckets.
         [Fact]
         public void GetRandomNodeForService_Query_PicksClusterNodesWhateverTheOpenBuckets()
@@ -286,8 +283,6 @@ namespace Couchbase.UnitTests.Core
             return Mock.Of<IClusterNode>(node => node.EndPoint == endPoint && node.HasQuery &&
                 node.KeyEndPoints == new List<HostEndpointWithPort> { endPoint });
         }
-
-        #endregion
 
         #region Tracing
 

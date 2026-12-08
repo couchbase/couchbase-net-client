@@ -51,8 +51,6 @@ namespace Couchbase.UnitTests.Core
             Assert.DoesNotContain(bucket.Nodes, node => node.EndPoint.Equals(removed));
         }
 
-        #region Nodes that share a host
-
         // NCBC-4414. The new node joins while its first connect fails, and its pool owns the retry. The next apply keeps
         // the same node and creates no other.
         [Fact]
@@ -324,7 +322,5 @@ namespace Couchbase.UnitTests.Core
                 .Returns(createBucketNode);
             return factory;
         }
-
-        #endregion
     }
 }

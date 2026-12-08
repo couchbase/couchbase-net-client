@@ -77,8 +77,6 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.InRange(chosenNodes.Count, 2, 3);
         }
 
-        #region Nodes that share a host
-
         [Fact]
         public async Task BootstrapGlobal_Shared_Host_Creates_A_Node_Per_Map_Node()
         {
@@ -245,10 +243,6 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Equal(2, created.Count);
         }
 
-        #endregion
-
-        #region Nodes added during Dispose (NCBC-4423)
-
         // Dispose can run while the seed fetches the config. The seed is connected, so the bootstrap closes it.
         [Fact]
         public async Task BootstrapGlobal_ContextDisposedDuringTheSeedFetch_ClosesTheSeed()
@@ -275,10 +269,6 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Empty(context.Nodes);
             Assert.Empty(created);
         }
-
-        #endregion
-
-        #region Nodes with no owner (NCBC-4423)
 
         [Fact]
         public async Task BootstrapGlobal_Starts_The_Cluster_Config_Refresher()
@@ -343,10 +333,6 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, query));
         }
 
-        #endregion
-
-        #region Tracing
-
         [Fact]
         public async Task BootstrapGlobal_Should_Not_Swallow_AuthenticationFailure()
         {
@@ -384,7 +370,5 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
             await context.BootstrapGlobalAsync();
         }
-
-        #endregion
     }
 }

@@ -72,7 +72,7 @@ namespace Couchbase.Core.Bootstrapping
 
         internal async Task<IBucket> OpenAsync(string name)
         {
-            // Read once, because the property throws after the context is disposed.
+            // Read once, because the read throws after the context is disposed.
             var token = _getContextToken();
             var started = _timeProvider.GetTimestamp();
             var limit = _clusterOptions.KvConnectTimeout == Timeout.InfiniteTimeSpan
@@ -257,7 +257,7 @@ namespace Couchbase.Core.Bootstrapping
         private async Task<BucketBase> CreateAndBootStrapBucketAsync(string name, HostEndpointWithPort endpoint,
             MapWaitBudget mapWait)
         {
-            // Read once, because the property throws after the context is disposed.
+            // Read once, because the read throws after the context is disposed.
             var token = _getContextToken();
             var node = await _clusterNodeFactory.CreateAndConnectAsync(endpoint, null, name, token)
                 .ConfigureAwait(false);

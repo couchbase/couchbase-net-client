@@ -165,7 +165,7 @@ namespace Couchbase.Core
                 return true;
             }
 
-            // RemoveAllNodes disposes the node when it got there first.
+            // ClearNodes disposes the node when it got there first.
             RemoveNode(node);
             return false;
         }
