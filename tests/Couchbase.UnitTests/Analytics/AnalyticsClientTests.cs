@@ -321,10 +321,8 @@ namespace Couchbase.UnitTests.Analytics
 
             var globalConfig = ResourceHelper.ReadResource(@"Documents\Configs\config-with-analytics-prod.json", InternalSerializationContext.Default.BucketConfig);
 
-            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"))
-            {
-                GlobalConfig = globalConfig
-            };
+            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
+            clusterContext.Topology.GlobalConfig = globalConfig;
 
             clusterContext.Topology.AddNode(nodeMock.Object);
 
@@ -372,10 +370,8 @@ namespace Couchbase.UnitTests.Analytics
 
             var globalConfig = ResourceHelper.ReadResource(@"Documents\Configs\config-with-server-prod.json", InternalSerializationContext.Default.BucketConfig);
 
-            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"))
-            {
-                GlobalConfig = globalConfig
-            };
+            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
+            clusterContext.Topology.GlobalConfig = globalConfig;
 
             clusterContext.Topology.AddNode(nodeMock.Object);
 

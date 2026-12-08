@@ -538,13 +538,11 @@ public class AllNodesReadersTests
     {
         var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
         OneBucketClient.Configure(options);
-        var context = new ClusterContext(new CancellationTokenSource(), options)
+        var context = new ClusterContext(new CancellationTokenSource(), options);
+        context.Topology.GlobalConfig = new BucketConfig
         {
-            GlobalConfig = new BucketConfig
-            {
-                Name = BucketConfig.GlobalBucketName,
-                NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210, Capi = 8092 } }]
-            }
+            Name = BucketConfig.GlobalBucketName,
+            NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210, Capi = 8092 } }]
         };
 
         node = new Mock<IClusterNode>();
@@ -575,7 +573,7 @@ public class AllNodesReadersTests
         internal OneBucketClient(ClusterContext context, string? hostWithoutFeatures)
         {
             Context = context;
-            context.GlobalConfig = Config(BucketConfig.GlobalBucketName, withQueryHost: true);
+            context.Topology.GlobalConfig = Config(BucketConfig.GlobalBucketName, withQueryHost: true);
 
             Bucket = new CouchbaseBucket(BucketName,
                 context,

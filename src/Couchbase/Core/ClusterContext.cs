@@ -144,7 +144,7 @@ namespace Couchbase.Core
         /// </summary>
         public ICouchbaseServiceProvider ServiceProvider { get; }
 
-        public BucketConfig GlobalConfig { get => Topology.GlobalConfig; set => Topology.GlobalConfig = value; }
+        public BucketConfig GlobalConfig => Topology.GlobalConfig;
 
         internal BucketConfig ClusterCapsConfig => Topology.ClusterCapsConfig;
 

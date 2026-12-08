@@ -412,7 +412,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             using var fixture = new BucketOpenFixture(clock, "node1");
             var globalConfig = OneNodeBucketConfig("node1", map: false);
             globalConfig.Name = BucketConfig.GlobalBucketName;
-            fixture.Context.GlobalConfig = globalConfig;
+            fixture.Context.Topology.GlobalConfig = globalConfig;
             var view = OneNodeBucketConfig("node2", map: true);
             view.Rev = 5;
             view.OnDeserialized();

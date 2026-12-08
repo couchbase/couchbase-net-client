@@ -296,7 +296,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
             .Returns(() => Task.FromResult(served));
         nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(node.Object);
-        context.GlobalConfig = Version(99);
+        context.Topology.GlobalConfig = Version(99);
         var refresher = context.GlobalConfigRefresher;
         refresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);

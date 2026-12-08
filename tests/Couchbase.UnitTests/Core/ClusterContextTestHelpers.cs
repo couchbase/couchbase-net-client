@@ -232,7 +232,7 @@ namespace Couchbase.UnitTests.Core
         internal static List<IClusterNode> AddGlobalNodes(ClusterContext context, BucketConfig config,
             Func<HostEndpointWithPort, IConnectionPool> connectionPools = null)
         {
-            context.GlobalConfig = config;
+            context.Topology.GlobalConfig = config;
             var nodes = config.GetNodes()
                 .Select(nodeAdapter =>
                 {

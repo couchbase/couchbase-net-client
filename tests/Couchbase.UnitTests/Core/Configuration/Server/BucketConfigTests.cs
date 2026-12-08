@@ -336,7 +336,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-management.json",
                 InternalSerializationContext.Default.BucketConfig);
             var clusterContext = new ClusterContext(new CancellationTokenSource(), new ClusterOptions().WithPasswordAuthentication("username", "password"));
-            clusterContext.GlobalConfig = config;
+            clusterContext.Topology.GlobalConfig = config;
             Assert.Contains(config.NodesExt, n => n.Services.Mgmt == 0
                                                   && n.Services.MgmtSsl == 0);
 

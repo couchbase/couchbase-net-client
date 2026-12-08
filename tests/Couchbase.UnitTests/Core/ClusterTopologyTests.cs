@@ -195,7 +195,7 @@ namespace Couchbase.UnitTests.Core
             var context = new ClusterContext(new CancellationTokenSource(), options);
 
             globalConfig.SetEffectiveNetworkResolution(options);
-            context.GlobalConfig = globalConfig;
+            context.Topology.GlobalConfig = globalConfig;
             context.Topology.UpdateClusterCapsConfig(globalConfig);
             // A node gets its adapter at bootstrap. The prune skips a node with no adapter, as a bootstrap still uses it.
             foreach (var nodeAdapter in globalConfig.GetNodes())

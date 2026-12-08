@@ -78,10 +78,8 @@ namespace Couchbase.UnitTests.Diagnostics
             //arrange
 
             var options = new WaitUntilReadyOptions();
-            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"))
-            {
-                GlobalConfig = new BucketConfig()
-            };
+            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
+            clusterContext.Topology.GlobalConfig = new BucketConfig();
 
             //act
             var serviceTypes = options.EffectiveServiceTypes(clusterContext).ToList();
