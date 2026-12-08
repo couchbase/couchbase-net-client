@@ -434,11 +434,7 @@ namespace Couchbase.UnitTests.KeyValue
                 return mapped;
             }
 
-            public IMappedNode MapKey(string key, bool notMyVBucket) => inner.MapKey(key, notMyVBucket);
-
             public IMappedNode MapKey(byte[] key) => inner.MapKey(key);
-
-            public IMappedNode MapKey(byte[] key, bool notMyVBucket) => inner.MapKey(key, notMyVBucket);
 
             public ulong Rev
             {

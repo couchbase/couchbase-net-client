@@ -434,16 +434,6 @@ namespace Couchbase.Core
             return Buckets.TryGetValue(bucketName, out var bucket) ? bucket.Nodes : [];
         }
 
-        public IClusterNode GetRandomNode()
-        {
-            var node = Nodes.RandomOrDefault();
-            if(node == null)
-            {
-                ThrowHelper.ThrowServiceNotAvailableException(ServiceType.Management);
-            }
-            return node;
-        }
-
         public void AddNode(IClusterNode node)
         {
             _logger.LogDebug("Adding node {endPoint} to {nodes}.", _redactor.SystemData(node.EndPoint), Nodes.Count);

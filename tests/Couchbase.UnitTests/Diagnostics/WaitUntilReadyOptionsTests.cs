@@ -148,7 +148,6 @@ namespace Couchbase.UnitTests.Diagnostics
             public ErrorMap ErrorMap { get; set; }
             public ServerFeatureSet ServerFeatures { get; }
             public IConnectionPool ConnectionPool { get; }
-            public List<Exception> Exceptions { get; set; }
             public Task HelloHello()
             {
                 throw new NotImplementedException();
@@ -158,7 +157,6 @@ namespace Couchbase.UnitTests.Diagnostics
             public DateTime? LastQueryActivity { get; }
             public DateTime? LastSearchActivity { get; }
             public DateTime? LastAnalyticsActivity { get; }
-            public DateTime? LastKvActivity { get; }
             public DateTime? LastEventingActivity { get; }
             public Task<Manifest> GetManifest()
             {

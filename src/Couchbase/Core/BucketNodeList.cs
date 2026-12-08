@@ -196,27 +196,6 @@ namespace Couchbase.Core
             }
         }
 
-        public IList<IClusterNode> Clear(IBucket bucket)
-        {
-            lock (_syncObj)
-            {
-                var removed = new List<IClusterNode>(_nodes.Where(x=>x.Owner == bucket));
-
-                _nodes.RemoveWhere(x => x.Owner == bucket);
-                foreach (var clusterNode in removed.Where(clusterNode => _lookupDictionary.TryRemove(clusterNode.EndPoint, out _)))
-                {
-                    clusterNode.Dispose();
-                }
-
-                foreach (var removedNode in removed)
-                {
-                    removedNode.KeyEndPointsChanged -= OnKeyEndPointsChanged;
-                }
-
-                return removed;
-            }
-        }
-
         /// <summary>
         /// Removes all nodes from the collection.
         /// </summary>

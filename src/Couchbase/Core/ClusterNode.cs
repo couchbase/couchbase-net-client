@@ -5,7 +5,6 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
-using System.Net;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -62,8 +61,6 @@ namespace Couchbase.Core
         private readonly string _cachedToString;
         private readonly ObservableCollection<HostEndpointWithPort> _keyEndPoints = new();
         private volatile bool _disposed;
-        private readonly string _localHostName;
-        private readonly string _remoteHostName;
         private string _bucketName = BucketConfig.GlobalBucketName;
         private IBucket _owner;
         private readonly IOperationConfigurator _operationConfigurator;
@@ -90,17 +87,7 @@ namespace Couchbase.Core
                 _bucketName = bucketName;
             }
 
-            try
-            {
-                _localHostName = Dns.GetHostName();
-            }
-            catch (Exception e)
-            {
-                LogCannotFetchHostName(e);
-            }
-
             _cachedToString = $"{EndPoint}-{_bucketName}";
-            _remoteHostName = EndPoint.ToString();
 
             KeyEndPoints = new ReadOnlyObservableCollection<HostEndpointWithPort>(_keyEndPoints);
             UpdateKeyEndPoints();
@@ -117,12 +104,6 @@ namespace Couchbase.Core
             {
                 NodesAdapter = nodeAdapter;
             }
-        }
-
-        public ClusterNode(ClusterContext context, IOperationConfigurator operationConfigurator)
-            : this(context, context.ServiceProvider.GetRequiredService<ObjectPool<OperationBuilder>>(),
-                context.ServiceProvider.GetRequiredService<CircuitBreaker>(), operationConfigurator)
-        {
         }
 
         public ClusterNode(ClusterContext context, ObjectPool<OperationBuilder> operationBuilderPool, ICircuitBreaker circuitBreaker, IOperationConfigurator operationConfigurator, ILogger<ClusterNode> logger = null)
@@ -294,7 +275,6 @@ namespace Couchbase.Core
         public ServerFeatureSet ServerFeatures { get; private set; }
         public IConnectionPool ConnectionPool { get; }
 
-        public List<Exception> Exceptions { get; set; }//TODO catch and hold until first operation per RFC
         public bool HasViews => NodesAdapter?.IsViewNode ?? false;
         public bool HasAnalytics => NodesAdapter?.IsAnalyticsNode ?? false;
         public bool HasQuery => NodesAdapter?.IsQueryNode ?? false;
@@ -306,8 +286,6 @@ namespace Couchbase.Core
         public DateTime? LastQueryActivity { get; private set; }
         public DateTime? LastSearchActivity { get; private set; }
         public DateTime? LastAnalyticsActivity { get; private set; }
-
-        public DateTime? LastKvActivity { get; private set; }
         public DateTime? LastEventingActivity { get; private set; }
 
         /// <inheritdoc />
@@ -1367,9 +1345,6 @@ namespace Couchbase.Core
 
         [LoggerMessage(2, LogLevel.Debug, "Disposing cluster node for {endpoint}")]
         private partial void LogDispose(Redacted<HostEndpointWithPort> endpoint);
-
-        [LoggerMessage(3, LogLevel.Debug, "Cannot fetch hostname.")]
-        private partial void LogCannotFetchHostName(Exception exception);
 
         [LoggerMessage(4, LogLevel.Debug, "Node {endpoint} keeps its view from configVersion {keptVersion} and rejects the view from older configVersion {rejectedVersion}.")]
         private partial void LogNodesAdapterKept(Redacted<HostEndpointWithPort> endpoint, ConfigVersion keptVersion, ConfigVersion rejectedVersion);

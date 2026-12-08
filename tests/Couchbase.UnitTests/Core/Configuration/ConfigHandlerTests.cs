@@ -223,24 +223,6 @@ namespace Couchbase.UnitTests.Core.Configuration
             });
         }
 
-        [Fact]
-        public void Get_When_Bucket_Not_Subscribed_Throw_BucketMissingException()
-        {
-            //arrange
-            var mutex = new SemaphoreSlim(0, 1);
-            var bucket = new FakeBucket(_output, mutex);
-
-            var httpStreamingConfigListenerFactory = CreateHttpStreamingConfigListenerFactoryMock(bucket, out ClusterContext context);
-            using var handler = new ConfigHandler(context, httpStreamingConfigListenerFactory.Object,
-                new Mock<ILogger<ConfigHandler>>().Object);
-
-            handler.Start();
-            handler.Subscribe(bucket);
-
-            //act/assert
-            Assert.Throws<NotImplementedException>(() => handler.Get("default"));
-        }
-
         // Bounds each wait, so a regression fails instead of hanging.
         private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
