@@ -39,7 +39,7 @@ using BucketNotFoundException = Couchbase.Management.Buckets.BucketNotFoundExcep
 namespace Couchbase.Core
 {
     [DebuggerDisplay("{EndPoint}-{_bucketName}-Rev#{NodesAdapter?.ConfigVersion}")]
-    internal sealed partial class ClusterNode : IClusterNode, IConnectionInitializer, IEquatable<ClusterNode>
+    internal sealed partial class ClusterNode : IClusterNode, IConnectionInitializer, IKvHandshakeNode, IEquatable<ClusterNode>
     {
         private readonly Guid _id = Guid.NewGuid();
         private readonly ClusterContext _context;
@@ -63,6 +63,10 @@ namespace Couchbase.Core
         private string _bucketName = BucketConfig.GlobalBucketName;
         private IBucket _owner;
         private readonly IOperationConfigurator _operationConfigurator;
+        private readonly IKvHandshakeNode _node;
+        private readonly ClusterOptions _clusterOptions;
+        private readonly ITypeTranscoder _transcoder;
+        private readonly Func<ICompressionAlgorithm> _getCompressionAlgorithm;
 
         public ClusterNode(ClusterContext context, IConnectionPoolFactory connectionPoolFactory, ILogger<ClusterNode> logger,
             ObjectPool<OperationBuilder> operationBuilderPool, ICircuitBreaker circuitBreaker, ISaslMechanismFactory saslMechanismFactory,
@@ -79,6 +83,10 @@ namespace Couchbase.Core
             _tracer = tracer;
             _operationConfigurator = operationConfigurator;
             EndPoint = endPoint;
+            _node = this;
+            _clusterOptions = context.ClusterOptions;
+            _transcoder = context.GlobalTranscoder;
+            _getCompressionAlgorithm = () => context.ServiceProvider.GetRequiredService<ICompressionAlgorithm>();
 
             if (bucketName != null)
             {
@@ -292,6 +300,8 @@ namespace Couchbase.Core
 
         public bool IsDead => _disposed;
 
+        bool IKvHandshakeNode.IsDisposed => _disposed;
+
         /// <inheritdoc />
         public bool IsAwaitingFirstConnection => ConnectionPool.IsAwaitingFirstConnection;
 
@@ -363,16 +373,17 @@ namespace Couchbase.Core
             using var childSpan = span.ChildSpan(OuterRequestSpans.ServiceSpan.Internal.GetErrorMap);
             using var errorMapOp = new GetErrorMap
             {
-                Transcoder = _context.GlobalTranscoder,
+                Transcoder = _transcoder,
                 OperationBuilderPool = _operationBuilderPool,
                 Opaque = SequenceGenerator.GetNext(),
                 Span = childSpan
             };
 
-            return await ExecuteInternalOperationAsync(connection, errorMapOp,
-                ExecuteOp,
+            return await InternalOperationExecutor.ExecuteAsync(connection, errorMapOp,
+                _node.ExecuteOp,
                 static (_, op, _) => new ErrorMap(op.GetValue()),
-                _context.ClusterOptions.KvTimeout,
+                _redactor,
+                _clusterOptions.KvTimeout,
                 cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -390,11 +401,12 @@ namespace Couchbase.Core
                 Span = childSpan
             };
 
-            return await ExecuteInternalOperationAsync(connection, saslListOp,
-                ExecuteOp,
+            return await InternalOperationExecutor.ExecuteAsync(connection, saslListOp,
+                _node.ExecuteOp,
                 // The list comes from a server that has not proved who it is, and error messages quote it.
                 static (_, op, _) => SaslMechanismBase.SafeServerReply(op.GetValue()),
-                _context.ClusterOptions.KvTimeout,
+                _redactor,
+                _clusterOptions.KvTimeout,
                 cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -415,7 +427,7 @@ namespace Couchbase.Core
                 IO.Operations.ServerFeatures.Collections
             };
 
-            if (_context.ClusterOptions.Experiments.EnablePushConfig)
+            if (_clusterOptions.Experiments.EnablePushConfig)
             {
                 features.Add(IO.Operations.ServerFeatures.ClustermapChangeNotification);
                 features.Add(IO.Operations.ServerFeatures.ClustermapChangeNotificationBrief);
@@ -424,24 +436,24 @@ namespace Couchbase.Core
                 features.Add(IO.Operations.ServerFeatures.DedupeNotMyVbucketClustermap);
             }
 
-            if (_context.ClusterOptions.EnableMutationTokens)
+            if (_clusterOptions.EnableMutationTokens)
             {
                 features.Add(IO.Operations.ServerFeatures.MutationSeqno);
             }
 
-            if (_context.ClusterOptions.EnableOperationDurationTracing)
+            if (_clusterOptions.EnableOperationDurationTracing)
             {
                 features.Add(IO.Operations.ServerFeatures.ServerDuration);
             }
 
-            if (_context.ClusterOptions.UnorderedExecutionEnabled)
+            if (_clusterOptions.UnorderedExecutionEnabled)
             {
                 features.Add(IO.Operations.ServerFeatures.UnorderedExecution);
             }
 
-            if (_context.ClusterOptions.Compression)
+            if (_clusterOptions.Compression)
             {
-                switch (_context.ServiceProvider.GetRequiredService<ICompressionAlgorithm>().Algorithm)
+                switch (_getCompressionAlgorithm().Algorithm)
                 {
                     case CompressionAlgorithm.Snappy:
                         features.Add(IO.Operations.ServerFeatures.SnappyCompression);
@@ -456,14 +468,14 @@ namespace Couchbase.Core
             {
                 Key = Core.IO.Operations.Hello.BuildHelloKey(connection.ConnectionId),
                 Content = features.ToArray(),
-                Transcoder = _context.GlobalTranscoder,
+                Transcoder = _transcoder,
                 OperationBuilderPool = _operationBuilderPool,
                 Opaque = SequenceGenerator.GetNext(),
                 Span = childSpan,
             };
 
-            return await ExecuteInternalOperationAsync(connection, heloOp,
-                ExecuteOp,
+            return await InternalOperationExecutor.ExecuteAsync(connection, heloOp,
+                _node.ExecuteOp,
                 static (status, op, _) =>
                 {
                     //A failed HELO used to be swallowed: the status was discarded here, GetValue()
@@ -479,14 +491,15 @@ namespace Couchbase.Core
 
                     return op.GetValue();
                 },
-                _context.ClusterOptions.KvTimeout,
+                _redactor,
+                _clusterOptions.KvTimeout,
                 cancellationToken)
                 .ConfigureAwait(false);
         }
 
         public async Task<Manifest> GetManifest()
         {
-            using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Internal.GetManifest);
+            using var rootSpan = _tracer.KvRootSpan(OuterRequestSpans.ServiceSpan.Internal.GetManifest);
             using var manifestOp = new GetManifest
             {
                 Transcoder = _context.GlobalTranscoder,
@@ -495,9 +508,10 @@ namespace Couchbase.Core
                 Span = rootSpan,
             };
 
-            await ExecuteInternalOperationAsync(ConnectionPool, manifestOp,
+            await InternalOperationExecutor.ExecuteAsync(ConnectionPool, manifestOp,
                 ExecuteOp,
                 static (_, op, _) => op.GetValue(),
+                _redactor,
                 _context.ClusterOptions.KvTimeout,
                 default(CancellationToken))
                 .ConfigureAwait(false);
@@ -509,7 +523,7 @@ namespace Couchbase.Core
             CancellationToken cancellationToken = default)
         {
             // TODO: we should address implicit usage of default cancellation token.
-            using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Internal.GetClusterMap);
+            using var rootSpan = _tracer.KvRootSpan(OuterRequestSpans.ServiceSpan.Internal.GetClusterMap);
             using var configOp = new Config
             {
                 OperationBuilderPool = _operationBuilderPool,
@@ -533,7 +547,7 @@ namespace Couchbase.Core
                 configOp.Revision = latestVersionOnClient.Value.Revision;
             }
 
-            var config = await ExecuteInternalOperationAsync(ConnectionPool, configOp,
+            var config = await InternalOperationExecutor.ExecuteAsync(ConnectionPool, configOp,
                 ExecuteOpImmediatelyAsync,
                 static (status, op, redactor) =>
                 {
@@ -553,6 +567,7 @@ namespace Couchbase.Core
 
                     return config;
                 },
+                _redactor,
                 configOp.Timeout,
                 cancellationToken)
                 .ConfigureAwait(false);
@@ -659,62 +674,6 @@ namespace Couchbase.Core
                 }
 
                 return ResponseStatus.CircuitBreakerOpen;
-            }
-        }
-
-        /// <summary>
-        /// Executes an operation internal to the ClusterNode, such as a Hello or GetManifest operation.
-        /// Handles timeouts and metrics tracking, forwarding the actual execution to the provided executor.
-        /// The provided projector may process the result and throw exceptions if necessary.
-        /// </summary>
-        /// <typeparam name="TConnection">Type of connection.</typeparam>
-        /// <typeparam name="TOperation">Type of operation.</typeparam>
-        /// <typeparam name="TResult">Type of result.</typeparam>
-        /// <param name="connection">The <see cref="IConnectionPool"/> or <see cref="IConnection"/> to use.</param>
-        /// <param name="operation">The operation to execute.</param>
-        /// <param name="executor">One of the ExecuteOp or ExecuteOpImmediatelyAsync delegates.</param>
-        /// <param name="projector">
-        /// Callback to perform projections on the result. The redactor comes back as a lambda
-        /// parameter, like the executor's state, so the callback can stay static and keep its
-        /// compiler-cached delegate rather than allocating a closure per call.
-        /// </param>
-        /// <param name="timeout">Timeout of the operation.</param>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        /// <returns>The result returned by the <paramref name="projector" />.</returns>
-        private async Task<TResult> ExecuteInternalOperationAsync<TConnection, TOperation, TResult>(
-            TConnection connection,
-            TOperation operation,
-            Func<TConnection, TOperation, CancellationTokenPair, Task<ResponseStatus>> executor,
-            Func<ResponseStatus, TOperation, Redactor, TResult> projector,
-            TimeSpan timeout,
-            CancellationToken cancellationToken)
-            where TOperation : class, IOperation
-        {
-            Type outcomeErrorType = null;
-
-            using var ctp = CancellationTokenPairSourcePool.Shared.Rent(timeout, cancellationToken);
-            try
-            {
-                var status = await executor(connection, operation, ctp.TokenPair)
-                    .ConfigureAwait(false);
-
-                return projector(status, operation, _redactor);
-            }
-            catch (OperationCanceledException ex) when (ctp.IsInternalCancellation)
-            {
-                //Check to see if it was because of a "hung" socket which causes the token to timeout
-                var timeoutException = ThrowHelper.CreateTimeoutException(operation, ex, _redactor);
-                outcomeErrorType = timeoutException.GetType();
-                throw timeoutException;
-            }
-            catch (Exception ex)
-            {
-                outcomeErrorType = ex.GetType();
-                throw;
-            }
-            finally
-            {
-                operation.StopRecording(outcomeErrorType);
             }
         }
 
@@ -935,49 +894,44 @@ namespace Couchbase.Core
 
         async Task IConnectionInitializer.InitializeConnectionAsync(IConnection connection, CancellationToken cancellationToken)
         {
-            if (_disposed)
+            if (_node.IsDisposed)
             {
                 // A disposed node must not authenticate or select a bucket on a new connection.
                 ThrowHelper.ThrowSocketNotAvailableException(nameof(ClusterNode));
             }
 
-            LogConnectionInitialization(_redactor.SystemData(EndPoint));
-            using var rootSpan = RootSpan("initialize_connection");
+            LogConnectionInitialization(_redactor.SystemData(_node.EndPoint));
+            using var rootSpan = _tracer.KvRootSpan("initialize_connection");
 
-            using (var ctp = CancellationTokenPairSource.FromTimeout(_context.ClusterOptions.KvTimeout, cancellationToken))
+            using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout, cancellationToken))
             {
                 var serverFeatureList = await Hello(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
                 connection.ServerFeatures = serverFeatureList != null
                     ? new ServerFeatureSet(serverFeatureList)
                     : ServerFeatureSet.Empty;
-                ServerFeatures = connection.ServerFeatures;
-
-                //Cluster-wide feature support is the conjunction over every node, so it has to
-                //be recomputed when a node finishes negotiating - a node may well have been
-                //added before its features were known.
-                _context.RecomputeClusterFeatureSupport();
+                _node.SetServerFeatures(connection.ServerFeatures);
 
                 #if DEBUG
-                _logger.LogDebug("{Features}", ServerFeatures.ToString());
+                _logger.LogDebug("{Features}", connection.ServerFeatures.ToString());
                 #endif
             }
 
-            using (var ctp = CancellationTokenPairSource.FromTimeout(_context.ClusterOptions.KvTimeout, cancellationToken))
+            using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout, cancellationToken))
             {
-                ErrorMap = await GetErrorMap(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
+                _node.ErrorMap = await GetErrorMap(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
             }
 
             // Use the authenticator to handle KV authentication
-            var authenticator = _context.ClusterOptions.GetEffectiveAuthenticator();
+            var authenticator = _clusterOptions.GetEffectiveAuthenticator();
 
             // Validate authenticator supports current TLS mode
-            if (_context.ClusterOptions.EffectiveEnableTls && !authenticator.SupportsTls)
+            if (_clusterOptions.EffectiveEnableTls && !authenticator.SupportsTls)
             {
                 throw new AuthenticationFailureException(
                     $"Authenticator {authenticator.GetType().Name} does not support TLS connections");
             }
 
-            if (!_context.ClusterOptions.EffectiveEnableTls && !authenticator.SupportsNonTls)
+            if (!_clusterOptions.EffectiveEnableTls && !authenticator.SupportsNonTls)
             {
                 throw new AuthenticationFailureException(
                     $"Authenticator {authenticator.GetType().Name} requires TLS connections");
@@ -989,7 +943,7 @@ namespace Couchbase.Core
             // Decided from the connection itself, as the SASL mechanism factory does, so the two agree.
             if (!connection.IsSecure)
             {
-                using var ctp = CancellationTokenPairSource.FromTimeout(_context.ClusterOptions.KvTimeout, cancellationToken);
+                using var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout, cancellationToken);
                 connection.SupportedSaslMechanisms =
                     await GetSaslMechanisms(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
             }
@@ -1002,7 +956,7 @@ namespace Couchbase.Core
 
             //Callback for the case where the server sends a CMCN to the client; this is raised in the
             //MultiplexingConnection when it detects that the request has come from the server.
-            connection.OnClusterMapChangeNotification += HandleClusterMapChangeNotification;
+            connection.OnClusterMapChangeNotification += _node.HandleClusterMapChangeNotification;
 
             rootSpan.Dispose();
         }
@@ -1010,24 +964,34 @@ namespace Couchbase.Core
         /// <summary>
         /// Handles a clustermap change notification the server sent on a connection of this node.
         /// </summary>
-        internal void HandleClusterMapChangeNotification(SlicedMemoryOwner<byte> operationResponse) =>
+        public void HandleClusterMapChangeNotification(SlicedMemoryOwner<byte> operationResponse) =>
             _context.ConfigPushHandler.Handle(operationResponse, EndPoint.Host, ConfigRefresher);
+
+        void IKvHandshakeNode.SetServerFeatures(ServerFeatureSet features)
+        {
+            ServerFeatures = features;
+
+            //Cluster-wide feature support is the conjunction over every node, so it has to
+            //be recomputed when a node finishes negotiating - a node may well have been
+            //added before its features were known.
+            _context.RecomputeClusterFeatureSupport();
+        }
 
         async Task IConnectionInitializer.SelectBucketAsync(IConnection connection, string bucketName, CancellationToken cancellationToken)
         {
             try
             {
-                using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Internal.SelectBucket);
+                using var rootSpan = _tracer.KvRootSpan(OuterRequestSpans.ServiceSpan.Internal.SelectBucket);
                 using var selectBucketOp = new SelectBucket
                 {
-                    Transcoder = _context.GlobalTranscoder,
+                    Transcoder = _transcoder,
                     OperationBuilderPool = _operationBuilderPool,
                     Key = bucketName,
                     Span = rootSpan,
                 };
 
-                await ExecuteInternalOperationAsync(connection, selectBucketOp,
-                    ExecuteOp,
+                await InternalOperationExecutor.ExecuteAsync(connection, selectBucketOp,
+                    _node.ExecuteOp,
                     static (status, op, redactor) =>
                     {
                         if (status != ResponseStatus.Success)
@@ -1037,7 +1001,8 @@ namespace Couchbase.Core
 
                         return (object) null; // We don't need the return value
                     },
-                    _context.ClusterOptions.KvTimeout,
+                    _redactor,
+                    _clusterOptions.KvTimeout,
                     cancellationToken)
                     .ConfigureAwait(false);
 
@@ -1125,7 +1090,7 @@ namespace Couchbase.Core
         {
             try
             {
-                LogReauthenticatingConnection(connection.ContextId, _redactor.SystemData(EndPoint));
+                LogReauthenticatingConnection(connection.ContextId, _redactor.SystemData(_node.EndPoint));
 
                 await authenticator.AuthenticateKvConnectionAsync(
                     connection,
@@ -1133,7 +1098,7 @@ namespace Couchbase.Core
                     cancellationToken
                 ).ConfigureAwait(false);
 
-                LogReauthenticationSucceeded(connection.ContextId, _redactor.SystemData(EndPoint));
+                LogReauthenticationSucceeded(connection.ContextId, _redactor.SystemData(_node.EndPoint));
             }
             catch (OperationCanceledException)
             {
@@ -1144,7 +1109,7 @@ namespace Couchbase.Core
             {
                 // Re-authentication is best-effort. If it fails, log and close the connection gracefully.
                 // The connection pool will create a new connection to replace it
-                LogReauthenticationFailed(ex, connection.ContextId, _redactor.SystemData(EndPoint));
+                LogReauthenticationFailed(ex, connection.ContextId, _redactor.SystemData(_node.EndPoint));
 
                 _ = connection.CloseAsync(TimeSpan.FromMinutes(1)).AsTask();
             }
@@ -1287,23 +1252,6 @@ namespace Couchbase.Core
         public override string ToString()
         {
             return _cachedToString;
-        }
-
-        #endregion
-
-        #region Tracing
-
-        private IRequestSpan RootSpan(string operation)
-        {
-            var span = _tracer.RequestSpan(operation);
-            if (span.CanWrite)
-            {
-                span.SetAttribute(OuterRequestSpans.Attributes.System.Key, OuterRequestSpans.Attributes.System.Value);
-                span.SetAttribute(OuterRequestSpans.Attributes.Service, OuterRequestSpans.ServiceSpan.Kv.Name);
-                span.SetAttribute(OuterRequestSpans.Attributes.Operation, operation);
-            }
-
-            return span;
         }
 
         #endregion
