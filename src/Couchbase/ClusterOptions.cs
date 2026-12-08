@@ -839,6 +839,7 @@ namespace Couchbase
         //Foundation RFC conformance
         /// <summary>
         /// The time to wait while attempting to connect to a node’s KV service via a socket. Initial connection, reconnecting, node added, etc.
+        /// It covers all TCP connect attempts (see <see cref="ExperimentalOptions.MaxKvConnectAttempts"/>) and the TLS handshake.
         /// </summary>
         /// <remarks> The default is 10s.</remarks>
         public TimeSpan KvConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);

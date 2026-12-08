@@ -40,6 +40,14 @@ namespace Couchbase
         [InterfaceStability(Level.Volatile)] public bool EnablePollingWithPushConfig { get; set; } = true;
 
         /// <summary>
+        /// The most TCP connects the SDK starts at once for one KV connection. It starts one connect, then one
+        /// more each second while none has connected. The first to connect is used and the others are closed.
+        /// All of them share <see cref="ClusterOptions.KvConnectTimeout"/>. A value below 1 counts as 1, which
+        /// makes a single connect. The default is 5.
+        /// </summary>
+        [InterfaceStability(Level.Volatile)] public int MaxKvConnectAttempts { get; set; } = 5;
+
+        /// <summary>
         /// This is an internal setting to bypass product validation when doing Analytics queries against
         /// an EA cluster.
         /// </summary>

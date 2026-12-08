@@ -147,7 +147,7 @@ namespace Couchbase.Core.IO.Connections
             }
             catch(Exception e)
             {
-                // A cancel can surface as a socket timeout, so the token decides, not the exception type.
+                // A cancelled connect can end with an error of another type, so the token and the dispose flag decide.
                 if (!cancellationToken.IsCancellationRequested && !IsDisposed)
                 {
                     _connectFailed = true;

@@ -1,0 +1,462 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Threading;
+using System.Threading.Tasks;
+using Couchbase.Core.IO.Authentication;
+using Couchbase.Core.IO.Authentication.Authenticators;
+using Couchbase.Core.IO.Connections;
+using Couchbase.Core.Logging;
+using Couchbase.UnitTests.Helpers;
+using Couchbase.Utils;
+using Microsoft.Extensions.Logging;
+using Moq;
+using Xunit;
+
+namespace Couchbase.UnitTests.Core.IO.Connections
+{
+    public class ConnectionFactoryTests : IDisposable
+    {
+        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan Interval = ConnectionFactory.ConnectAttemptInterval;
+        private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
+
+        private readonly SteppableClock _clock = new();
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly ListLogger<MultiplexingConnection> _logger = new();
+        private readonly ListLogger<SslConnection> _sslLogger = new();
+        private readonly ClusterOptions _options = new() { KvConnectTimeout = ConnectTimeout, EnableTls = false };
+        private CancellationToken? _tlsToken;
+
+        public ConnectionFactoryTests()
+        {
+            _listener.Start();
+        }
+
+        public void Dispose() => _listener.Stop();
+
+        private HostEndpointWithPort EndPoint => new("localhost", ((IPEndPoint)_listener.LocalEndpoint).Port);
+
+        [Fact]
+        public void MaxKvConnectAttempts_DefaultsToFive()
+        {
+            Assert.Equal(5, new ClusterOptions().Experiments.MaxKvConnectAttempts);
+        }
+
+        [Fact]
+        public async Task HealthyNode_MakesOneTcpConnectionAndLeavesNoTimer()
+        {
+            var factory = Factory();
+
+            using var connection = await factory.CreateAndConnectAsync(EndPoint).WaitAsync(Deadline);
+            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+
+            Assert.IsType<MultiplexingConnection>(connection);
+            Assert.Equal(0, _clock.LiveTimers);
+            _clock.Advance(ConnectTimeout);
+            Assert.False(_listener.Pending());
+            Assert.DoesNotContain(_logger.Messages, m => m.Contains("attempt"));
+        }
+
+        [Fact]
+        public async Task SilentNode_StartsFiveAttemptsThenTimesOutAtTheDeadline()
+        {
+            var factory = new ScriptedFactory(this);
+            var connect = factory.CreateAndConnectAsync(EndPoint);
+            for (var attempt = 2; attempt <= 5; attempt++)
+            {
+                await StepToAttempt(factory, attempt);
+            }
+
+            _clock.Advance(ConnectTimeout - TimeSpan.FromTicks(Interval.Ticks * 4));
+
+            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
+            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            Assert.Equal(5, factory.Tokens.Count);
+            Assert.All(factory.Tokens, token => Assert.True(token.IsCancellationRequested));
+            // The deadline and four stagger sleeps.
+            Assert.Equal(5, _clock.TimersCreated);
+            Assert.Equal(0, _clock.LiveTimers);
+        }
+
+        [Fact]
+        public async Task MaxKvConnectAttempts_LimitsTheAttempts()
+        {
+            _options.Experiments.MaxKvConnectAttempts = 2;
+            var factory = new ScriptedFactory(this);
+            var connect = factory.CreateAndConnectAsync(EndPoint);
+            await StepToAttempt(factory, 2);
+
+            _clock.Advance(ConnectTimeout - Interval);
+
+            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
+            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            Assert.Equal(2, factory.Tokens.Count);
+            Assert.Equal(2, _clock.TimersCreated);
+        }
+
+        [Fact]
+        public async Task ConnectTimeoutOfOneSecond_MakesOneAttempt()
+        {
+            _options.KvConnectTimeout = Interval;
+            var factory = new ScriptedFactory(this);
+            var connect = factory.CreateAndConnectAsync(EndPoint);
+            await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
+
+            _clock.Advance(Interval);
+
+            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
+            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            Assert.Single(factory.Tokens);
+            Assert.Equal(1, _clock.TimersCreated);
+        }
+
+        [Fact]
+        public async Task SecondAttemptWins_UsesItAndLogsIt()
+        {
+            var factory = new ScriptedFactory(this) { Connects = attempt => attempt == 2 };
+            var connect = factory.CreateAndConnectAsync(EndPoint);
+            await StepToAttempt(factory, 2);
+
+            using var connection = await connect.WaitAsync(Deadline);
+            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+
+            Assert.True(factory.Tokens[0].IsCancellationRequested);
+            Assert.Contains(_logger.Messages, m => m.StartsWith("Starting KV connect attempt 2 to localhost"));
+            Assert.Contains(_logger.Messages, m => m.StartsWith("KV connect attempt 2 to localhost connected first"));
+            Assert.Single(_logger.Messages, m => m.StartsWith("Connecting to localhost"));
+        }
+
+        [Fact]
+        public async Task SocketCloseThrowsAtTheDeadline_TheTimerDoesNotThrowAndTheCallTimesOut()
+        {
+            _options.KvConnectTimeout = Interval;
+            var factory = new ScriptedFactory(this) { CloseThrows = true };
+            var connect = factory.CreateAndConnectAsync(EndPoint);
+            await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
+
+            _clock.Advance(Interval);
+
+            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
+            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+        }
+
+        [Fact]
+        public async Task ConnectSocketWithACancelledToken_ThrowsCancel()
+        {
+            var factory = Factory();
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                factory.ConnectSocketAsync((IPEndPoint)_listener.LocalEndpoint, cts.Token).WaitAsync(Deadline));
+        }
+
+        [Fact]
+        public void ServiceProvider_BuildsTheFactoryWithItsTimeProvider()
+        {
+            var services = new ClusterOptions().BuildServiceProvider();
+
+            Assert.IsType<ConnectionFactory>(services.GetService(typeof(IConnectionFactory)));
+        }
+
+        [Fact]
+        public async Task CallerCancelsDuringTcp_ThrowsCancel()
+        {
+            using var cts = new CancellationTokenSource();
+            var factory = new ScriptedFactory(this);
+            var connect = factory.CreateAndConnectAsync(EndPoint, cts.Token);
+            await StepToAttempt(factory, 2);
+
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            Assert.All(factory.Tokens, token => Assert.True(token.IsCancellationRequested));
+            Assert.Equal(0, _clock.LiveTimers);
+        }
+
+        [Fact]
+        public async Task RefusedConnect_FailsAtOnce()
+        {
+            var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _listener.Stop();
+            var factory = Factory();
+
+            var error = await Assert.ThrowsAsync<SocketException>(() =>
+                factory.CreateAndConnectAsync(new HostEndpointWithPort("localhost", port)).WaitAsync(Deadline));
+
+            Assert.Equal(SocketError.ConnectionRefused, error.SocketErrorCode);
+            Assert.Equal(0, _clock.LiveTimers);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task TlsHandshakeHangs_EndsAtTheDeadlineAndClosesTheSocket(bool authenticatorIgnoresToken)
+        {
+            UseTls(authenticatorIgnoresToken);
+            var factory = Factory();
+            var connect = factory.CreateAndConnectAsync(EndPoint);
+            using var accepted = await AcceptClientHello();
+
+            _clock.Advance(ConnectTimeout);
+
+            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
+            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            await AssertClosedByPeer(accepted);
+            if (authenticatorIgnoresToken)
+            {
+                Assert.True(_tlsToken!.Value.IsCancellationRequested);
+            }
+            Assert.Contains(_sslLogger.Messages,
+                m => m.StartsWith("The TLS handshake with localhost did not finish within the KV connect timeout"));
+            Assert.Equal(0, _clock.LiveTimers);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CallerCancelsDuringTls_ThrowsCancelAndClosesTheSocket(bool authenticatorIgnoresToken)
+        {
+            UseTls(authenticatorIgnoresToken);
+            using var cts = new CancellationTokenSource();
+            var factory = Factory();
+            var connect = factory.CreateAndConnectAsync(EndPoint, cts.Token);
+            using var accepted = await AcceptClientHello();
+
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await AssertClosedByPeer(accepted);
+            Assert.DoesNotContain(_sslLogger.Messages, m => m.StartsWith("The TLS handshake"));
+        }
+
+        [Fact]
+        public async Task TlsHandshakeFails_ClosesTheSocket()
+        {
+            UseTls(authenticatorIgnoresToken: false);
+            var factory = Factory();
+            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var accepted = await AcceptClientHello();
+
+            // A peer that closes during the handshake fails it with an error that is not a timeout.
+            accepted.Dispose();
+
+            var error = await Record.ExceptionAsync(() => connect.WaitAsync(Deadline));
+            Assert.NotNull(error);
+            Assert.IsNotType<SocketException>(error);
+            Assert.IsNotType<TimeoutException>(error);
+            Assert.Equal(0, _clock.LiveTimers);
+        }
+
+        [Fact]
+        public async Task AuthenticatorFails_ThrowsItsErrorAndClosesTheSocket()
+        {
+            _options.EnableTls = true;
+            var authenticator = new Mock<IAuthenticator>();
+            authenticator.Setup(a => a.AuthenticateSslStream(It.IsAny<SslStream>(), It.IsAny<string>(),
+                    It.IsAny<ClusterOptions>(), It.IsAny<ICertificateValidationCallbackFactory>(),
+                    It.IsAny<CancellationToken>(), It.IsAny<ILogger<object>?>()))
+                .ThrowsAsync(new AuthenticationException("rejected"));
+            _options.WithAuthenticator(authenticator.Object);
+            var factory = Factory();
+
+            await Assert.ThrowsAsync<AuthenticationException>(() =>
+                factory.CreateAndConnectAsync(EndPoint).WaitAsync(Deadline));
+
+            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            await AssertClosedByPeer(accepted);
+            Assert.Equal(0, _clock.LiveTimers);
+        }
+
+        private ConnectionFactory Factory() => new(_options, new LoopbackEndPoints(), _logger, _sslLogger,
+            new Redactor(RedactionLevel.None), CallbackFactory(), _clock);
+
+        private static ICertificateValidationCallbackFactory CallbackFactory()
+        {
+            var callbacks = new Mock<ICertificateValidationCallbackFactory>();
+            callbacks.Setup(f => f.CreateForKv()).Returns((_, _, _, _) => true);
+            return callbacks.Object;
+        }
+
+        private void UseTls(bool authenticatorIgnoresToken)
+        {
+            _options.EnableTls = true;
+            if (!authenticatorIgnoresToken)
+            {
+                _options.WithAuthenticator(new PasswordAuthenticator("user", "password"));
+                return;
+            }
+
+            // The authenticator of netstandard2.0 and net48 ignores the token, so only closing the socket ends it.
+            var authenticator = new Mock<IAuthenticator>();
+            authenticator.Setup(a => a.AuthenticateSslStream(It.IsAny<SslStream>(), It.IsAny<string>(),
+                    It.IsAny<ClusterOptions>(), It.IsAny<ICertificateValidationCallbackFactory>(),
+                    It.IsAny<CancellationToken>(), It.IsAny<ILogger<object>?>()))
+                .Returns((SslStream stream, string host, ClusterOptions _, ICertificateValidationCallbackFactory _,
+                    CancellationToken token, ILogger<object>? _) =>
+                {
+                    _tlsToken = token;
+                    return stream.AuthenticateAsClientAsync(host);
+                });
+            _options.WithAuthenticator(authenticator.Object);
+        }
+
+        /// <summary>
+        /// Accepts the client and reads the start of its TLS hello, so the handshake is pending.
+        /// </summary>
+        private async Task<Socket> AcceptClientHello()
+        {
+            var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            var buffer = new byte[1];
+            var read = await accepted.ReceiveAsync(new ArraySegment<byte>(buffer), SocketFlags.None).WaitAsync(Deadline);
+            Assert.Equal(1, read);
+            Assert.Equal(0x16, buffer[0]);
+            return accepted;
+        }
+
+        private static async Task AssertClosedByPeer(Socket accepted)
+        {
+            var buffer = new byte[4096];
+            while (true)
+            {
+                int read;
+                try
+                {
+                    read = await accepted.ReceiveAsync(new ArraySegment<byte>(buffer), SocketFlags.None)
+                        .WaitAsync(Deadline);
+                }
+                catch (SocketException)
+                {
+                    return;
+                }
+
+                if (read == 0)
+                {
+                    return;
+                }
+            }
+        }
+
+        private async Task StepToAttempt(ScriptedFactory factory, int attempt)
+        {
+            await _clock.WaitForSleepAsync(Interval).WaitAsync(Deadline);
+            Assert.Equal(attempt - 1, factory.Tokens.Count);
+            _clock.Advance(Interval);
+            await factory.Started.WaitForAsync(attempt).WaitAsync(Deadline);
+        }
+
+        /// <summary>
+        /// Scripts the TCP stage. An attempt stays silent until its token ends, unless <see cref="Connects"/> says
+        /// it makes a real connect.
+        /// </summary>
+        private sealed class ScriptedFactory : ConnectionFactory
+        {
+            private readonly object _lock = new();
+            private readonly List<CancellationToken> _tokens = new();
+
+            public ScriptedFactory(ConnectionFactoryTests test)
+                : base(test._options, new LoopbackEndPoints(), test._logger, test._sslLogger,
+                    new Redactor(RedactionLevel.None), CallbackFactory(), test._clock)
+            {
+            }
+
+            public Func<int, bool> Connects { get; init; } = static _ => false;
+            public bool CloseThrows { get; init; }
+            public AsyncCounter Started { get; } = new();
+
+            public IReadOnlyList<CancellationToken> Tokens
+            {
+                get
+                {
+                    lock (_lock)
+                    {
+                        return _tokens.ToList();
+                    }
+                }
+            }
+
+            internal override Task<Socket> ConnectSocketAsync(IPEndPoint endPoint, CancellationToken cancellationToken)
+            {
+                int attempt;
+                lock (_lock)
+                {
+                    _tokens.Add(cancellationToken);
+                    attempt = _tokens.Count;
+                }
+
+                Task<Socket> task;
+                if (Connects(attempt))
+                {
+                    task = base.ConnectSocketAsync(endPoint, cancellationToken);
+                }
+                else
+                {
+                    var silent = new TaskCompletionSource<Socket>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    cancellationToken.Register(static s => ((TaskCompletionSource<Socket>)s!).TrySetCanceled(), silent);
+                    if (CloseThrows)
+                    {
+                        cancellationToken.Register(static () => throw new ObjectDisposedException("close"));
+                    }
+
+                    task = silent.Task;
+                }
+
+                Started.Increment();
+                return task;
+            }
+        }
+
+        private sealed class LoopbackEndPoints : IIpEndPointService
+        {
+            public ValueTask<IPEndPoint?> GetIpEndPointAsync(string hostNameOrIpAddress, int port,
+                CancellationToken cancellationToken = default) =>
+                new(new IPEndPoint(IPAddress.Loopback, port));
+        }
+
+        private sealed class ListLogger<T> : ILogger<T>
+        {
+            private readonly object _lock = new();
+            private readonly List<string> _messages = new();
+
+            public IReadOnlyList<string> Messages
+            {
+                get
+                {
+                    lock (_lock)
+                    {
+                        return _messages.ToList();
+                    }
+                }
+            }
+
+            public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                lock (_lock)
+                {
+                    _messages.Add(formatter(state, exception));
+                }
+            }
+
+            private sealed class NullScope : IDisposable
+            {
+                public static readonly NullScope Instance = new();
+
+                public void Dispose()
+                {
+                }
+            }
+        }
+    }
+}

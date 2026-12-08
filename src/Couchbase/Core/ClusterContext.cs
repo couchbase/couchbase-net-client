@@ -639,7 +639,9 @@ namespace Couchbase.Core
                         cts.Token.ThrowIfCancellationRequested();
 
                         _logger.LogDebug("Bootstrapping: global bootstrapping with node {server}", server);
-                        node = await ConnectSeedAsync(server, cts.Token).ConfigureAwait(false);
+                        node = await _clusterNodeFactory
+                            .CreateAndConnectAsync(server, cts.Token)
+                            .ConfigureAwait(false);
 
                         GlobalConfig = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
                         // Pushes and node views seen before can come from an older cluster behind the same DNS name.
@@ -734,88 +736,6 @@ namespace Couchbase.Core
             {
                 //subscribe for config updates
                 _configHandler.Subscribe(this);
-            }
-        }
-
-        // Through a Private Link endpoint one connect to the seed port often hangs until its timeout, while a connect
-        // made at the same moment is up at once.
-        private const int SeedConnects = 2;
-
-        /// <summary>
-        /// Starts <see cref="SeedConnects"/> connects to <paramref name="server"/> at once and returns the node of the
-        /// first one that connects. Every other node is disposed when its connect ends. When every connect fails, it
-        /// throws the error of one of them, an <see cref="AuthenticationFailureException"/> first.
-        /// </summary>
-        /// <remarks>
-        /// A cancel stops the wait at once. A connect that still runs then ends on its own, and its node is disposed.
-        /// </remarks>
-        private async Task<IClusterNode> ConnectSeedAsync(HostEndpointWithPort server, CancellationToken cancellationToken)
-        {
-            var connects = new Task<IClusterNode>[SeedConnects];
-            for (var i = 0; i < connects.Length; i++)
-            {
-                connects[i] = StartSeedConnectAsync(server, cancellationToken);
-            }
-
-            Task<IClusterNode> winner = null;
-            try
-            {
-                var cancelled = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
-                using var registration = cancellationToken.Register(
-                    static state => ((TaskCompletionSource<IClusterNode>)state).TrySetCanceled(), cancelled);
-
-                // Task.WhenAny returns the first task in list order when several are complete, so the cancel comes last.
-                var pending = new List<Task<IClusterNode>>(connects) { cancelled.Task };
-                Task<IClusterNode> failed = null;
-                while (pending.Count > 1)
-                {
-                    var done = await Task.WhenAny(pending).ConfigureAwait(false);
-                    if (done == cancelled.Task)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                    }
-
-                    if (done.Status == TaskStatus.RanToCompletion)
-                    {
-                        winner = done;
-                        return done.Result;
-                    }
-
-                    pending.Remove(done);
-                    if (failed?.Exception?.InnerException is not AuthenticationFailureException)
-                    {
-                        failed = done;
-                    }
-                }
-
-                return await failed.ConfigureAwait(false);
-            }
-            finally
-            {
-                foreach (var connect in connects)
-                {
-                    if (connect != winner)
-                    {
-                        _ = DisposeWhenConnectedAsync(connect);
-                    }
-                }
-            }
-
-            // An async wrapper, so a factory that throws at once gives a faulted task and the other connect keeps an owner.
-            async Task<IClusterNode> StartSeedConnectAsync(HostEndpointWithPort endPoint, CancellationToken token) =>
-                await _clusterNodeFactory.CreateAndConnectAsync(endPoint, token).ConfigureAwait(false);
-
-            async Task DisposeWhenConnectedAsync(Task<IClusterNode> connect)
-            {
-                try
-                {
-                    var node = await connect.ConfigureAwait(false);
-                    node.Dispose();
-                }
-                catch (Exception e)
-                {
-                    _logger.LogDebug(e, "Bootstrapping: a spare connect to the seed ended with an error.");
-                }
             }
         }
 
