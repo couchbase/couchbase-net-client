@@ -77,45 +77,12 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Sets the "effective" network resolution to be used for alternate addresses using the following heuristic:
-        /// "internal": The SDK should be using the normal addresses/ports as specified in the config.
-        /// "external": The SDK should be using the "external" alternate-address address/ports as specified in the config.
-        /// "auto" (default): The SDK should be making a determination based on the heuristic that is in the RFC at bootstrap
-        /// time only, and then once this determination has been made, the network resolution mode should be unambiguously
-        /// set to "internal" or "external".
+        /// Sets the "effective" network resolution to be used for alternate addresses, picked by <see cref="NetworkSelector"/>.
         /// </summary>
         /// <param name="options">THe <see cref="ClusterOptions"/> for configuration.</param>
         public void SetEffectiveNetworkResolution(ClusterOptions options)
         {
-            if (NodesExt.FirstOrDefault()!.HasAlternateAddress)
-            {
-                //Use heuristic to derive the network resolution from auto
-                if (options.NetworkResolution == Couchbase.NetworkResolution.Auto)
-                {
-                    foreach (var nodesExt in NodesExt)
-                    {
-                        if (nodesExt.AlternateAddresses.Any())
-                        {
-                            NetworkResolution = options.EffectiveNetworkResolution =
-                                Couchbase.NetworkResolution.External;
-                            return;
-                        }
-                    }
-
-                    //We detect internal or "default" should be used
-                    NetworkResolution = options.EffectiveNetworkResolution = Couchbase.NetworkResolution.Default;
-                }
-                else
-                {
-                    //use whatever the caller wants to use
-                    NetworkResolution = options.EffectiveNetworkResolution = options.NetworkResolution;
-                }
-            }
-            else
-            {
-                //we don't have any alt addresses so just use the internal address
-                NetworkResolution = options.EffectiveNetworkResolution = Couchbase.NetworkResolution.Default;
-            }
+            NetworkResolution = options.EffectiveNetworkResolution = NetworkSelector.Select(this, options.NetworkResolution);
         }
 
         /// <summary>
