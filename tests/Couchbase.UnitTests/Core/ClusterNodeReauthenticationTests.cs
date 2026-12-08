@@ -196,6 +196,36 @@ public class ClusterNodeReauthenticationTests
     }
 
     /// <summary>
+    /// NCBC-4448. SASL has no fixed timeout of its own, so KvTimeout bounds the reauthentication of an open
+    /// connection. A reauthentication that gets no reply closes the connection, as a failed one does.
+    /// </summary>
+    [Fact]
+    public async Task ReauthenticateKvConnectionsAsync_NoReply_ClosesTheConnectionAfterKvTimeout()
+    {
+        var mockConnection = CreateMockConnection(1);
+        var mockConnectionPool = new Mock<IConnectionPool>();
+        mockConnectionPool.Setup(p => p.GetConnections()).Returns(new[] { mockConnection.Object });
+        mockConnectionPool.SetupGet(p => p.Size).Returns(1);
+        SetupPoolRefillDefaults(mockConnectionPool);
+
+        var mockSaslMechanismFactory = new Mock<ISaslMechanismFactory>();
+        var mockMechanism = new Mock<ISaslMechanism>();
+        mockMechanism
+            .Setup(m => m.AuthenticateAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()))
+            .Returns((IConnection _, CancellationToken token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
+        mockSaslMechanismFactory
+            .Setup(f => f.CreateOAuthBearerMechanism(It.IsAny<string>()))
+            .Returns(mockMechanism.Object);
+
+        var clusterNode = CreateClusterNode(mockConnectionPool.Object, mockSaslMechanismFactory.Object,
+            new JwtAuthenticator("test-jwt-token"), kvTimeout: TimeSpan.FromMilliseconds(50));
+
+        await clusterNode.ReauthenticateKvConnectionsAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        mockConnection.Verify(c => c.CloseAsync(It.Is<TimeSpan>(ts => ts > TimeSpan.Zero)), Times.Once);
+    }
+
+    /// <summary>
     /// Re-authentication is done in parallel across all connections. If one connection fails
     /// to re-authenticate, the others should still be attempted.
     /// Only the failing connection gets closed, successful ones remain open.
@@ -449,11 +479,16 @@ public class ClusterNodeReauthenticationTests
     private ClusterNode CreateClusterNode(
         IConnectionPool connectionPool,
         ISaslMechanismFactory saslMechanismFactory,
-        IAuthenticator authenticator)
+        IAuthenticator authenticator,
+        TimeSpan? kvTimeout = null)
     {
         var clusterOptions = new ClusterOptions()
             .WithConnectionString("couchbases://localhost");
         clusterOptions.Authenticator = authenticator;
+        if (kvTimeout is { } timeout)
+        {
+            clusterOptions.KvTimeout = timeout;
+        }
 
         var context = new ClusterContext(null, clusterOptions);
         var pool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy());

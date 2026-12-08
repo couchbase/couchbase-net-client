@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.Operations;
+using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -101,6 +103,22 @@ namespace Couchbase.Core.IO.Connections
         protected string? BucketName { get; }
 
         /// <summary>
+        /// The deadline of each connect attempt, from the DNS lookup to select bucket: KvConnectTimeout (RFC 0059).
+        /// <see cref="Timeout.InfiniteTimeSpan"/> means that only the caller's token limits an attempt.
+        /// </summary>
+        internal TimeSpan ConnectTimeout { get; set; } = Timeout.InfiniteTimeSpan;
+
+        /// <summary>
+        /// The clock of the <see cref="ConnectTimeout"/> deadline.
+        /// </summary>
+        internal TimeProvider ConnectClock { get; set; } = TimeProvider.System;
+
+        /// <summary>
+        /// The redactor of the connect timeout log, or null to log the endpoint untagged.
+        /// </summary>
+        internal Redactor? ConnectRedactor { get; set; }
+
+        /// <summary>
         /// Creates a new ConnectionPoolBase.
         /// </summary>
         /// <param name="connectionInitializer">Handler for initializing new connections.</param>
@@ -126,19 +144,30 @@ namespace Couchbase.Core.IO.Connections
         /// </remarks>
         protected async Task<IConnection> CreateConnectionAsync(CancellationToken cancellationToken)
         {
+            // One deadline bounds the whole attempt, and each step uses the time that remains.
+            using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using var deadlineTimer = ConnectTimeout == Timeout.InfiniteTimeSpan
+                ? null
+                : ConnectClock.CreateTimer(static s => CancelDeadline((CancellationTokenSource)s!), deadlineCts,
+                    ConnectTimeout, Timeout.InfiniteTimeSpan);
+            var token = deadlineCts.Token;
+            var step = ConnectStep;
+
             IConnection? connection = null;
             try
             {
                 connection = await _connectionFactory
-                    .CreateAndConnectAsync(EndPoint, cancellationToken)
+                    .CreateAndConnectAsync(EndPoint, token)
                     .ConfigureAwait(false);
 
-                await _connectionInitializer.InitializeConnectionAsync(connection, cancellationToken)
+                step = InitializeStep;
+                await _connectionInitializer.InitializeConnectionAsync(connection, token)
                     .ConfigureAwait(false);
 
                 if (BucketName != null)
                 {
-                    await _connectionInitializer.SelectBucketAsync(connection, BucketName, cancellationToken)
+                    step = SelectBucketStep;
+                    await _connectionInitializer.SelectBucketAsync(connection, BucketName, token)
                         .ConfigureAwait(false);
                 }
 
@@ -162,7 +191,32 @@ namespace Couchbase.Core.IO.Connections
                     connection.Dispose();
                 }
 
+                if (token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    // The deadline expired. Report a connect timeout in every step, as the TCP connect does.
+                    _logger?.LogWarning(e, "Connecting to {endpoint} timed out after {timeout} in the {step} step.",
+                        ConnectRedactor?.SystemData(EndPoint) ?? (object)EndPoint, ConnectTimeout, step);
+                    throw new SocketException(ConnectionTimedOut);
+                }
+
                 throw;
+            }
+        }
+
+        private const int ConnectionTimedOut = 10060;
+        private const string ConnectStep = "connect";
+        private const string InitializeStep = "initialize";
+        private const string SelectBucketStep = "select_bucket";
+
+        private static void CancelDeadline(CancellationTokenSource cts)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch
+            {
+                // The attempt already ended. Either way it sees the cancel.
             }
         }
 

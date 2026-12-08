@@ -24,7 +24,6 @@ namespace Couchbase.Core.IO.Authentication
     {
         public IRequestTracer Tracer { get; }
         protected ILogger? Logger;
-        protected TimeSpan Timeout { get; set; } = TimeSpan.FromMilliseconds(2500);
         protected readonly IOperationConfigurator OperationConfigurator;
 
         protected SaslMechanismBase(IRequestTracer tracer, IOperationConfigurator operationConfigurator)
@@ -50,11 +49,9 @@ namespace Couchbase.Core.IO.Authentication
                     ?? throw new InvalidOperationException(
                         $"MechanismType.{MechanismType} has no [Description] attribute; cannot derive SASL wire key."),
                 Content = message,
-                Timeout = Timeout,
                 Span = childSpan
             };
 
-            using var ctp = CancellationTokenPairSource.FromTimeout(Timeout, token);
             OperationConfigurator.Configure(authOp, SaslOptions.Instance);
             return await SendAsync(authOp, connection, token).ConfigureAwait(false);
         }
@@ -68,13 +65,11 @@ namespace Couchbase.Core.IO.Authentication
                     ?? throw new InvalidOperationException(
                         $"MechanismType.{MechanismType} has no [Description] attribute; cannot derive SASL wire key."),
                 Content = message,
-                Timeout = Timeout,
                 Span = childSpan,
             };
 
-            using var ctp = CancellationTokenPairSource.FromTimeout(Timeout, token);
             OperationConfigurator.Configure(op, SaslOptions.Instance);
-            return await SendAsync(op, connection, ctp.TokenPair).ConfigureAwait(false);
+            return await SendAsync(op, connection, token).ConfigureAwait(false);
         }
 
         protected async Task<T> SendAsync<T>(IOperation<T> op, IConnection connection, CancellationToken cancellationToken)
@@ -83,7 +78,9 @@ namespace Couchbase.Core.IO.Authentication
 
             ResponseStatus status;
 
-            using var ctp = CancellationTokenPairSource.FromTimeout(Timeout, cancellationToken);
+            // The caller's token is the only limit: the connect attempt deadline (KvConnectTimeout) on a new
+            // connection, or KvTimeout for a reauthentication.
+            using var ctp = new CancellationTokenPairSource(cancellationToken);
             using (new OperationCancellationRegistration(op, ctp.TokenPair))
             {
                 status = await op.Completed.ConfigureAwait(false);

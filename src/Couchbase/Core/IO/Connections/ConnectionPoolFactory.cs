@@ -46,7 +46,11 @@ namespace Couchbase.Core.IO.Connections
             {
                 _dataFlowLogger.LogInformation("Using the SingleConnectionPool.");
 
-                return new SingleConnectionPool(connectionInitializer, _connectionFactory, _dataFlowLogger, bucketName);
+                return new SingleConnectionPool(connectionInitializer, _connectionFactory, _dataFlowLogger, bucketName)
+                {
+                    ConnectTimeout = _clusterOptions.KvConnectTimeout,
+                    ConnectRedactor = _redactor
+                };
             }
 
             return CreateDataFlowPool(connectionInitializer, bucketName, _clusterOptions.NumKvConnections,
@@ -64,7 +68,9 @@ namespace Couchbase.Core.IO.Connections
                 _redactor, _dataFlowLogger, _clusterOptions.KvSendQueueCapacity, bucketName)
             {
                 MinimumSize = minimumSize,
-                MaximumSize = maximumSize
+                MaximumSize = maximumSize,
+                ConnectTimeout = _clusterOptions.KvConnectTimeout,
+                ConnectRedactor = _redactor
             };
         }
     }

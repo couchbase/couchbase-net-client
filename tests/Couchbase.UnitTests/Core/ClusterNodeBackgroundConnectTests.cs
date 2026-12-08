@@ -165,7 +165,6 @@ namespace Couchbase.UnitTests.Core
             await clock.WaitForSleepAsync(TimeSpan.FromTicks(ChannelConnectionPool.MinRefillDelay.Ticks * 2)).WaitAsync(Deadline);
 
             node.Dispose();
-            Assert.True(connections.LastToken.IsCancellationRequested);
 
             // The dispose cancelled the sleep before these steps, so no step can start another attempt.
             clock.Advance(ChannelConnectionPool.MaxRefillDelay);
@@ -617,15 +616,9 @@ namespace Couchbase.UnitTests.Core
 
             public int Attempts => Volatile.Read(ref _attempts);
 
-            /// <summary>
-            /// The token of the latest attempt.
-            /// </summary>
-            public CancellationToken LastToken { get; private set; }
-
             public async Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
                 CancellationToken cancellationToken = default)
             {
-                LastToken = cancellationToken;
                 var attempt = Interlocked.Increment(ref _attempts);
                 Signal();
                 if (Error is not null && (FailFirst == 0 || attempt <= FailFirst))
