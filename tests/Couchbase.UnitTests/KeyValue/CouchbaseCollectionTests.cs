@@ -237,7 +237,8 @@ namespace Couchbase.UnitTests.KeyValue
                     new HostEndpointWithPort("127.0.0.1", 11210),
                     new NodeAdapter(),
                     NoopRequestTracer.Instance,
-                    new Mock<IOperationConfigurator>().Object);
+                    new Mock<IOperationConfigurator>().Object,
+                    new Mock<ILogger<KvConnectionInitializer>>().Object);
 
                 await clusterNode.SendAsync(op, token);
 

@@ -1659,6 +1659,7 @@ namespace Couchbase.UnitTests.Core
                 var poolFactory = new Mock<IConnectionPoolFactory>();
                 poolFactory.Setup(x => x.Create(It.IsAny<ClusterNode>())).Returns(pool);
                 var realFactory = new ClusterNodeFactory(Context, poolFactory.Object, new Mock<ILogger<ClusterNode>>().Object,
+                    new Mock<ILogger<KvConnectionInitializer>>().Object,
                     new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                     new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
                     new Mock<IOperationConfigurator>().Object);
@@ -2707,6 +2708,7 @@ namespace Couchbase.UnitTests.Core
                 Context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
                     PlainOptions(Factory.Object));
                 nodeFactory = new ClusterNodeFactory(Context, poolFactory.Object, new Mock<ILogger<ClusterNode>>().Object,
+                    new Mock<ILogger<KvConnectionInitializer>>().Object,
                     new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                     new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
                     new Mock<IOperationConfigurator>().Object);
@@ -4460,7 +4462,8 @@ namespace Couchbase.UnitTests.Core
                 endPoint,
                 nodeAdapter,
                 NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object
+                new Mock<IOperationConfigurator>().Object,
+                new Mock<ILogger<KvConnectionInitializer>>().Object
             );
         }
 

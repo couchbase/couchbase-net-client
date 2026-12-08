@@ -168,8 +168,10 @@ namespace Couchbase.UnitTests.Core.DI
 
         private ClusterNodeFactory CreateFactory(ClusterContext context, IConnectionPoolFactory connectionPoolFactory)
         {
+            var loggerFactory = new TestOutputLoggerFactory(_outputHelper);
             return new ClusterNodeFactory(context, connectionPoolFactory,
-                new Logger<ClusterNode>(new TestOutputLoggerFactory(_outputHelper)),
+                new Logger<ClusterNode>(loggerFactory),
+                new Logger<KvConnectionInitializer>(loggerFactory),
                 new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None),
                 NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object);

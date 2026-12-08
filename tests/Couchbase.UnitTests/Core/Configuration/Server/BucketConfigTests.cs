@@ -250,7 +250,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 endPoint,
                 nodeAdapter,
                 NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object);
+                new Mock<IOperationConfigurator>().Object,
+                new Mock<ILogger<KvConnectionInitializer>>().Object);
 
         [Fact]
         public void When_NodesExt_Contains_Evicted_Node_It_Is_Removed()

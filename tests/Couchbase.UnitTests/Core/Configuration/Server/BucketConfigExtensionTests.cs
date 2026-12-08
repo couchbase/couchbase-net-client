@@ -1111,6 +1111,7 @@ public class BucketConfigExtensionTests
         var keyMapperFactory = new VBucketKeyMapperFactory(new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
         var bucket = CreateBucket(CreateConfig(rev: 1, activeNode: 0), keyMapperFactory, nodeFactory);
         var realFactory = new ClusterNodeFactory(bucket.Context, poolFactory.Object, new Mock<ILogger<ClusterNode>>().Object,
+            new Mock<ILogger<KvConnectionInitializer>>().Object,
             new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()), new Mock<ISaslMechanismFactory>().Object,
             new Redactor(RedactionLevel.None), NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object);
         nodeFactory.Setup(x => x.CreateClusterNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>()))
@@ -1455,7 +1456,8 @@ public class BucketConfigExtensionTests
             endPoint,
             nodeAdapter,
             NoopRequestTracer.Instance,
-            new Mock<IOperationConfigurator>().Object);
+            new Mock<IOperationConfigurator>().Object,
+            new Mock<ILogger<KvConnectionInitializer>>().Object);
     }
 
     /// <summary>

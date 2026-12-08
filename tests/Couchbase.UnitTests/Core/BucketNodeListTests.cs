@@ -558,7 +558,8 @@ namespace Couchbase.UnitTests.Core
                 endPoint,
                 new NodeAdapter { Hostname = endPoint.Host, KeyValue = endPoint.Port },
                 NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object)
+                new Mock<IOperationConfigurator>().Object,
+                new Mock<ILogger<KvConnectionInitializer>>().Object)
             {
                 Owner = owner
             };

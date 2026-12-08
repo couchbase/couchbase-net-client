@@ -570,11 +570,12 @@ namespace Couchbase.UnitTests.Core
                 new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 new CircuitBreaker(TimeProvider.System, new CircuitBreakerConfiguration { Enabled = false }),
                 new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None), EndPoint, KvAdapter(),
-                NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object, bucketName);
+                NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object,
+                NullLogger<KvConnectionInitializer>.Instance, bucketName);
 
         private static ClusterNodeFactory CreateFactory(ClusterContext context, IConnectionPoolFactory poolFactory,
-            ILogger<ClusterNode> logger) =>
-            new(context, poolFactory, logger, new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
+            CapturingLogger logger) =>
+            new(context, poolFactory, logger, logger, new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object);
 
@@ -694,9 +695,9 @@ namespace Couchbase.UnitTests.Core
         }
 
         /// <summary>
-        /// Captures the logs of a node, and of its channel pool when a test passes it there too.
+        /// Captures the logs of a node and of its connection initializer, and of its channel pool when a test passes it there too.
         /// </summary>
-        private sealed class CapturingLogger : ILogger<ClusterNode>, ILogger<ChannelConnectionPool>
+        private sealed class CapturingLogger : ILogger<ClusterNode>, ILogger<KvConnectionInitializer>, ILogger<ChannelConnectionPool>
         {
             private readonly ConcurrentQueue<(LogLevel Level, string Message, TaskCompletionSource<bool> Signal)> _waiters = new();
 

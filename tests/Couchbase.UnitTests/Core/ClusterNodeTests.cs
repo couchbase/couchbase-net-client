@@ -367,8 +367,10 @@ namespace Couchbase.UnitTests.Core
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
             connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
 
+            var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             var factory = new ClusterNodeFactory(context, connectionPoolFactory.Object,
-                new Logger<ClusterNode>(new TestOutputLoggerFactory(outputHelper)),
+                new Logger<ClusterNode>(loggerFactory),
+                new Logger<KvConnectionInitializer>(loggerFactory),
                 new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None),
                 NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object);
@@ -501,10 +503,11 @@ namespace Couchbase.UnitTests.Core
         private ClusterNode CreateClusterNode(ClusterContext context, IConnectionPoolFactory connectionPoolFactory,
             string bucketName = null)
         {
+            var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             return new ClusterNode(
                 context: context,
                 connectionPoolFactory: connectionPoolFactory,
-                logger: new Logger<ClusterNode>(new TestOutputLoggerFactory(outputHelper)),
+                logger: new Logger<ClusterNode>(loggerFactory),
                 operationBuilderPool: new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 circuitBreaker: new CircuitBreaker(new FakeTimeProvider(), new CircuitBreakerConfiguration { Enabled = false }),
                 saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
@@ -513,6 +516,7 @@ namespace Couchbase.UnitTests.Core
                 nodeAdapter: new NodeAdapter { Hostname = "localhost" },
                 tracer: NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
+                new Logger<KvConnectionInitializer>(loggerFactory),
                 bucketName);
         }
 
@@ -544,7 +548,8 @@ namespace Couchbase.UnitTests.Core
                 endPoint: new(hostname, 8091),
                 nodeAdapter: new() { Hostname = hostname},
                 tracer: new Couchbase.Core.Diagnostics.Tracing.NoopRequestTracer(),
-                new Mock<IOperationConfigurator>().Object)
+                new Mock<IOperationConfigurator>().Object,
+                new Logger<KvConnectionInitializer>(loggerFactory))
             {
                 Owner = owner.Object,
             };
