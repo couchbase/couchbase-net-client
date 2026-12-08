@@ -55,13 +55,7 @@ namespace Couchbase.Core
         private readonly SemaphoreSlim _semaphore = new(1);
         private readonly HttpClusterMapBase _httpClusterMap;
         private readonly IHttpClusterMapFactory _httpClusterMapFactory;
-        private readonly ClusterTopology _topology;
-        private readonly GlobalConfigRefresher _globalConfigRefresher;
-        private readonly Func<CancellationToken> _getContextToken;
-        private readonly Func<IDnsResolver> _getDnsResolver;
-        private readonly Func<List<IClusterNode>> _getAllNodes;
-        private readonly Action<BucketConfig> _updateAppTelemetryConfig;
-        private readonly Action _subscribeToConfigUpdates;
+        private readonly ClusterBootstrap _clusterBootstrap;
 
         // Maintains a list of objects to be disposed when the context is disposed.
         private readonly List<IDisposable> _ownedObjects = new();
@@ -100,13 +94,10 @@ namespace Couchbase.Core
                 ServiceProvider.GetRequiredService<ILogger<ClusterTopology>>(), _redactor, () => IsDisposed,
                 RecomputeClusterFeatureSupport, () => GlobalConfigRefresher.NodesChanged());
             GlobalConfigRefresher = ServiceProvider.GetRequiredService<IConfigRefresherFactory>().CreateGlobalRefresher(this);
-            _topology = Topology;
-            _globalConfigRefresher = GlobalConfigRefresher;
-            _getContextToken = () => CancellationToken;
-            _getDnsResolver = () => ServiceProvider.GetRequiredService<IDnsResolver>();
-            _getAllNodes = GetAllNodes;
-            _updateAppTelemetryConfig = UpdateAppTelemetryConfig;
-            _subscribeToConfigUpdates = () => _configHandler.Subscribe(this);
+            _clusterBootstrap = new ClusterBootstrap(options, () => CancellationToken,
+                () => ServiceProvider.GetRequiredService<IDnsResolver>(), _clusterNodeFactory, Topology,
+                GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
+                ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
             _bucketRebootstrapper = new BucketRebootstrapper(this, _clusterNodeFactory, _logger, _redactor);
             _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             _httpClusterMapFactory = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>();
@@ -458,206 +449,7 @@ namespace Couchbase.Core
         }
 
         public Task BootstrapGlobalAsync(CancellationToken cancellationToken = default) =>
-            BootstrapGlobalAsync(rebootstrap: false, cancellationToken);
-
-        /// <summary>
-        /// Bootstraps the cluster from the hosts of the connection string, or from the DNS SRV records.
-        /// </summary>
-        /// <param name="rebootstrap">True when a bootstrap ran before. The network that the first bootstrap picked
-        /// then applies to the fetched config.</param>
-        /// <param name="cancellationToken">Cancels the bootstrap.</param>
-        /// <returns>The cluster config that the bootstrap stored and the host that returned it, or null when it stored
-        /// none, as with a server before 6.5.</returns>
-        private async Task<(BucketConfig Config, HostEndpointWithPort Host)?> BootstrapGlobalAsync(bool rebootstrap,
-            CancellationToken cancellationToken)
-        {
-            if (_clusterOptions.ConnectionStringValue == null)
-            {
-                ThrowHelper.ThrowInvalidOperationException("ConnectionString has not been set.");
-            }
-
-            // Read once, because the property throws after Dispose and a seed would then miss its cleanup.
-            var contextToken = _getContextToken();
-
-            // Combine the input CancellationToken with the Dispose token, we'll cancel if either is triggered
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(contextToken, cancellationToken);
-
-            try
-            {
-                bool bootstrappedFromDnsSrv = false;
-                if (_clusterOptions.ConnectionStringValue.IsValidDnsSrv())
-                {
-                    try
-                    {
-                        // Always try to use DNS SRV to bootstrap if connection string is valid
-                        // It can be disabled by returning an empty URI list from IDnsResolver
-                        var dnsResolver = _getDnsResolver();
-
-                        //if we have a cached original DNS SRV uri we can use that to bootstrap
-                        var bootstrapUri = _clusterOptions.ConnectionStringValue.IsDnsSrv
-                            ? _clusterOptions.ConnectionStringValue.DnsSrvUri
-                            : _clusterOptions.ConnectionStringValue.GetDnsBootStrapUri();
-
-                        var servers = (await dnsResolver.GetDnsSrvEntriesAsync(bootstrapUri, cts.Token)
-                            .ConfigureAwait(false)).ToList();
-                        if (servers.Any())
-                        {
-                            _logger.LogInformation(
-                                $"Successfully retrieved DNS SRV entries: [{_redactor.SystemData(string.Join(",", servers))}]");
-                            _clusterOptions.ConnectionStringValue =
-                                new ConnectionString(_clusterOptions.ConnectionStringValue, servers, true, bootstrapUri);
-                            bootstrappedFromDnsSrv = true;
-                        }
-                        else
-                        {
-                            _logger.LogInformation(
-                                $"Bootstrapping: the DNS SRV succeeded, but no records were returned for {bootstrapUri}.");
-                        }
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        // Don't trap OperationCanceledException if the caller requested cancellation
-                        throw;
-                    }
-                    catch (DnsResponseException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        // DnsClient wraps OperationCanceledException in a DnsResponseException
-                        throw new OperationCanceledException(cancellationToken);
-                    }
-                    catch (Exception exception)
-                    {
-                        _logger.LogInformation(exception, "Error trying to retrieve DNS SRV entries.");
-                    }
-                }
-
-                //defer throwing exceptions until all nodes have been tried.
-                //if this is non null that means and we haven't bootstrapped
-                //then bootstrapping has failed and we can throw the agg exception
-                List<ExceptionDispatchInfo> exceptions = null;
-                BucketConfig config = null;
-                (BucketConfig Config, HostEndpointWithPort Host)? stored = null;
-
-                //Try to bootstrap each node in the servers list - either from DNS-SRV lookup or from client configuration
-                foreach (var server in _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions
-                             .EnableTls))
-                {
-                    IClusterNode node = null;
-                    try
-                    {
-                        cts.Token.ThrowIfCancellationRequested();
-
-                        _logger.LogDebug("Bootstrapping: global bootstrapping with node {server}", server);
-                        node = await _clusterNodeFactory
-                            .CreateAndConnectAsync(server, cts.Token)
-                            .ConfigureAwait(false);
-
-                        config = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
-                        // Pushes and node views seen before can come from an older cluster behind the same DNS name.
-                        _globalConfigRefresher.ForgetPushedVersions();
-                        foreach (var existingNode in _getAllNodes())
-                        {
-                            existingNode.ForgetNodesAdapterVersion();
-                        }
-                        config.Name = BucketConfig.GlobalBucketName;
-                        if (rebootstrap && _clusterOptions.HasNetworkResolution)
-                        {
-                            // The first bootstrap picked the network, and every config the SDK applies uses that pick.
-                            config.NetworkResolution = _clusterOptions.EffectiveNetworkResolution;
-                        }
-                        else
-                        {
-                            config.SetEffectiveNetworkResolution(_clusterOptions);
-                        }
-
-                        // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
-                        await _topology.StoreBootstrapConfigAsync(config).ConfigureAwait(false);
-
-                        stored = (config, server);
-                        _updateAppTelemetryConfig(config);
-
-                        // A server with no cluster config never gets here, so nothing polls for one.
-                        _globalConfigRefresher.Start();
-
-                        //If we are using alt addresses, we likely bootstrapped with a
-                        //non-alt port, thus this node cannot be reused. We need to use
-                        //the alt-address, so we will recreate this node.
-                        if (bootstrappedFromDnsSrv && config.UseAlternateAddresses)
-                        {
-                            node.Dispose();
-                            node = null;
-                        }
-
-                        //ignore the exceptions since at least one node bootstrapped
-                        exceptions?.Clear();
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        // Don't trap OperationCanceledException if the caller requested cancellation
-                        node?.Dispose();
-                        throw;
-                    }
-                    catch (Exception e)
-                    {
-                        if (e is CouchbaseException cbe && cbe.Context is KeyValueErrorContext ctx)
-                        {
-                            if (ctx.Status == ResponseStatus.BucketNotConnected)
-                            {
-                                _topology.AddNode(node); //GCCCP is not supported - pre-6.5 server fall back to CCCP like SDK 2
-                                return null;
-                            }
-                        }
-
-                        // The pool of a seed keeps reconnecting until it is disposed.
-                        node?.Dispose();
-
-                        // something else failed, try the next hostname
-                        _logger.LogDebug(e,
-                            "Bootstrapping: attempted global bootstrapping on endpoint {endpoint} has failed.",
-                            server);
-
-                        //hold on to the exception to create agg exception if none complete.
-                        (exceptions ??= []).Add(ExceptionDispatchInfo.Capture(e));
-
-                        //skip to next endpoint and try again
-                        continue;
-                    }
-
-                    try
-                    {
-                        //Server is 6.5 and greater and supports GC3P. The other cluster nodes join at once and connect
-                        //in the background. The seed is connected, so only a dispose stops this step, not the caller.
-                        await _topology.AddBootstrapNodesAsync(node, contextToken).ConfigureAwait(false);
-                        return (config, server);
-                    }
-                    catch (Exception e)
-                    {
-                        _logger.LogDebug(e,
-                            "Bootstrapping: attempted global bootstrapping on endpoint {endpoint} has failed.",
-                            _redactor.MetaData(server));
-                    }
-                }
-
-                if (exceptions is { Count: > 0 })
-                {
-                    //for backwards compatibility return an auth exception if one exists (logs will show others).
-                    var authException = exceptions.FirstOrDefault(
-                        static e => e.SourceException.GetType() == typeof(AuthenticationFailureException));
-
-                    authException?.Throw();
-
-                    //Not an auth exception but still cannot bootstrap so return all the exceptions
-                    throw new AggregateException("Bootstrapping has failed!",
-                        exceptions.Select(static p => p.SourceException));
-                }
-
-                return stored;
-            }
-            finally
-            {
-                //subscribe for config updates
-                _subscribeToConfigUpdates();
-            }
-        }
+            _clusterBootstrap.RunAsync(rebootstrap: false, cancellationToken);
 
         internal Task AddBootstrapNodesAsync(IClusterNode seed, CancellationToken cancellationToken) => Topology.AddBootstrapNodesAsync(seed, cancellationToken);
 
@@ -1101,7 +893,7 @@ namespace Couchbase.Core
             try
             {
                 _logger.LogInformation("Bootstrapping: no node returned a config, so the SDK bootstraps again from the connection string.");
-                var cluster = await BootstrapGlobalAsync(rebootstrap: true, CancellationToken.None).ConfigureAwait(false);
+                var cluster = await _clusterBootstrap.RunAsync(rebootstrap: true, CancellationToken.None).ConfigureAwait(false);
                 if (!rebuildBuckets)
                 {
                     return;
