@@ -25,22 +25,120 @@ namespace Couchbase.Core.Bootstrapping
         private readonly ClusterOptions _clusterOptions;
         private readonly Func<CancellationToken> _getContextToken;
         private readonly Func<bool> _isDisposed;
+        private readonly Func<bool> _hasOpenBuckets;
+        private readonly Func<ICollection<BucketBase>> _getOpenBuckets;
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
+        private readonly ClusterTopology _topology;
+        private readonly ClusterBootstrap _clusterBootstrap;
         private readonly IClusterNodeFactory _clusterNodeFactory;
+        private readonly TimeProvider _timeProvider;
         private readonly ILogger<Rebootstrapper> _logger;
         private readonly Redactor _redactor;
+        private readonly object _rebootstrapLock = new();
+        private long? _lastRebootstrap;
 
         public Rebootstrapper(ClusterOptions clusterOptions, Func<CancellationToken> getContextToken,
-            Func<bool> isDisposed, Action<BucketConfig> updateAppTelemetryConfig,
-            IClusterNodeFactory clusterNodeFactory, ILogger<Rebootstrapper> logger, Redactor redactor)
+            Func<bool> isDisposed, Func<bool> hasOpenBuckets, Func<ICollection<BucketBase>> getOpenBuckets,
+            Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology, ClusterBootstrap clusterBootstrap,
+            IClusterNodeFactory clusterNodeFactory, TimeProvider timeProvider, ILogger<Rebootstrapper> logger,
+            Redactor redactor)
         {
             _clusterOptions = clusterOptions;
             _getContextToken = getContextToken;
             _isDisposed = isDisposed;
+            _hasOpenBuckets = hasOpenBuckets;
+            _getOpenBuckets = getOpenBuckets;
             _updateAppTelemetryConfig = updateAppTelemetryConfig;
+            _topology = topology;
+            _clusterBootstrap = clusterBootstrap;
             _clusterNodeFactory = clusterNodeFactory;
+            _timeProvider = timeProvider;
             _logger = logger;
             _redactor = redactor;
+        }
+
+        /// <summary>
+        /// The shortest time between the starts of two rebootstraps from the connection string.
+        /// </summary>
+        internal static readonly TimeSpan MinTimeBetweenRebootstraps = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        /// The last rebootstrap from the connection string. It is complete when none runs.
+        /// </summary>
+        internal Task LastRebootstrap { get; private set; } = Task.CompletedTask;
+
+        /// <summary>
+        /// A config refresher calls this when every node failed to return a config. This then starts a rebootstrap in
+        /// the background. It reads the DNS SRV records again when the connection string is a DNS SRV one, then
+        /// bootstraps the cluster on the hosts it finds. One rebootstrap runs at a time, at most one starts every
+        /// <see cref="MinTimeBetweenRebootstraps"/>, and a call in between does nothing.
+        /// </summary>
+        /// <remarks>
+        /// With a DNS SRV connection string the cluster may have moved, so every signal counts, and the rebootstrap also
+        /// rebuilds every open bucket. With any other connection string only a client whose cluster KV nodes never
+        /// connected rebootstraps, and only while no bucket is open, because the bootstrap is then the only way to get a
+        /// new config. That rebootstrap bootstraps the cluster only, so a bucket that the app opens while it runs is
+        /// left as it is.
+        /// </remarks>
+        internal void SignalConfigRefreshFailed()
+        {
+            // Read before the bootstrap, which can replace the connection string with a DNS SRV one.
+            var dnsSrv = _clusterOptions.ConnectionStringValue is { IsDnsSrv: true };
+            if (!dnsSrv && (_hasOpenBuckets() || !_topology.IsAwaitingEveryClusterConnection()))
+            {
+                return;
+            }
+
+            lock (_rebootstrapLock)
+            {
+                if (!LastRebootstrap.IsCompleted
+                    || (_lastRebootstrap is { } last
+                        && _timeProvider.GetElapsedTime(last) < MinTimeBetweenRebootstraps))
+                {
+                    return;
+                }
+
+                _lastRebootstrap = _timeProvider.GetTimestamp();
+                LastRebootstrap = StartRebootstrap(rebuildBuckets: dnsSrv);
+            }
+        }
+
+        private Task StartRebootstrap(bool rebuildBuckets) =>
+            Task.Run(() => RebootstrapFromConnectionStringAsync(rebuildBuckets));
+
+        private async Task RebootstrapFromConnectionStringAsync(bool rebuildBuckets)
+        {
+            try
+            {
+                _logger.LogInformation("Bootstrapping: no node returned a config, so the SDK bootstraps again from the connection string.");
+                var cluster = await _clusterBootstrap.RunAsync(rebootstrap: true, CancellationToken.None).ConfigureAwait(false);
+                if (!rebuildBuckets)
+                {
+                    return;
+                }
+
+                if (cluster is { } fetched)
+                {
+                    await ReloadAsync(_getOpenBuckets(), fetched.Config, fetched.Host)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                // A server before 6.5 has no cluster config. The hosts are the DNS SRV records of the last lookup that
+                // returned records, read once as the list can be shuffled on each read.
+                _logger.LogInformation("Bootstrapping: the rebootstrap stored no cluster config. It reloads the buckets " +
+                                       "from the hosts of the connection string.");
+                var hosts = _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions.EnableTls).ToList();
+                await ReloadAsync(_getOpenBuckets(), hosts).ConfigureAwait(false);
+            }
+            catch (Exception) when (_isDisposed())
+            {
+                // Dispose cancels the bootstrap, which is not a failure.
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Bootstrapping: the rebootstrap from the connection string failed.");
+            }
         }
 
         /// <summary>
