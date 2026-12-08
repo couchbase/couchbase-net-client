@@ -583,6 +583,78 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
             Assert.Equal("testing", ex.Message);
         }
 
+        // A pool that has not connected yet has no processor to read its queue. The op must fail at once, so the retry
+        // maps it again on the newest config.
+        [Fact]
+        public async Task SendAsync_PoolNeverConnected_ThrowsAtOnceWithoutQueueing()
+        {
+            // Arrange
+
+            var pool = CreatePool();
+            var operation = new FakeOperation();
+
+            // Act
+
+            await Assert.ThrowsAsync<SocketNotAvailableException>(() => pool.SendAsync(operation));
+
+            // Assert
+
+            Assert.Equal(0, pool.PendingSends);
+            Assert.False(operation.IsSent);
+        }
+
+        // A pool that lost every connection, while its refill loop fails and waits for the next attempt.
+        [Fact]
+        public async Task SendAsync_AllConnectionsGone_ThrowsAtOnceWithoutQueueing()
+        {
+            // Arrange
+
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var connections = new List<ControllableConnection>();
+            var connectionFactory = new Mock<IConnectionFactory>();
+            connectionFactory
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .Returns(() =>
+                {
+                    lock (connections)
+                    {
+                        if (connections.Count < 2)
+                        {
+                            var connection = new ControllableConnection();
+                            connections.Add(connection);
+                            return Task.FromResult(connection.Object);
+                        }
+                    }
+
+                    return Task.FromException<IConnection>(new SocketException((int) SocketError.ConnectionRefused));
+                });
+
+            var clock = new TimerRecordingTimeProvider();
+            var pool = CreatePool(connectionFactory: connectionFactory.Object, timeProvider: clock);
+            pool.MinimumSize = 2;
+            pool.MaximumSize = 2;
+            await pool.InitializeAsync().WaitAsync(deadline.Token);
+
+            connections.ForEach(c => c.CloseFromServer());
+            await Task.WhenAll(connections.Select(c => c.CloseCalled)).WaitAsync(deadline.Token);
+            await clock.NextTimerAsync(deadline.Token);
+
+            var operation = new FakeOperation();
+
+            // Act
+
+            await using (await pool.FreezePoolAsync(deadline.Token))
+            {
+                Assert.Equal(0, pool.Size);
+                await Assert.ThrowsAsync<SocketNotAvailableException>(() => pool.SendAsync(operation));
+            }
+
+            // Assert
+
+            Assert.Equal(0, pool.PendingSends);
+            Assert.False(operation.IsSent);
+        }
+
         #endregion
 
         #region Dispose
@@ -1981,6 +2053,71 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
             // Assert
 
             await reader.WaitAsync(deadline.Token);
+        }
+
+        // A send can read the array just before a connection joins and its only member leaves. It must then use the
+        // connection that joined instead of failing.
+        [Fact]
+        public async Task TrySendImmediatelyAsync_ArrayChangesDuringTheScan_SendsOnTheNewConnection()
+        {
+            // Arrange
+
+            using var deadline = new CancellationTokenSource(Deadline);
+            var dead = false;
+            var hookRuns = 0;
+            Action armedHook = null;
+
+            var first = new Mock<IConnection>();
+            first.SetupGet(m => m.IdleTime).Returns(TimeSpan.FromMinutes(1));
+            first.SetupGet(m => m.IsDead).Returns(() =>
+            {
+                // Runs once, while the send scans the array that holds only this connection.
+                Interlocked.Exchange(ref armedHook, null)?.Invoke();
+                return Volatile.Read(ref dead);
+            });
+
+            var joined = new Mock<IConnection>().Object;
+            var created = 0;
+            var connectionFactory = new Mock<IConnectionFactory>();
+            connectionFactory
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Interlocked.Increment(ref created) == 1 ? first.Object : joined);
+
+            var pool = CreatePool(connectionFactory: connectionFactory.Object);
+            pool.MinimumSize = 1;
+            pool.MaximumSize = 2;
+            await pool.InitializeAsync().WaitAsync(deadline.Token);
+
+            armedHook = () =>
+            {
+                Interlocked.Increment(ref hookRuns);
+
+                // The send already read IsComplete for this connection, so only a dead connection makes the scan miss it.
+                Volatile.Write(ref dead, true);
+
+                // A connection joins, and the first one is completed and removed as the most idle.
+                var change = Task.Run(async () =>
+                {
+                    await pool.ScaleAsync(1);
+                    await pool.ScaleAsync(-1);
+                });
+                Assert.True(change.Wait(Deadline), "The pool did not change in time.");
+            };
+
+            var sentOn = new ConcurrentBag<IConnection>();
+            var operation = new FakeOperation { SendStarted = sentOn.Add };
+
+            // Act
+
+            var sentImmediately = await pool.TrySendImmediatelyAsync(operation).WaitAsync(deadline.Token);
+
+            // Assert
+
+            Assert.True(sentImmediately);
+            Assert.Equal(1, hookRuns);
+            Assert.Equal(new[] { joined }, sentOn);
+            Assert.Equal(1, pool.Size);
+            Assert.Equal(new[] { joined }, pool.GetConnections());
         }
 
         /// <summary>

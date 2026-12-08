@@ -211,6 +211,12 @@ namespace Couchbase.Core.IO.Connections.Channels
 
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (Volatile.Read(ref _connections).Length == 0)
+            {
+                // No processor reads the queue. Fail at once, so the retry maps the op again on the newest config.
+                ThrowHelper.ThrowSocketNotAvailableException(nameof(ChannelConnectionPool));
+            }
+
             // Note: Because synchronous continuations are enabled, The ChannelConnectionProcessor's work to process items
             // from the queue may take place synchronously on this thread and momentarily block the return of this method.
             // However, this gives us the performance benefit of not queuing the send work on the thread pool. The time
@@ -250,19 +256,26 @@ namespace Couchbase.Core.IO.Connections.Channels
         private IConnection? GetRandomLiveConnection()
         {
             var connections = Volatile.Read(ref _connections);
-            if (connections.Length == 0)
+            while (connections.Length > 0)
             {
-                return null;
-            }
-
-            var start = ArrayExtensions.GetRandomInt32(connections.Length);
-            for (var i = 0; i < connections.Length; i++)
-            {
-                var processor = connections[(start + i) % connections.Length];
-                if (!processor.IsComplete && !processor.Connection.IsDead)
+                var start = ArrayExtensions.GetRandomInt32(connections.Length);
+                for (var i = 0; i < connections.Length; i++)
                 {
-                    return processor.Connection;
+                    var processor = connections[(start + i) % connections.Length];
+                    if (!processor.IsComplete && !processor.Connection.IsDead)
+                    {
+                        return processor.Connection;
+                    }
                 }
+
+                // A connection can join while the scanned ones complete, so scan again when the array changed.
+                var latest = Volatile.Read(ref _connections);
+                if (ReferenceEquals(latest, connections))
+                {
+                    return null;
+                }
+
+                connections = latest;
             }
 
             return null;
