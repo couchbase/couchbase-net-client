@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Logging;
+using Microsoft.Extensions.Logging;
 using Couchbase.UnitTests.Utils;
 using Moq;
 using Xunit;
@@ -147,6 +150,53 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         }
 
         // A published config is shared, so the adapter drops KV for the bucket in its own view only.
+        // NCBC-4446. The network mapping log has a constant template, and tags each host name as system data.
+        [Theory]
+        [InlineData(NetworkResolution.External, "using alternate mapping <sd>internal</sd> to <sd>external</sd>")]
+        [InlineData(NetworkResolution.Default, "using default <sd>internal</sd>")]
+        public void LogNetworkMapping_TagsHostsAsSystemData(string networkResolution, string expected)
+        {
+            var nodeExt = new NodesExt
+            {
+                Hostname = "internal",
+                Services = new Couchbase.Core.Configuration.Server.Services { Mgmt = 8091, Kv = 11210 },
+                AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    ["external"] = new() { Hostname = "external" }
+                }
+            };
+            var bucketConfig = new BucketConfig
+            {
+                Name = "default", NetworkResolution = networkResolution, NodesExt = [nodeExt]
+            };
+            var adapter = new NodeAdapter(new Node { Hostname = "internal:8091" }, nodeExt, bucketConfig);
+            var logger = new ListLogger();
+
+            adapter.LogNetworkMapping(logger, new Redactor(RedactionLevel.Full));
+
+            var entry = Assert.Single(logger.Entries);
+            Assert.Contains(expected, entry.Message);
+            Assert.StartsWith("NetworkResolution [{networkResolution}]", entry.Template);
+        }
+
+        private sealed class ListLogger : ILogger
+        {
+            public List<(string Message, string Template)> Entries { get; } = new();
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception,
+                Func<TState, Exception, string> formatter)
+            {
+                var template = state is IReadOnlyList<KeyValuePair<string, object>> values && values.Count > 0
+                    ? values[values.Count - 1].Value as string
+                    : null;
+                Entries.Add((formatter(state, exception), template));
+            }
+        }
+
         [Fact]
         public void BucketEntryWithNoNode_AdapterHasNoKv_AndTheEntryIsUnchanged()
         {

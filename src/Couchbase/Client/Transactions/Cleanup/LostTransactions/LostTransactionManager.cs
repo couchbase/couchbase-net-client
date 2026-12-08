@@ -54,7 +54,8 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         public void AddCollection(ICouchbaseCollection collection)
         {
             // we need to add _only_ if the collection isn't already being cleaned...
-            _logger.LogInformation($"AddCollection called, currently cleaning {_collectionsToClean.Count} collections");
+            _logger.LogInformation("AddCollection called, currently cleaning {count} collections",
+                _collectionsToClean.Count);
             // We already hold a live collection here, so seed the cache to avoid re-resolving.
             // Force the lazy's Value so the cleaner is actually created.
             var keyspace = new Keyspace(collection);
@@ -91,7 +92,8 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 _logger.LogDebug("Registering configured cleanup collection {keyspace}", keyspace);
                 RegisterCollection(keyspace);
             }
-            _logger.LogDebug($"LostTransactionManager {ClientUuid} started with {_collectionsToClean.Count} collections to be cleaned");
+            _logger.LogDebug("LostTransactionManager {clientUuid} started with {count} collections to be cleaned",
+                ClientUuid, _collectionsToClean.Count);
         }
 
         public void Start()
@@ -123,7 +125,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 try
                 {
                     // now wait for them to all be done....
-                    _logger.LogDebug($"Waiting for {disposeTasks.Count} PerCollectionCleaner tasks to complete");
+                    _logger.LogDebug("Waiting for {count} PerCollectionCleaner tasks to complete", disposeTasks.Count);
                     await Task.WhenAll(disposeTasks).CAF();
                     _logger.LogDebug("All cleanup tasks completed");
                 }

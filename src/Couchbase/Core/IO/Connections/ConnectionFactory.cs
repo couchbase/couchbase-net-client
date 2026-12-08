@@ -239,7 +239,7 @@ namespace Couchbase.Core.IO.Connections
                 (int)_clusterOptions.TcpKeepAliveInterval.TotalSeconds, out string setKeepAliveMessage)
             )
             {
-                _multiplexLogger.LogWarning(setKeepAliveMessage);
+                _multiplexLogger.LogWarning("{message}", setKeepAliveMessage);
             }
 #else
             _multiplexLogger.LogDebug(
@@ -251,7 +251,7 @@ namespace Couchbase.Core.IO.Connections
                 (uint) _clusterOptions.TcpKeepAliveTime.TotalMilliseconds,
                 (uint) _clusterOptions.TcpKeepAliveInterval.TotalMilliseconds, out var setKeepAliveMessage)
             )
-                _multiplexLogger.LogWarning(setKeepAliveMessage);
+                _multiplexLogger.LogWarning("{message}", setKeepAliveMessage);
 #endif
         }
 

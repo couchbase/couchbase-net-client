@@ -94,8 +94,8 @@ namespace Couchbase.Core.Bootstrapping
                             .ConfigureAwait(false)).ToList();
                         if (servers.Any())
                         {
-                            _logger.LogInformation(
-                                $"Successfully retrieved DNS SRV entries: [{_redactor.SystemData(string.Join(",", servers))}]");
+                            _logger.LogInformation("Successfully retrieved DNS SRV entries: [{servers}]",
+                                _redactor.SystemData(string.Join(",", servers)));
                             _clusterOptions.ConnectionStringValue =
                                 new ConnectionString(_clusterOptions.ConnectionStringValue, servers, true, bootstrapUri);
                             bootstrappedFromDnsSrv = true;
@@ -103,7 +103,8 @@ namespace Couchbase.Core.Bootstrapping
                         else
                         {
                             _logger.LogInformation(
-                                $"Bootstrapping: the DNS SRV succeeded, but no records were returned for {bootstrapUri}.");
+                                "Bootstrapping: the DNS SRV succeeded, but no records were returned for {bootstrapUri}.",
+                                _redactor.SystemData(bootstrapUri));
                         }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

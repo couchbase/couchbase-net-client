@@ -84,7 +84,10 @@ internal class GetMultiManager<TSpec, TResult>
                    ["deadline_remaining"] = _deadline - DateTimeOffset.UtcNow
                }))
         {
+            // The callers pass constant templates; this method only forwards them.
+#pragma warning disable CA2254
             _logger.Log(level, msg, args);
+#pragma warning restore CA2254
         }
     }
 

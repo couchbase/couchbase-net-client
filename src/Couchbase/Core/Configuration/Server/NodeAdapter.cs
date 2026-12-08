@@ -1,12 +1,15 @@
 using System;
 using System.Linq;
 using Couchbase.Core.Compatibility;
+using Couchbase.Core.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Core.Configuration.Server
 {
     internal class NodeAdapter
     {
         private string _mappedNodeInfo = string.Empty;
+        private string _networkResolution = string.Empty;
 
         public NodeAdapter()
         {
@@ -29,6 +32,7 @@ namespace Couchbase.Core.Configuration.Server
         {
             ConfigVersion = bucketConfig.ConfigVersion;
             IgnoreRev = bucketConfig.IgnoreRev;
+            _networkResolution = bucketConfig.NetworkResolution;
 
             var node1 = node;
 
@@ -337,6 +341,31 @@ namespace Couchbase.Core.Configuration.Server
         public override string ToString()
         {
             return _mappedNodeInfo;
+        }
+
+        /// <summary>
+        /// Logs the network mapping of the node at Information, with a constant template and the host names tagged
+        /// as system data.
+        /// </summary>
+        internal void LogNetworkMapping(ILogger logger, Redactor redactor)
+        {
+            if (!logger.IsEnabled(LogLevel.Information))
+            {
+                return;
+            }
+
+            if (UseAlternateAddress)
+            {
+                logger.LogInformation(
+                    "NetworkResolution [{networkResolution}] using alternate mapping {canonicalHost} to {host} - rev {configVersion}.",
+                    _networkResolution, redactor.SystemData(CanonicalHostname), redactor.SystemData(Hostname),
+                    ConfigVersion);
+            }
+            else
+            {
+                logger.LogInformation("NetworkResolution [{networkResolution}] using default {host} - rev {configVersion}",
+                    _networkResolution, redactor.SystemData(CanonicalHostname), ConfigVersion);
+            }
         }
     }
 }

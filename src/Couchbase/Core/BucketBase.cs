@@ -270,7 +270,7 @@ namespace Couchbase.Core
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                LogDispose(Redactor.UserData(Name));
+                LogDispose(Redactor.MetaData(Name));
                 foreach (var node in Nodes.Clear())
                 {
                     node.Dispose();
