@@ -13,7 +13,7 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         public NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig)
-            : this(node, nodeExt, bucketConfig, keepKv: false)
+            : this(node, nodeExt, bucketConfig, NodeAdapterKv.Default)
         {
         }
 
@@ -23,9 +23,8 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="node">The nodes entry of the host, or null.</param>
         /// <param name="nodeExt">The nodesExt entry of the host, or null.</param>
         /// <param name="bucketConfig">The config of the entry.</param>
-        /// <param name="keepKv">When true, the adapter keeps the KV ports of a bucket config entry that has no
-        /// nodes entry. The cluster node list uses this, as that host runs the KV service.</param>
-        internal NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig, bool keepKv)
+        /// <param name="kv">What the adapter does with the KV ports of the nodesExt entry.</param>
+        internal NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig, NodeAdapterKv kv)
         {
             ConfigVersion = bucketConfig.ConfigVersion;
             IgnoreRev = bucketConfig.IgnoreRev;
@@ -55,7 +54,9 @@ namespace Couchbase.Core.Configuration.Server
                 ConfigureServicePorts(services);
 
                 // if not using alternate network and node is null
-                if (!keepKv && !UseAlternateNetwork(nodeExt, bucketConfig) && node == null && !bucketConfig.IsGlobal)
+                if (kv == NodeAdapterKv.Drop ||
+                    (kv == NodeAdapterKv.Default && !UseAlternateNetwork(nodeExt, bucketConfig) && node == null &&
+                     !bucketConfig.IsGlobal))
                 {
                     // if using nodeExt and node is null, the KV service may not be available yet and should be disabled (set to 0)
                     // this prevents the server's data service being marked as active before it is ready
@@ -338,6 +339,29 @@ namespace Couchbase.Core.Configuration.Server
         {
             return _mappedNodeInfo;
         }
+    }
+
+    /// <summary>
+    /// What a <see cref="NodeAdapter"/> does with the KV ports of its nodesExt entry.
+    /// </summary>
+    internal enum NodeAdapterKv
+    {
+        /// <summary>
+        /// Drop the KV ports of an entry with no nodes entry, unless the config is global or uses an alternate
+        /// network.
+        /// </summary>
+        Default,
+
+        /// <summary>
+        /// Keep the KV ports. The cluster node list uses this, as the host runs the KV service.
+        /// </summary>
+        Keep,
+
+        /// <summary>
+        /// Drop the KV ports on every network. A bucket config uses this for an entry past the end of its nodes
+        /// list (RFC 48), as that host does not hold the bucket.
+        /// </summary>
+        Drop
     }
 }
 

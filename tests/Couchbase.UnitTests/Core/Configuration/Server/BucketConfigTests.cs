@@ -254,7 +254,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 new Mock<ILogger<KvConnectionInitializer>>().Object);
 
         [Fact]
-        public void When_NodesExt_Contains_Evicted_Node_It_Is_Removed()
+        public void When_NodesExt_Contains_Evicted_Node_It_Has_No_Kv()
         {
             //Arrange
 
@@ -269,7 +269,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
 
                 //Assert
 
-                Assert.Equal(3, nodes.Count);
+                // NCBC-2422: the evicted node is last in nodesExt, past the end of nodes (RFC 48).
+                Assert.Equal(4, nodes.Count);
+                Assert.Equal([true, true, true, false], nodes.ConvertAll(node => node.IsKvNode));
+                Assert.Equal("10.143.194.102", nodes[3].Hostname);
                 Assert.Equal(originalExtCount, config.NodesExt.Count);
             }
         }

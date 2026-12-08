@@ -123,17 +123,16 @@ namespace Couchbase.Core.Configuration.Server
                 nodeAdapters.AddRange(nodes!.Select(t => new NodeAdapter(t, null, bucketConfig)));
             else if (nodesExt.Count > nodes?.Count && nodes?.Count > 0)
             {
-                //In certain cases the server will return an evicted node at the end of the NodesExt list
-                //we filter that list to ensure parity between Nodes and NodesExt - see NCBC-2422 for details
-                var nodesExtFiltered = nodesExt.Where(ext => nodes.Count == 0
-                                                             || ext.Services.Kv <= 0
-                                                             || nodes.Any(n => n.Hostname.Contains(ext.Hostname)));
-
-                //create the adapters list - if node exists, it should pair with its equiv nodeExt
-                foreach (var ext in nodesExtFiltered)
+                // RFC 48: only the nodesExt entries that pair by index with nodes host the bucket. The server lists
+                // the nodes of the bucket first, then the other nodes of the cluster, for example a node that joins
+                // or leaves in a rebalance (NCBC-2422). Such an entry keeps its other services but has no KV for the
+                // bucket. A host name match is not used: "10.0.0.1" is a substring of "10.0.0.10:8091", and on a
+                // shared host every entry matches.
+                for (var i = 0; i < nodesExt.Count; i++)
                 {
-                    var node = nodes.FirstOrDefault(x => x.Hostname.Contains(ext.Hostname));
-                    nodeAdapters.Add(new NodeAdapter(node, ext, bucketConfig));
+                    nodeAdapters.Add(i < nodes.Count
+                        ? new NodeAdapter(nodes[i], nodesExt[i], bucketConfig)
+                        : new NodeAdapter(null, nodesExt[i], bucketConfig, NodeAdapterKv.Drop));
                 }
             }
             else
@@ -166,35 +165,17 @@ namespace Couchbase.Core.Configuration.Server
                 return bucketConfig.GetNodes();
             }
 
-            var pairByIndex = nodes?.Count == nodesExt.Count;
             var nodeAdapters = new List<NodeAdapter>(nodesExt.Count);
             for (var i = 0; i < nodesExt.Count; i++)
             {
                 var ext = nodesExt[i];
-                // The same pairing as GetNodes, as the adapter reads the host of the node when nodesExt has none.
-                var node = pairByIndex ? nodes![i] : FindNode(nodes, ext.Hostname);
-                nodeAdapters.Add(new NodeAdapter(node, ext, bucketConfig, keepKv: true));
+                // The same index pairing as GetNodes (RFC 48), as the adapter reads the host of the node when
+                // nodesExt has none.
+                var node = i < (nodes?.Count ?? 0) ? nodes![i] : null;
+                nodeAdapters.Add(new NodeAdapter(node, ext, bucketConfig, NodeAdapterKv.Keep));
             }
 
             return nodeAdapters;
-        }
-
-        private static Node? FindNode(List<Node>? nodes, string? hostname)
-        {
-            if (nodes is null || hostname is null)
-            {
-                return null;
-            }
-
-            foreach (var node in nodes)
-            {
-                if (node.Hostname.Contains(hostname))
-                {
-                    return node;
-                }
-            }
-
-            return null;
         }
 
         public static ClusterCapabilities GetClusterCapabilities(this BucketConfig config)
