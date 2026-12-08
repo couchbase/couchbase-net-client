@@ -1529,7 +1529,7 @@ namespace Couchbase.UnitTests.Core
 
             public ClusterContext Context { get; }
 
-            public Mock<ILogger<ClusterContext>> Logger { get; } = new();
+            public Mock<ILogger<BucketOpener>> Logger { get; } = new();
 
             public Mock<IConfigHandler> ConfigHandler { get; } = new();
 
