@@ -26,66 +26,86 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           string.Concat(
             "Ci5jb3VjaGJhc2UvYWRtaW4vY29sbGVjdGlvbi92MS9jb2xsZWN0aW9uLnBy",
             "b3RvEh1jb3VjaGJhc2UuYWRtaW4uY29sbGVjdGlvbi52MSItChZMaXN0Q29s",
-            "bGVjdGlvbnNSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJIqQCChdMaXN0",
+            "bGVjdGlvbnNSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJIoEDChdMaXN0",
             "Q29sbGVjdGlvbnNSZXNwb25zZRJMCgZzY29wZXMYASADKAsyPC5jb3VjaGJh",
             "c2UuYWRtaW4uY29sbGVjdGlvbi52MS5MaXN0Q29sbGVjdGlvbnNSZXNwb25z",
-            "ZS5TY29wZRpMCgpDb2xsZWN0aW9uEgwKBG5hbWUYASABKAkSHAoPbWF4X2V4",
-            "cGlyeV9zZWNzGAIgASgNSACIAQFCEgoQX21heF9leHBpcnlfc2VjcxptCgVT",
-            "Y29wZRIMCgRuYW1lGAEgASgJElYKC2NvbGxlY3Rpb25zGAIgAygLMkEuY291",
-            "Y2hiYXNlLmFkbWluLmNvbGxlY3Rpb24udjEuTGlzdENvbGxlY3Rpb25zUmVz",
-            "cG9uc2UuQ29sbGVjdGlvbiI9ChJDcmVhdGVTY29wZVJlcXVlc3QSEwoLYnVj",
-            "a2V0X25hbWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEoCSIVChNDcmVhdGVT",
-            "Y29wZVJlc3BvbnNlIj0KEkRlbGV0ZVNjb3BlUmVxdWVzdBITCgtidWNrZXRf",
-            "bmFtZRgBIAEoCRISCgpzY29wZV9uYW1lGAIgASgJIhUKE0RlbGV0ZVNjb3Bl",
-            "UmVzcG9uc2UijQEKF0NyZWF0ZUNvbGxlY3Rpb25SZXF1ZXN0EhMKC2J1Y2tl",
-            "dF9uYW1lGAEgASgJEhIKCnNjb3BlX25hbWUYAiABKAkSFwoPY29sbGVjdGlv",
-            "bl9uYW1lGAMgASgJEhwKD21heF9leHBpcnlfc2VjcxgEIAEoDUgAiAEBQhIK",
-            "EF9tYXhfZXhwaXJ5X3NlY3MiGgoYQ3JlYXRlQ29sbGVjdGlvblJlc3BvbnNl",
-            "IlsKF0RlbGV0ZUNvbGxlY3Rpb25SZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEg",
-            "ASgJEhIKCnNjb3BlX25hbWUYAiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMg",
-            "ASgJIhoKGERlbGV0ZUNvbGxlY3Rpb25SZXNwb25zZTKdBQoWQ29sbGVjdGlv",
-            "bkFkbWluU2VydmljZRKCAQoPTGlzdENvbGxlY3Rpb25zEjUuY291Y2hiYXNl",
-            "LmFkbWluLmNvbGxlY3Rpb24udjEuTGlzdENvbGxlY3Rpb25zUmVxdWVzdBo2",
-            "LmNvdWNoYmFzZS5hZG1pbi5jb2xsZWN0aW9uLnYxLkxpc3RDb2xsZWN0aW9u",
-            "c1Jlc3BvbnNlIgASdgoLQ3JlYXRlU2NvcGUSMS5jb3VjaGJhc2UuYWRtaW4u",
-            "Y29sbGVjdGlvbi52MS5DcmVhdGVTY29wZVJlcXVlc3QaMi5jb3VjaGJhc2Uu",
-            "YWRtaW4uY29sbGVjdGlvbi52MS5DcmVhdGVTY29wZVJlc3BvbnNlIgASdgoL",
-            "RGVsZXRlU2NvcGUSMS5jb3VjaGJhc2UuYWRtaW4uY29sbGVjdGlvbi52MS5E",
-            "ZWxldGVTY29wZVJlcXVlc3QaMi5jb3VjaGJhc2UuYWRtaW4uY29sbGVjdGlv",
-            "bi52MS5EZWxldGVTY29wZVJlc3BvbnNlIgAShQEKEENyZWF0ZUNvbGxlY3Rp",
-            "b24SNi5jb3VjaGJhc2UuYWRtaW4uY29sbGVjdGlvbi52MS5DcmVhdGVDb2xs",
-            "ZWN0aW9uUmVxdWVzdBo3LmNvdWNoYmFzZS5hZG1pbi5jb2xsZWN0aW9uLnYx",
-            "LkNyZWF0ZUNvbGxlY3Rpb25SZXNwb25zZSIAEoUBChBEZWxldGVDb2xsZWN0",
-            "aW9uEjYuY291Y2hiYXNlLmFkbWluLmNvbGxlY3Rpb24udjEuRGVsZXRlQ29s",
-            "bGVjdGlvblJlcXVlc3QaNy5jb3VjaGJhc2UuYWRtaW4uY29sbGVjdGlvbi52",
-            "MS5EZWxldGVDb2xsZWN0aW9uUmVzcG9uc2UiAEKvAgo1Y29tLmNvdWNoYmFz",
-            "ZS5jbGllbnQucHJvdG9zdGVsbGFyLmFkbWluLmNvbGxlY3Rpb24udjFQAVpU",
-            "Z2l0aHViLmNvbS9jb3VjaGJhc2UvZ29wcm90b3N0ZWxsYXIvZ2VucHJvdG8v",
-            "YWRtaW5fY29sbGVjdGlvbl92MTthZG1pbl9jb2xsZWN0aW9uX3YxqgIqQ291",
-            "Y2hiYXNlLlByb3Rvc3RlbGxhci5BZG1pbi5Db2xsZWN0aW9uLlYxygI0Q291",
-            "Y2hiYXNlXFByb3Rvc3RlbGxhclxHZW5lcmF0ZWRcQWRtaW5cQ29sbGVjdGlv",
-            "blxWMeoCOUNvdWNoYmFzZTo6UHJvdG9zdGVsbGFyOjpHZW5lcmF0ZWQ6OkFk",
-            "bWluOjpDb2xsZWN0aW9uOjpWMWIGcHJvdG8z"));
+            "ZS5TY29wZRIUCgxtYW5pZmVzdF91aWQYAiABKAQakgEKCkNvbGxlY3Rpb24S",
+            "DAoEbmFtZRgBIAEoCRIcCg9tYXhfZXhwaXJ5X3NlY3MYAiABKA1IAIgBARIm",
+            "ChloaXN0b3J5X3JldGVudGlvbl9lbmFibGVkGAMgASgISAGIAQFCEgoQX21h",
+            "eF9leHBpcnlfc2Vjc0IcChpfaGlzdG9yeV9yZXRlbnRpb25fZW5hYmxlZBpt",
+            "CgVTY29wZRIMCgRuYW1lGAEgASgJElYKC2NvbGxlY3Rpb25zGAIgAygLMkEu",
+            "Y291Y2hiYXNlLmFkbWluLmNvbGxlY3Rpb24udjEuTGlzdENvbGxlY3Rpb25z",
+            "UmVzcG9uc2UuQ29sbGVjdGlvbiI9ChJDcmVhdGVTY29wZVJlcXVlc3QSEwoL",
+            "YnVja2V0X25hbWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEoCSIrChNDcmVh",
+            "dGVTY29wZVJlc3BvbnNlEhQKDG1hbmlmZXN0X3VpZBgBIAEoBCI9ChJEZWxl",
+            "dGVTY29wZVJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoKc2NvcGVf",
+            "bmFtZRgCIAEoCSIrChNEZWxldGVTY29wZVJlc3BvbnNlEhQKDG1hbmlmZXN0",
+            "X3VpZBgBIAEoBCLTAQoXQ3JlYXRlQ29sbGVjdGlvblJlcXVlc3QSEwoLYnVj",
+            "a2V0X25hbWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0",
+            "aW9uX25hbWUYAyABKAkSHAoPbWF4X2V4cGlyeV9zZWNzGAQgASgNSACIAQES",
+            "JgoZaGlzdG9yeV9yZXRlbnRpb25fZW5hYmxlZBgFIAEoCEgBiAEBQhIKEF9t",
+            "YXhfZXhwaXJ5X3NlY3NCHAoaX2hpc3RvcnlfcmV0ZW50aW9uX2VuYWJsZWQi",
+            "MAoYQ3JlYXRlQ29sbGVjdGlvblJlc3BvbnNlEhQKDG1hbmlmZXN0X3VpZBgB",
+            "IAEoBCLTAQoXVXBkYXRlQ29sbGVjdGlvblJlcXVlc3QSEwoLYnVja2V0X25h",
+            "bWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25h",
+            "bWUYAyABKAkSHAoPbWF4X2V4cGlyeV9zZWNzGAQgASgNSACIAQESJgoZaGlz",
+            "dG9yeV9yZXRlbnRpb25fZW5hYmxlZBgFIAEoCEgBiAEBQhIKEF9tYXhfZXhw",
+            "aXJ5X3NlY3NCHAoaX2hpc3RvcnlfcmV0ZW50aW9uX2VuYWJsZWQiMAoYVXBk",
+            "YXRlQ29sbGVjdGlvblJlc3BvbnNlEhQKDG1hbmlmZXN0X3VpZBgBIAEoBCJb",
+            "ChdEZWxldGVDb2xsZWN0aW9uUmVxdWVzdBITCgtidWNrZXRfbmFtZRgBIAEo",
+            "CRISCgpzY29wZV9uYW1lGAIgASgJEhcKD2NvbGxlY3Rpb25fbmFtZRgDIAEo",
+            "CSIwChhEZWxldGVDb2xsZWN0aW9uUmVzcG9uc2USFAoMbWFuaWZlc3RfdWlk",
+            "GAEgASgEMqUGChZDb2xsZWN0aW9uQWRtaW5TZXJ2aWNlEoIBCg9MaXN0Q29s",
+            "bGVjdGlvbnMSNS5jb3VjaGJhc2UuYWRtaW4uY29sbGVjdGlvbi52MS5MaXN0",
+            "Q29sbGVjdGlvbnNSZXF1ZXN0GjYuY291Y2hiYXNlLmFkbWluLmNvbGxlY3Rp",
+            "b24udjEuTGlzdENvbGxlY3Rpb25zUmVzcG9uc2UiABJ2CgtDcmVhdGVTY29w",
+            "ZRIxLmNvdWNoYmFzZS5hZG1pbi5jb2xsZWN0aW9uLnYxLkNyZWF0ZVNjb3Bl",
+            "UmVxdWVzdBoyLmNvdWNoYmFzZS5hZG1pbi5jb2xsZWN0aW9uLnYxLkNyZWF0",
+            "ZVNjb3BlUmVzcG9uc2UiABJ2CgtEZWxldGVTY29wZRIxLmNvdWNoYmFzZS5h",
+            "ZG1pbi5jb2xsZWN0aW9uLnYxLkRlbGV0ZVNjb3BlUmVxdWVzdBoyLmNvdWNo",
+            "YmFzZS5hZG1pbi5jb2xsZWN0aW9uLnYxLkRlbGV0ZVNjb3BlUmVzcG9uc2Ui",
+            "ABKFAQoQQ3JlYXRlQ29sbGVjdGlvbhI2LmNvdWNoYmFzZS5hZG1pbi5jb2xs",
+            "ZWN0aW9uLnYxLkNyZWF0ZUNvbGxlY3Rpb25SZXF1ZXN0GjcuY291Y2hiYXNl",
+            "LmFkbWluLmNvbGxlY3Rpb24udjEuQ3JlYXRlQ29sbGVjdGlvblJlc3BvbnNl",
+            "IgAShQEKEFVwZGF0ZUNvbGxlY3Rpb24SNi5jb3VjaGJhc2UuYWRtaW4uY29s",
+            "bGVjdGlvbi52MS5VcGRhdGVDb2xsZWN0aW9uUmVxdWVzdBo3LmNvdWNoYmFz",
+            "ZS5hZG1pbi5jb2xsZWN0aW9uLnYxLlVwZGF0ZUNvbGxlY3Rpb25SZXNwb25z",
+            "ZSIAEoUBChBEZWxldGVDb2xsZWN0aW9uEjYuY291Y2hiYXNlLmFkbWluLmNv",
+            "bGxlY3Rpb24udjEuRGVsZXRlQ29sbGVjdGlvblJlcXVlc3QaNy5jb3VjaGJh",
+            "c2UuYWRtaW4uY29sbGVjdGlvbi52MS5EZWxldGVDb2xsZWN0aW9uUmVzcG9u",
+            "c2UiAEKvAgo1Y29tLmNvdWNoYmFzZS5jbGllbnQucHJvdG9zdGVsbGFyLmFk",
+            "bWluLmNvbGxlY3Rpb24udjFQAVpUZ2l0aHViLmNvbS9jb3VjaGJhc2UvZ29w",
+            "cm90b3N0ZWxsYXIvZ2VucHJvdG8vYWRtaW5fY29sbGVjdGlvbl92MTthZG1p",
+            "bl9jb2xsZWN0aW9uX3YxqgIqQ291Y2hiYXNlLlByb3Rvc3RlbGxhci5BZG1p",
+            "bi5Db2xsZWN0aW9uLlYxygI0Q291Y2hiYXNlXFByb3Rvc3RlbGxhclxHZW5l",
+            "cmF0ZWRcQWRtaW5cQ29sbGVjdGlvblxWMeoCOUNvdWNoYmFzZTo6UHJvdG9z",
+            "dGVsbGFyOjpHZW5lcmF0ZWQ6OkFkbWluOjpDb2xsZWN0aW9uOjpWMWIGcHJv",
+            "dG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsRequest), global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsRequest.Parser, new[]{ "BucketName" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse), global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Parser, new[]{ "Scopes" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Types.Collection), global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Types.Collection.Parser, new[]{ "Name", "MaxExpirySecs" }, new[]{ "MaxExpirySecs" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse), global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Parser, new[]{ "Scopes", "ManifestUid" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Types.Collection), global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Types.Collection.Parser, new[]{ "Name", "MaxExpirySecs", "HistoryRetentionEnabled" }, new[]{ "MaxExpirySecs", "HistoryRetentionEnabled" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Types.Scope), global::Couchbase.Protostellar.Admin.Collection.V1.ListCollectionsResponse.Types.Scope.Parser, new[]{ "Name", "Collections" }, null, null, null, null)}),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.CreateScopeRequest), global::Couchbase.Protostellar.Admin.Collection.V1.CreateScopeRequest.Parser, new[]{ "BucketName", "ScopeName" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.CreateScopeResponse), global::Couchbase.Protostellar.Admin.Collection.V1.CreateScopeResponse.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.CreateScopeResponse), global::Couchbase.Protostellar.Admin.Collection.V1.CreateScopeResponse.Parser, new[]{ "ManifestUid" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.DeleteScopeRequest), global::Couchbase.Protostellar.Admin.Collection.V1.DeleteScopeRequest.Parser, new[]{ "BucketName", "ScopeName" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.DeleteScopeResponse), global::Couchbase.Protostellar.Admin.Collection.V1.DeleteScopeResponse.Parser, null, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionRequest), global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName", "MaxExpirySecs" }, new[]{ "MaxExpirySecs" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionResponse), global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionResponse.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.DeleteScopeResponse), global::Couchbase.Protostellar.Admin.Collection.V1.DeleteScopeResponse.Parser, new[]{ "ManifestUid" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionRequest), global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName", "MaxExpirySecs", "HistoryRetentionEnabled" }, new[]{ "MaxExpirySecs", "HistoryRetentionEnabled" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionResponse), global::Couchbase.Protostellar.Admin.Collection.V1.CreateCollectionResponse.Parser, new[]{ "ManifestUid" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.UpdateCollectionRequest), global::Couchbase.Protostellar.Admin.Collection.V1.UpdateCollectionRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName", "MaxExpirySecs", "HistoryRetentionEnabled" }, new[]{ "MaxExpirySecs", "HistoryRetentionEnabled" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.UpdateCollectionResponse), global::Couchbase.Protostellar.Admin.Collection.V1.UpdateCollectionResponse.Parser, new[]{ "ManifestUid" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.DeleteCollectionRequest), global::Couchbase.Protostellar.Admin.Collection.V1.DeleteCollectionRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.DeleteCollectionResponse), global::Couchbase.Protostellar.Admin.Collection.V1.DeleteCollectionResponse.Parser, null, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Admin.Collection.V1.DeleteCollectionResponse), global::Couchbase.Protostellar.Admin.Collection.V1.DeleteCollectionResponse.Parser, new[]{ "ManifestUid" }, null, null, null, null)
           }));
     }
     #endregion
 
   }
   #region Messages
+  /// <summary>
+  /// ListCollectionsRequest requests all scopes and collections in a bucket.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ListCollectionsRequest : pb::IMessage<ListCollectionsRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -284,6 +304,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// ListCollectionsResponse contains the scope/collection hierarchy.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ListCollectionsResponse : pb::IMessage<ListCollectionsResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -320,6 +343,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ListCollectionsResponse(ListCollectionsResponse other) : this() {
       scopes_ = other.scopes_.Clone();
+      manifestUid_ = other.manifestUid_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -340,6 +364,22 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       get { return scopes_; }
     }
 
+    /// <summary>Field number for the "manifest_uid" field.</summary>
+    public const int ManifestUidFieldNumber = 2;
+    private ulong manifestUid_;
+    /// <summary>
+    /// The unique identifier for the current collection manifest version.
+    /// Incremented on each scope/collection mutation.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong ManifestUid {
+      get { return manifestUid_; }
+      set {
+        manifestUid_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -356,6 +396,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
         return true;
       }
       if(!scopes_.Equals(other.scopes_)) return false;
+      if (ManifestUid != other.ManifestUid) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -364,6 +405,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     public override int GetHashCode() {
       int hash = 1;
       hash ^= scopes_.GetHashCode();
+      if (ManifestUid != 0UL) hash ^= ManifestUid.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -383,6 +425,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       output.WriteRawMessage(this);
     #else
       scopes_.WriteTo(output, _repeated_scopes_codec);
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(16);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -394,6 +440,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
       scopes_.WriteTo(ref output, _repeated_scopes_codec);
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(16);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -405,6 +455,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     public int CalculateSize() {
       int size = 0;
       size += scopes_.CalculateSize(_repeated_scopes_codec);
+      if (ManifestUid != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(ManifestUid);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -418,6 +471,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
         return;
       }
       scopes_.Add(other.scopes_);
+      if (other.ManifestUid != 0UL) {
+        ManifestUid = other.ManifestUid;
+      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -439,6 +495,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
             break;
           case 10: {
             scopes_.AddEntriesFrom(input, _repeated_scopes_codec);
+            break;
+          }
+          case 16: {
+            ManifestUid = input.ReadUInt64();
             break;
           }
         }
@@ -464,6 +524,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
             scopes_.AddEntriesFrom(ref input, _repeated_scopes_codec);
             break;
           }
+          case 16: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     }
@@ -474,6 +538,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Collection describes a single collection within a scope.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Collection : pb::IMessage<Collection>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -513,6 +580,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           _hasBits0 = other._hasBits0;
           name_ = other.name_;
           maxExpirySecs_ = other.maxExpirySecs_;
+          historyRetentionEnabled_ = other.historyRetentionEnabled_;
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -539,6 +607,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
         private readonly static uint MaxExpirySecsDefaultValue = 0;
 
         private uint maxExpirySecs_;
+        /// <summary>
+        /// Maximum document expiry in seconds. 0 means no maximum.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public uint MaxExpirySecs {
@@ -561,6 +632,36 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           _hasBits0 &= ~1;
         }
 
+        /// <summary>Field number for the "history_retention_enabled" field.</summary>
+        public const int HistoryRetentionEnabledFieldNumber = 3;
+        private readonly static bool HistoryRetentionEnabledDefaultValue = false;
+
+        private bool historyRetentionEnabled_;
+        /// <summary>
+        /// Whether change history retention is enabled for this collection.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HistoryRetentionEnabled {
+          get { if ((_hasBits0 & 2) != 0) { return historyRetentionEnabled_; } else { return HistoryRetentionEnabledDefaultValue; } }
+          set {
+            _hasBits0 |= 2;
+            historyRetentionEnabled_ = value;
+          }
+        }
+        /// <summary>Gets whether the "history_retention_enabled" field is set</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool HasHistoryRetentionEnabled {
+          get { return (_hasBits0 & 2) != 0; }
+        }
+        /// <summary>Clears the value of the "history_retention_enabled" field</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public void ClearHistoryRetentionEnabled() {
+          _hasBits0 &= ~2;
+        }
+
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public override bool Equals(object other) {
@@ -578,6 +679,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           }
           if (Name != other.Name) return false;
           if (MaxExpirySecs != other.MaxExpirySecs) return false;
+          if (HistoryRetentionEnabled != other.HistoryRetentionEnabled) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -587,6 +689,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           int hash = 1;
           if (Name.Length != 0) hash ^= Name.GetHashCode();
           if (HasMaxExpirySecs) hash ^= MaxExpirySecs.GetHashCode();
+          if (HasHistoryRetentionEnabled) hash ^= HistoryRetentionEnabled.GetHashCode();
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -613,6 +716,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
             output.WriteRawTag(16);
             output.WriteUInt32(MaxExpirySecs);
           }
+          if (HasHistoryRetentionEnabled) {
+            output.WriteRawTag(24);
+            output.WriteBool(HistoryRetentionEnabled);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(output);
           }
@@ -631,6 +738,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
             output.WriteRawTag(16);
             output.WriteUInt32(MaxExpirySecs);
           }
+          if (HasHistoryRetentionEnabled) {
+            output.WriteRawTag(24);
+            output.WriteBool(HistoryRetentionEnabled);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(ref output);
           }
@@ -646,6 +757,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           }
           if (HasMaxExpirySecs) {
             size += 1 + pb::CodedOutputStream.ComputeUInt32Size(MaxExpirySecs);
+          }
+          if (HasHistoryRetentionEnabled) {
+            size += 1 + 1;
           }
           if (_unknownFields != null) {
             size += _unknownFields.CalculateSize();
@@ -664,6 +778,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           }
           if (other.HasMaxExpirySecs) {
             MaxExpirySecs = other.MaxExpirySecs;
+          }
+          if (other.HasHistoryRetentionEnabled) {
+            HistoryRetentionEnabled = other.HistoryRetentionEnabled;
           }
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
@@ -690,6 +807,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
               }
               case 16: {
                 MaxExpirySecs = input.ReadUInt32();
+                break;
+              }
+              case 24: {
+                HistoryRetentionEnabled = input.ReadBool();
                 break;
               }
             }
@@ -719,6 +840,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
                 MaxExpirySecs = input.ReadUInt32();
                 break;
               }
+              case 24: {
+                HistoryRetentionEnabled = input.ReadBool();
+                break;
+              }
             }
           }
         }
@@ -726,6 +851,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
       }
 
+      /// <summary>
+      /// Scope describes a scope and its collections.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Scope : pb::IMessage<Scope>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -955,6 +1083,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// CreateScopeRequest creates a new scope.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateScopeRequest : pb::IMessage<CreateScopeRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1190,6 +1321,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// CreateScopeResponse returns the new manifest version.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateScopeResponse : pb::IMessage<CreateScopeResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1225,6 +1359,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public CreateScopeResponse(CreateScopeResponse other) : this() {
+      manifestUid_ = other.manifestUid_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1232,6 +1367,18 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public CreateScopeResponse Clone() {
       return new CreateScopeResponse(this);
+    }
+
+    /// <summary>Field number for the "manifest_uid" field.</summary>
+    public const int ManifestUidFieldNumber = 1;
+    private ulong manifestUid_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong ManifestUid {
+      get { return manifestUid_; }
+      set {
+        manifestUid_ = value;
+      }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1249,6 +1396,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       if (ReferenceEquals(other, this)) {
         return true;
       }
+      if (ManifestUid != other.ManifestUid) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1256,6 +1404,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
+      if (ManifestUid != 0UL) hash ^= ManifestUid.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1274,6 +1423,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1284,6 +1437,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1294,6 +1451,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
+      if (ManifestUid != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(ManifestUid);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1305,6 +1465,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     public void MergeFrom(CreateScopeResponse other) {
       if (other == null) {
         return;
+      }
+      if (other.ManifestUid != 0UL) {
+        ManifestUid = other.ManifestUid;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1325,6 +1488,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     #endif
@@ -1344,6 +1511,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     }
@@ -1351,6 +1522,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteScopeRequest deletes a scope and all its collections.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteScopeRequest : pb::IMessage<DeleteScopeRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1586,6 +1760,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteScopeResponse returns the new manifest version.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteScopeResponse : pb::IMessage<DeleteScopeResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1621,6 +1798,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public DeleteScopeResponse(DeleteScopeResponse other) : this() {
+      manifestUid_ = other.manifestUid_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1628,6 +1806,18 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public DeleteScopeResponse Clone() {
       return new DeleteScopeResponse(this);
+    }
+
+    /// <summary>Field number for the "manifest_uid" field.</summary>
+    public const int ManifestUidFieldNumber = 1;
+    private ulong manifestUid_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong ManifestUid {
+      get { return manifestUid_; }
+      set {
+        manifestUid_ = value;
+      }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1645,6 +1835,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       if (ReferenceEquals(other, this)) {
         return true;
       }
+      if (ManifestUid != other.ManifestUid) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1652,6 +1843,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
+      if (ManifestUid != 0UL) hash ^= ManifestUid.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1670,6 +1862,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1680,6 +1876,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1690,6 +1890,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
+      if (ManifestUid != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(ManifestUid);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1701,6 +1904,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     public void MergeFrom(DeleteScopeResponse other) {
       if (other == null) {
         return;
+      }
+      if (other.ManifestUid != 0UL) {
+        ManifestUid = other.ManifestUid;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1721,6 +1927,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     #endif
@@ -1740,6 +1950,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     }
@@ -1747,6 +1961,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// CreateCollectionRequest creates a new collection within a scope.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateCollectionRequest : pb::IMessage<CreateCollectionRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1788,6 +2005,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       scopeName_ = other.scopeName_;
       collectionName_ = other.collectionName_;
       maxExpirySecs_ = other.maxExpirySecs_;
+      historyRetentionEnabled_ = other.historyRetentionEnabled_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1795,6 +2013,594 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public CreateCollectionRequest Clone() {
       return new CreateCollectionRequest(this);
+    }
+
+    /// <summary>Field number for the "bucket_name" field.</summary>
+    public const int BucketNameFieldNumber = 1;
+    private string bucketName_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string BucketName {
+      get { return bucketName_; }
+      set {
+        bucketName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "scope_name" field.</summary>
+    public const int ScopeNameFieldNumber = 2;
+    private string scopeName_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string ScopeName {
+      get { return scopeName_; }
+      set {
+        scopeName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "collection_name" field.</summary>
+    public const int CollectionNameFieldNumber = 3;
+    private string collectionName_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string CollectionName {
+      get { return collectionName_; }
+      set {
+        collectionName_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "max_expiry_secs" field.</summary>
+    public const int MaxExpirySecsFieldNumber = 4;
+    private readonly static uint MaxExpirySecsDefaultValue = 0;
+
+    private uint maxExpirySecs_;
+    /// <summary>
+    /// Maximum document expiry in seconds for this collection.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint MaxExpirySecs {
+      get { if ((_hasBits0 & 1) != 0) { return maxExpirySecs_; } else { return MaxExpirySecsDefaultValue; } }
+      set {
+        _hasBits0 |= 1;
+        maxExpirySecs_ = value;
+      }
+    }
+    /// <summary>Gets whether the "max_expiry_secs" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasMaxExpirySecs {
+      get { return (_hasBits0 & 1) != 0; }
+    }
+    /// <summary>Clears the value of the "max_expiry_secs" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearMaxExpirySecs() {
+      _hasBits0 &= ~1;
+    }
+
+    /// <summary>Field number for the "history_retention_enabled" field.</summary>
+    public const int HistoryRetentionEnabledFieldNumber = 5;
+    private readonly static bool HistoryRetentionEnabledDefaultValue = false;
+
+    private bool historyRetentionEnabled_;
+    /// <summary>
+    /// Whether to enable change history retention.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HistoryRetentionEnabled {
+      get { if ((_hasBits0 & 2) != 0) { return historyRetentionEnabled_; } else { return HistoryRetentionEnabledDefaultValue; } }
+      set {
+        _hasBits0 |= 2;
+        historyRetentionEnabled_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_enabled" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionEnabled {
+      get { return (_hasBits0 & 2) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_enabled" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionEnabled() {
+      _hasBits0 &= ~2;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as CreateCollectionRequest);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(CreateCollectionRequest other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (BucketName != other.BucketName) return false;
+      if (ScopeName != other.ScopeName) return false;
+      if (CollectionName != other.CollectionName) return false;
+      if (MaxExpirySecs != other.MaxExpirySecs) return false;
+      if (HistoryRetentionEnabled != other.HistoryRetentionEnabled) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (BucketName.Length != 0) hash ^= BucketName.GetHashCode();
+      if (ScopeName.Length != 0) hash ^= ScopeName.GetHashCode();
+      if (CollectionName.Length != 0) hash ^= CollectionName.GetHashCode();
+      if (HasMaxExpirySecs) hash ^= MaxExpirySecs.GetHashCode();
+      if (HasHistoryRetentionEnabled) hash ^= HistoryRetentionEnabled.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (BucketName.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(BucketName);
+      }
+      if (ScopeName.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(ScopeName);
+      }
+      if (CollectionName.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(CollectionName);
+      }
+      if (HasMaxExpirySecs) {
+        output.WriteRawTag(32);
+        output.WriteUInt32(MaxExpirySecs);
+      }
+      if (HasHistoryRetentionEnabled) {
+        output.WriteRawTag(40);
+        output.WriteBool(HistoryRetentionEnabled);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (BucketName.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(BucketName);
+      }
+      if (ScopeName.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteString(ScopeName);
+      }
+      if (CollectionName.Length != 0) {
+        output.WriteRawTag(26);
+        output.WriteString(CollectionName);
+      }
+      if (HasMaxExpirySecs) {
+        output.WriteRawTag(32);
+        output.WriteUInt32(MaxExpirySecs);
+      }
+      if (HasHistoryRetentionEnabled) {
+        output.WriteRawTag(40);
+        output.WriteBool(HistoryRetentionEnabled);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (BucketName.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(BucketName);
+      }
+      if (ScopeName.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(ScopeName);
+      }
+      if (CollectionName.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(CollectionName);
+      }
+      if (HasMaxExpirySecs) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(MaxExpirySecs);
+      }
+      if (HasHistoryRetentionEnabled) {
+        size += 1 + 1;
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(CreateCollectionRequest other) {
+      if (other == null) {
+        return;
+      }
+      if (other.BucketName.Length != 0) {
+        BucketName = other.BucketName;
+      }
+      if (other.ScopeName.Length != 0) {
+        ScopeName = other.ScopeName;
+      }
+      if (other.CollectionName.Length != 0) {
+        CollectionName = other.CollectionName;
+      }
+      if (other.HasMaxExpirySecs) {
+        MaxExpirySecs = other.MaxExpirySecs;
+      }
+      if (other.HasHistoryRetentionEnabled) {
+        HistoryRetentionEnabled = other.HistoryRetentionEnabled;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            BucketName = input.ReadString();
+            break;
+          }
+          case 18: {
+            ScopeName = input.ReadString();
+            break;
+          }
+          case 26: {
+            CollectionName = input.ReadString();
+            break;
+          }
+          case 32: {
+            MaxExpirySecs = input.ReadUInt32();
+            break;
+          }
+          case 40: {
+            HistoryRetentionEnabled = input.ReadBool();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            BucketName = input.ReadString();
+            break;
+          }
+          case 18: {
+            ScopeName = input.ReadString();
+            break;
+          }
+          case 26: {
+            CollectionName = input.ReadString();
+            break;
+          }
+          case 32: {
+            MaxExpirySecs = input.ReadUInt32();
+            break;
+          }
+          case 40: {
+            HistoryRetentionEnabled = input.ReadBool();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// CreateCollectionResponse returns the new manifest version.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class CreateCollectionResponse : pb::IMessage<CreateCollectionResponse>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<CreateCollectionResponse> _parser = new pb::MessageParser<CreateCollectionResponse>(() => new CreateCollectionResponse());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<CreateCollectionResponse> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[7]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CreateCollectionResponse() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CreateCollectionResponse(CreateCollectionResponse other) : this() {
+      manifestUid_ = other.manifestUid_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public CreateCollectionResponse Clone() {
+      return new CreateCollectionResponse(this);
+    }
+
+    /// <summary>Field number for the "manifest_uid" field.</summary>
+    public const int ManifestUidFieldNumber = 1;
+    private ulong manifestUid_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong ManifestUid {
+      get { return manifestUid_; }
+      set {
+        manifestUid_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as CreateCollectionResponse);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(CreateCollectionResponse other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (ManifestUid != other.ManifestUid) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (ManifestUid != 0UL) hash ^= ManifestUid.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (ManifestUid != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(ManifestUid);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(CreateCollectionResponse other) {
+      if (other == null) {
+        return;
+      }
+      if (other.ManifestUid != 0UL) {
+        ManifestUid = other.ManifestUid;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// UpdateCollectionRequest modifies collection properties.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class UpdateCollectionRequest : pb::IMessage<UpdateCollectionRequest>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<UpdateCollectionRequest> _parser = new pb::MessageParser<UpdateCollectionRequest>(() => new UpdateCollectionRequest());
+    private pb::UnknownFieldSet _unknownFields;
+    private int _hasBits0;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<UpdateCollectionRequest> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[8]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public UpdateCollectionRequest() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public UpdateCollectionRequest(UpdateCollectionRequest other) : this() {
+      _hasBits0 = other._hasBits0;
+      bucketName_ = other.bucketName_;
+      scopeName_ = other.scopeName_;
+      collectionName_ = other.collectionName_;
+      maxExpirySecs_ = other.maxExpirySecs_;
+      historyRetentionEnabled_ = other.historyRetentionEnabled_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public UpdateCollectionRequest Clone() {
+      return new UpdateCollectionRequest(this);
     }
 
     /// <summary>Field number for the "bucket_name" field.</summary>
@@ -1860,15 +2666,42 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       _hasBits0 &= ~1;
     }
 
+    /// <summary>Field number for the "history_retention_enabled" field.</summary>
+    public const int HistoryRetentionEnabledFieldNumber = 5;
+    private readonly static bool HistoryRetentionEnabledDefaultValue = false;
+
+    private bool historyRetentionEnabled_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as CreateCollectionRequest);
+    public bool HistoryRetentionEnabled {
+      get { if ((_hasBits0 & 2) != 0) { return historyRetentionEnabled_; } else { return HistoryRetentionEnabledDefaultValue; } }
+      set {
+        _hasBits0 |= 2;
+        historyRetentionEnabled_ = value;
+      }
+    }
+    /// <summary>Gets whether the "history_retention_enabled" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasHistoryRetentionEnabled {
+      get { return (_hasBits0 & 2) != 0; }
+    }
+    /// <summary>Clears the value of the "history_retention_enabled" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearHistoryRetentionEnabled() {
+      _hasBits0 &= ~2;
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(CreateCollectionRequest other) {
+    public override bool Equals(object other) {
+      return Equals(other as UpdateCollectionRequest);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(UpdateCollectionRequest other) {
       if (ReferenceEquals(other, null)) {
         return false;
       }
@@ -1879,6 +2712,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       if (ScopeName != other.ScopeName) return false;
       if (CollectionName != other.CollectionName) return false;
       if (MaxExpirySecs != other.MaxExpirySecs) return false;
+      if (HistoryRetentionEnabled != other.HistoryRetentionEnabled) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1890,6 +2724,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       if (ScopeName.Length != 0) hash ^= ScopeName.GetHashCode();
       if (CollectionName.Length != 0) hash ^= CollectionName.GetHashCode();
       if (HasMaxExpirySecs) hash ^= MaxExpirySecs.GetHashCode();
+      if (HasHistoryRetentionEnabled) hash ^= HistoryRetentionEnabled.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1924,6 +2759,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
         output.WriteRawTag(32);
         output.WriteUInt32(MaxExpirySecs);
       }
+      if (HasHistoryRetentionEnabled) {
+        output.WriteRawTag(40);
+        output.WriteBool(HistoryRetentionEnabled);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1949,6 +2788,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       if (HasMaxExpirySecs) {
         output.WriteRawTag(32);
         output.WriteUInt32(MaxExpirySecs);
+      }
+      if (HasHistoryRetentionEnabled) {
+        output.WriteRawTag(40);
+        output.WriteBool(HistoryRetentionEnabled);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -1972,6 +2815,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       if (HasMaxExpirySecs) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(MaxExpirySecs);
       }
+      if (HasHistoryRetentionEnabled) {
+        size += 1 + 1;
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1980,7 +2826,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(CreateCollectionRequest other) {
+    public void MergeFrom(UpdateCollectionRequest other) {
       if (other == null) {
         return;
       }
@@ -1995,6 +2841,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       }
       if (other.HasMaxExpirySecs) {
         MaxExpirySecs = other.MaxExpirySecs;
+      }
+      if (other.HasHistoryRetentionEnabled) {
+        HistoryRetentionEnabled = other.HistoryRetentionEnabled;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2029,6 +2878,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           }
           case 32: {
             MaxExpirySecs = input.ReadUInt32();
+            break;
+          }
+          case 40: {
+            HistoryRetentionEnabled = input.ReadBool();
             break;
           }
         }
@@ -2066,6 +2919,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
             MaxExpirySecs = input.ReadUInt32();
             break;
           }
+          case 40: {
+            HistoryRetentionEnabled = input.ReadBool();
+            break;
+          }
         }
       }
     }
@@ -2073,22 +2930,25 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// UpdateCollectionResponse returns the new manifest version.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class CreateCollectionResponse : pb::IMessage<CreateCollectionResponse>
+  public sealed partial class UpdateCollectionResponse : pb::IMessage<UpdateCollectionResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
   {
-    private static readonly pb::MessageParser<CreateCollectionResponse> _parser = new pb::MessageParser<CreateCollectionResponse>(() => new CreateCollectionResponse());
+    private static readonly pb::MessageParser<UpdateCollectionResponse> _parser = new pb::MessageParser<UpdateCollectionResponse>(() => new UpdateCollectionResponse());
     private pb::UnknownFieldSet _unknownFields;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<CreateCollectionResponse> Parser { get { return _parser; } }
+    public static pb::MessageParser<UpdateCollectionResponse> Parser { get { return _parser; } }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[7]; }
+      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[9]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2099,7 +2959,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public CreateCollectionResponse() {
+    public UpdateCollectionResponse() {
       OnConstruction();
     }
 
@@ -2107,31 +2967,45 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public CreateCollectionResponse(CreateCollectionResponse other) : this() {
+    public UpdateCollectionResponse(UpdateCollectionResponse other) : this() {
+      manifestUid_ = other.manifestUid_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public CreateCollectionResponse Clone() {
-      return new CreateCollectionResponse(this);
+    public UpdateCollectionResponse Clone() {
+      return new UpdateCollectionResponse(this);
+    }
+
+    /// <summary>Field number for the "manifest_uid" field.</summary>
+    public const int ManifestUidFieldNumber = 1;
+    private ulong manifestUid_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong ManifestUid {
+      get { return manifestUid_; }
+      set {
+        manifestUid_ = value;
+      }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
-      return Equals(other as CreateCollectionResponse);
+      return Equals(other as UpdateCollectionResponse);
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(CreateCollectionResponse other) {
+    public bool Equals(UpdateCollectionResponse other) {
       if (ReferenceEquals(other, null)) {
         return false;
       }
       if (ReferenceEquals(other, this)) {
         return true;
       }
+      if (ManifestUid != other.ManifestUid) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2139,6 +3013,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
+      if (ManifestUid != 0UL) hash ^= ManifestUid.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2157,6 +3032,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2167,6 +3046,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2177,6 +3060,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
+      if (ManifestUid != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(ManifestUid);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -2185,9 +3071,12 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(CreateCollectionResponse other) {
+    public void MergeFrom(UpdateCollectionResponse other) {
       if (other == null) {
         return;
+      }
+      if (other.ManifestUid != 0UL) {
+        ManifestUid = other.ManifestUid;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2208,6 +3097,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     #endif
@@ -2227,6 +3120,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     }
@@ -2234,6 +3131,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteCollectionRequest removes a collection.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteCollectionRequest : pb::IMessage<DeleteCollectionRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2249,7 +3149,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[8]; }
+      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[10]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2506,6 +3406,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteCollectionResponse returns the new manifest version.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteCollectionResponse : pb::IMessage<DeleteCollectionResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2521,7 +3424,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[9]; }
+      get { return global::Couchbase.Protostellar.Admin.Collection.V1.CollectionReflection.Descriptor.MessageTypes[11]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2541,6 +3444,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public DeleteCollectionResponse(DeleteCollectionResponse other) : this() {
+      manifestUid_ = other.manifestUid_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2548,6 +3452,18 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public DeleteCollectionResponse Clone() {
       return new DeleteCollectionResponse(this);
+    }
+
+    /// <summary>Field number for the "manifest_uid" field.</summary>
+    public const int ManifestUidFieldNumber = 1;
+    private ulong manifestUid_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong ManifestUid {
+      get { return manifestUid_; }
+      set {
+        manifestUid_ = value;
+      }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2565,6 +3481,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
       if (ReferenceEquals(other, this)) {
         return true;
       }
+      if (ManifestUid != other.ManifestUid) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2572,6 +3489,7 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
+      if (ManifestUid != 0UL) hash ^= ManifestUid.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2590,6 +3508,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2600,6 +3522,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (ManifestUid != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(ManifestUid);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2610,6 +3536,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
+      if (ManifestUid != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(ManifestUid);
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -2621,6 +3550,9 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
     public void MergeFrom(DeleteCollectionResponse other) {
       if (other == null) {
         return;
+      }
+      if (other.ManifestUid != 0UL) {
+        ManifestUid = other.ManifestUid;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2641,6 +3573,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     #endif
@@ -2660,6 +3596,10 @@ namespace Couchbase.Protostellar.Admin.Collection.V1 {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
+          case 8: {
+            ManifestUid = input.ReadUInt64();
+            break;
+          }
         }
       }
     }

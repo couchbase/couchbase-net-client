@@ -9,6 +9,11 @@ namespace Couchbase.Analytics
     /// Results of an analytics query.
     /// </summary>
     /// <typeparam name="T">Type of each row in the result.</typeparam>
+    /// <remarks>
+    /// With a couchbase2:// connection, the operation's tracing span ends only when the rows have been read
+    /// to the end or this result is disposed. Dispose the result, for example with <c>using</c>, if you do
+    /// not read all the rows. With couchbase:// the span ends when the query returns.
+    /// </remarks>
     public interface IAnalyticsResult<out T> : IDisposable, IAsyncEnumerable<T>, IServiceResult
     {
         /// <summary>

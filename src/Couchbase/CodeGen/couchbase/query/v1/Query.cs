@@ -26,7 +26,7 @@ namespace Couchbase.Protostellar.Query.V1 {
           string.Concat(
             "Ch5jb3VjaGJhc2UvcXVlcnkvdjEvcXVlcnkucHJvdG8SEmNvdWNoYmFzZS5x",
             "dWVyeS52MRoeZ29vZ2xlL3Byb3RvYnVmL2R1cmF0aW9uLnByb3RvGhhjb3Vj",
-            "aGJhc2Uva3YvdjEva3YucHJvdG8itQoKDFF1ZXJ5UmVxdWVzdBIYCgtidWNr",
+            "aGJhc2Uva3YvdjEva3YucHJvdG8iyAwKDFF1ZXJ5UmVxdWVzdBIYCgtidWNr",
             "ZXRfbmFtZRgBIAEoCUgAiAEBEhcKCnNjb3BlX25hbWUYAiABKAlIAYgBARIR",
             "CglzdGF0ZW1lbnQYAyABKAkSFgoJcmVhZF9vbmx5GAQgASgISAKIAQESFQoI",
             "cHJlcGFyZWQYBSABKAhIA4gBARJLCg50dW5pbmdfb3B0aW9ucxgGIAEoCzIu",
@@ -38,57 +38,63 @@ namespace Couchbase.Protostellar.Query.V1 {
             "b3VjaGJhc2UucXVlcnkudjEuUXVlcnlSZXF1ZXN0Lk5hbWVkUGFyYW1ldGVy",
             "c0VudHJ5EhcKCmZsZXhfaW5kZXgYCyABKAhIB4gBARIcCg9wcmVzZXJ2ZV9l",
             "eHBpcnkYDCABKAhICIgBARI3Cg9jb25zaXN0ZW50X3dpdGgYDSADKAsyHi5j",
-            "b3VjaGJhc2Uua3YudjEuTXV0YXRpb25Ub2tlbhJHCgxwcm9maWxlX21vZGUY",
-            "DiABKA4yLC5jb3VjaGJhc2UucXVlcnkudjEuUXVlcnlSZXF1ZXN0LlByb2Zp",
-            "bGVNb2RlSAmIAQEatAIKDVR1bmluZ09wdGlvbnMSHAoPbWF4X3BhcmFsbGVs",
-            "aXNtGAEgASgNSACIAQESGwoOcGlwZWxpbmVfYmF0Y2gYAiABKA1IAYgBARIZ",
-            "CgxwaXBlbGluZV9jYXAYAyABKA1IAogBARIxCglzY2FuX3dhaXQYBCABKAsy",
-            "GS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25IA4gBARIVCghzY2FuX2NhcBgF",
-            "IAEoDUgEiAEBEhwKD2Rpc2FibGVfbWV0cmljcxgGIAEoCEgFiAEBQhIKEF9t",
-            "YXhfcGFyYWxsZWxpc21CEQoPX3BpcGVsaW5lX2JhdGNoQg8KDV9waXBlbGlu",
-            "ZV9jYXBCDAoKX3NjYW5fd2FpdEILCglfc2Nhbl9jYXBCEgoQX2Rpc2FibGVf",
-            "bWV0cmljcxo2ChROYW1lZFBhcmFtZXRlcnNFbnRyeRILCgNrZXkYASABKAkS",
-            "DQoFdmFsdWUYAiABKAw6AjgBIlYKD1NjYW5Db25zaXN0ZW5jeRIgChxTQ0FO",
-            "X0NPTlNJU1RFTkNZX05PVF9CT1VOREVEEAASIQodU0NBTl9DT05TSVNURU5D",
-            "WV9SRVFVRVNUX1BMVVMQASJWCgtQcm9maWxlTW9kZRIUChBQUk9GSUxFX01P",
-            "REVfT0ZGEAASFwoTUFJPRklMRV9NT0RFX1BIQVNFUxABEhgKFFBST0ZJTEVf",
-            "TU9ERV9USU1JTkdTEAJCDgoMX2J1Y2tldF9uYW1lQg0KC19zY29wZV9uYW1l",
-            "QgwKCl9yZWFkX29ubHlCCwoJX3ByZXBhcmVkQhEKD190dW5pbmdfb3B0aW9u",
-            "c0IUChJfY2xpZW50X2NvbnRleHRfaWRCEwoRX3NjYW5fY29uc2lzdGVuY3lC",
-            "DQoLX2ZsZXhfaW5kZXhCEgoQX3ByZXNlcnZlX2V4cGlyeUIPCg1fcHJvZmls",
-            "ZV9tb2RlIq0HCg1RdWVyeVJlc3BvbnNlEgwKBHJvd3MYASADKAwSQgoJbWV0",
-            "YV9kYXRhGAIgASgLMiouY291Y2hiYXNlLnF1ZXJ5LnYxLlF1ZXJ5UmVzcG9u",
-            "c2UuTWV0YURhdGFIAIgBARq7BgoITWV0YURhdGESEgoKcmVxdWVzdF9pZBgB",
-            "IAEoCRIZChFjbGllbnRfY29udGV4dF9pZBgCIAEoCRJICgdtZXRyaWNzGAMg",
-            "ASgLMjIuY291Y2hiYXNlLnF1ZXJ5LnYxLlF1ZXJ5UmVzcG9uc2UuTWV0YURh",
-            "dGEuTWV0cmljc0gAiAEBEkEKBnN0YXR1cxgEIAEoDjIxLmNvdWNoYmFzZS5x",
-            "dWVyeS52MS5RdWVyeVJlc3BvbnNlLk1ldGFEYXRhLlN0YXR1cxJECgh3YXJu",
-            "aW5ncxgFIAMoCzIyLmNvdWNoYmFzZS5xdWVyeS52MS5RdWVyeVJlc3BvbnNl",
-            "Lk1ldGFEYXRhLldhcm5pbmcSFAoHcHJvZmlsZRgGIAEoDEgBiAEBEhEKCXNp",
-            "Z25hdHVyZRgHIAEoDBooCgdXYXJuaW5nEgwKBGNvZGUYASABKA0SDwoHbWVz",
-            "c2FnZRgCIAEoCRrwAQoHTWV0cmljcxIvCgxlbGFwc2VkX3RpbWUYASABKAsy",
-            "GS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SMQoOZXhlY3V0aW9uX3RpbWUY",
-            "AiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFAoMcmVzdWx0X2Nv",
-            "dW50GAMgASgEEhMKC3Jlc3VsdF9zaXplGAQgASgEEhYKDm11dGF0aW9uX2Nv",
-            "dW50GAUgASgEEhIKCnNvcnRfY291bnQYBiABKAQSEwoLZXJyb3JfY291bnQY",
-            "ByABKAQSFQoNd2FybmluZ19jb3VudBgIIAEoBCLOAQoGU3RhdHVzEhIKDlNU",
-            "QVRVU19SVU5OSU5HEAASEgoOU1RBVFVTX1NVQ0NFU1MQARIRCg1TVEFUVVNf",
-            "RVJST1JTEAISFAoQU1RBVFVTX0NPTVBMRVRFRBADEhIKDlNUQVRVU19TVE9Q",
-            "UEVEEAQSEgoOU1RBVFVTX1RJTUVPVVQQBRIRCg1TVEFUVVNfQ0xPU0VEEAYS",
-            "EAoMU1RBVFVTX0ZBVEFMEAcSEgoOU1RBVFVTX0FCT1JURUQQCBISCg5TVEFU",
-            "VVNfVU5LTk9XThAJQgoKCF9tZXRyaWNzQgoKCF9wcm9maWxlQgwKCl9tZXRh",
-            "X2RhdGEyYAoMUXVlcnlTZXJ2aWNlElAKBVF1ZXJ5EiAuY291Y2hiYXNlLnF1",
-            "ZXJ5LnYxLlF1ZXJ5UmVxdWVzdBohLmNvdWNoYmFzZS5xdWVyeS52MS5RdWVy",
-            "eVJlc3BvbnNlIgAwAULsAQoqY29tLmNvdWNoYmFzZS5jbGllbnQucHJvdG9z",
-            "dGVsbGFyLnF1ZXJ5LnYxUAFaPmdpdGh1Yi5jb20vY291Y2hiYXNlL2dvcHJv",
-            "dG9zdGVsbGFyL2dlbnByb3RvL3F1ZXJ5X3YxO3F1ZXJ5X3YxqgIfQ291Y2hi",
-            "YXNlLlByb3Rvc3RlbGxhci5RdWVyeS5WMcoCKUNvdWNoYmFzZVxQcm90b3N0",
-            "ZWxsYXJcR2VuZXJhdGVkXFF1ZXJ5XFYx6gItQ291Y2hiYXNlOjpQcm90b3N0",
-            "ZWxsYXI6OkdlbmVyYXRlZDo6UXVlcnk6OlYxYgZwcm90bzM="));
+            "b3VjaGJhc2Uua3YudjEuTXV0YXRpb25Ub2tlbhJPChBkdXJhYmlsaXR5X2xl",
+            "dmVsGA8gASgOMjAuY291Y2hiYXNlLnF1ZXJ5LnYxLlF1ZXJ5UmVxdWVzdC5E",
+            "dXJhYmlsaXR5TGV2ZWxICYgBARJHCgxwcm9maWxlX21vZGUYDiABKA4yLC5j",
+            "b3VjaGJhc2UucXVlcnkudjEuUXVlcnlSZXF1ZXN0LlByb2ZpbGVNb2RlSAqI",
+            "AQEatAIKDVR1bmluZ09wdGlvbnMSHAoPbWF4X3BhcmFsbGVsaXNtGAEgASgN",
+            "SACIAQESGwoOcGlwZWxpbmVfYmF0Y2gYAiABKA1IAYgBARIZCgxwaXBlbGlu",
+            "ZV9jYXAYAyABKA1IAogBARIxCglzY2FuX3dhaXQYBCABKAsyGS5nb29nbGUu",
+            "cHJvdG9idWYuRHVyYXRpb25IA4gBARIVCghzY2FuX2NhcBgFIAEoDUgEiAEB",
+            "EhwKD2Rpc2FibGVfbWV0cmljcxgGIAEoCEgFiAEBQhIKEF9tYXhfcGFyYWxs",
+            "ZWxpc21CEQoPX3BpcGVsaW5lX2JhdGNoQg8KDV9waXBlbGluZV9jYXBCDAoK",
+            "X3NjYW5fd2FpdEILCglfc2Nhbl9jYXBCEgoQX2Rpc2FibGVfbWV0cmljcxo2",
+            "ChROYW1lZFBhcmFtZXRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUY",
+            "AiABKAw6AjgBIlYKD1NjYW5Db25zaXN0ZW5jeRIgChxTQ0FOX0NPTlNJU1RF",
+            "TkNZX05PVF9CT1VOREVEEAASIQodU0NBTl9DT05TSVNURU5DWV9SRVFVRVNU",
+            "X1BMVVMQASKqAQoPRHVyYWJpbGl0eUxldmVsEhkKFURVUkFCSUxJVFlfTEVW",
+            "RUxfTk9ORRAAEh0KGURVUkFCSUxJVFlfTEVWRUxfTUFKT1JJVFkQARIzCi9E",
+            "VVJBQklMSVRZX0xFVkVMX01BSk9SSVRZX0FORF9QRVJTSVNUX1RPX0FDVElW",
+            "RRACEigKJERVUkFCSUxJVFlfTEVWRUxfUEVSU0lTVF9UT19NQUpPUklUWRAD",
+            "IlYKC1Byb2ZpbGVNb2RlEhQKEFBST0ZJTEVfTU9ERV9PRkYQABIXChNQUk9G",
+            "SUxFX01PREVfUEhBU0VTEAESGAoUUFJPRklMRV9NT0RFX1RJTUlOR1MQAkIO",
+            "CgxfYnVja2V0X25hbWVCDQoLX3Njb3BlX25hbWVCDAoKX3JlYWRfb25seUIL",
+            "CglfcHJlcGFyZWRCEQoPX3R1bmluZ19vcHRpb25zQhQKEl9jbGllbnRfY29u",
+            "dGV4dF9pZEITChFfc2Nhbl9jb25zaXN0ZW5jeUINCgtfZmxleF9pbmRleEIS",
+            "ChBfcHJlc2VydmVfZXhwaXJ5QhMKEV9kdXJhYmlsaXR5X2xldmVsQg8KDV9w",
+            "cm9maWxlX21vZGUirQcKDVF1ZXJ5UmVzcG9uc2USDAoEcm93cxgBIAMoDBJC",
+            "CgltZXRhX2RhdGEYAiABKAsyKi5jb3VjaGJhc2UucXVlcnkudjEuUXVlcnlS",
+            "ZXNwb25zZS5NZXRhRGF0YUgAiAEBGrsGCghNZXRhRGF0YRISCgpyZXF1ZXN0",
+            "X2lkGAEgASgJEhkKEWNsaWVudF9jb250ZXh0X2lkGAIgASgJEkgKB21ldHJp",
+            "Y3MYAyABKAsyMi5jb3VjaGJhc2UucXVlcnkudjEuUXVlcnlSZXNwb25zZS5N",
+            "ZXRhRGF0YS5NZXRyaWNzSACIAQESQQoGc3RhdHVzGAQgASgOMjEuY291Y2hi",
+            "YXNlLnF1ZXJ5LnYxLlF1ZXJ5UmVzcG9uc2UuTWV0YURhdGEuU3RhdHVzEkQK",
+            "CHdhcm5pbmdzGAUgAygLMjIuY291Y2hiYXNlLnF1ZXJ5LnYxLlF1ZXJ5UmVz",
+            "cG9uc2UuTWV0YURhdGEuV2FybmluZxIUCgdwcm9maWxlGAYgASgMSAGIAQES",
+            "EQoJc2lnbmF0dXJlGAcgASgMGigKB1dhcm5pbmcSDAoEY29kZRgBIAEoDRIP",
+            "CgdtZXNzYWdlGAIgASgJGvABCgdNZXRyaWNzEi8KDGVsYXBzZWRfdGltZRgB",
+            "IAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIxCg5leGVjdXRpb25f",
+            "dGltZRgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxyZXN1",
+            "bHRfY291bnQYAyABKAQSEwoLcmVzdWx0X3NpemUYBCABKAQSFgoObXV0YXRp",
+            "b25fY291bnQYBSABKAQSEgoKc29ydF9jb3VudBgGIAEoBBITCgtlcnJvcl9j",
+            "b3VudBgHIAEoBBIVCg13YXJuaW5nX2NvdW50GAggASgEIs4BCgZTdGF0dXMS",
+            "EgoOU1RBVFVTX1JVTk5JTkcQABISCg5TVEFUVVNfU1VDQ0VTUxABEhEKDVNU",
+            "QVRVU19FUlJPUlMQAhIUChBTVEFUVVNfQ09NUExFVEVEEAMSEgoOU1RBVFVT",
+            "X1NUT1BQRUQQBBISCg5TVEFUVVNfVElNRU9VVBAFEhEKDVNUQVRVU19DTE9T",
+            "RUQQBhIQCgxTVEFUVVNfRkFUQUwQBxISCg5TVEFUVVNfQUJPUlRFRBAIEhIK",
+            "DlNUQVRVU19VTktOT1dOEAlCCgoIX21ldHJpY3NCCgoIX3Byb2ZpbGVCDAoK",
+            "X21ldGFfZGF0YTJgCgxRdWVyeVNlcnZpY2USUAoFUXVlcnkSIC5jb3VjaGJh",
+            "c2UucXVlcnkudjEuUXVlcnlSZXF1ZXN0GiEuY291Y2hiYXNlLnF1ZXJ5LnYx",
+            "LlF1ZXJ5UmVzcG9uc2UiADABQuwBCipjb20uY291Y2hiYXNlLmNsaWVudC5w",
+            "cm90b3N0ZWxsYXIucXVlcnkudjFQAVo+Z2l0aHViLmNvbS9jb3VjaGJhc2Uv",
+            "Z29wcm90b3N0ZWxsYXIvZ2VucHJvdG8vcXVlcnlfdjE7cXVlcnlfdjGqAh9D",
+            "b3VjaGJhc2UuUHJvdG9zdGVsbGFyLlF1ZXJ5LlYxygIpQ291Y2hiYXNlXFBy",
+            "b3Rvc3RlbGxhclxHZW5lcmF0ZWRcUXVlcnlcVjHqAi1Db3VjaGJhc2U6OlBy",
+            "b3Rvc3RlbGxhcjo6R2VuZXJhdGVkOjpRdWVyeTo6VjFiBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.DurationReflection.Descriptor, global::Couchbase.Protostellar.KV.V1.KvReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest), global::Couchbase.Protostellar.Query.V1.QueryRequest.Parser, new[]{ "BucketName", "ScopeName", "Statement", "ReadOnly", "Prepared", "TuningOptions", "ClientContextId", "ScanConsistency", "PositionalParameters", "NamedParameters", "FlexIndex", "PreserveExpiry", "ConsistentWith", "ProfileMode" }, new[]{ "BucketName", "ScopeName", "ReadOnly", "Prepared", "TuningOptions", "ClientContextId", "ScanConsistency", "FlexIndex", "PreserveExpiry", "ProfileMode" }, new[]{ typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.ScanConsistency), typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.ProfileMode) }, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.TuningOptions), global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.TuningOptions.Parser, new[]{ "MaxParallelism", "PipelineBatch", "PipelineCap", "ScanWait", "ScanCap", "DisableMetrics" }, new[]{ "MaxParallelism", "PipelineBatch", "PipelineCap", "ScanWait", "ScanCap", "DisableMetrics" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest), global::Couchbase.Protostellar.Query.V1.QueryRequest.Parser, new[]{ "BucketName", "ScopeName", "Statement", "ReadOnly", "Prepared", "TuningOptions", "ClientContextId", "ScanConsistency", "PositionalParameters", "NamedParameters", "FlexIndex", "PreserveExpiry", "ConsistentWith", "DurabilityLevel", "ProfileMode" }, new[]{ "BucketName", "ScopeName", "ReadOnly", "Prepared", "TuningOptions", "ClientContextId", "ScanConsistency", "FlexIndex", "PreserveExpiry", "DurabilityLevel", "ProfileMode" }, new[]{ typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.ScanConsistency), typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.DurabilityLevel), typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.ProfileMode) }, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.TuningOptions), global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.TuningOptions.Parser, new[]{ "MaxParallelism", "PipelineBatch", "PipelineCap", "ScanWait", "ScanCap", "DisableMetrics" }, new[]{ "MaxParallelism", "PipelineBatch", "PipelineCap", "ScanWait", "ScanCap", "DisableMetrics" }, null, null, null),
             null, }),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryResponse), global::Couchbase.Protostellar.Query.V1.QueryResponse.Parser, new[]{ "Rows", "MetaData" }, new[]{ "MetaData" }, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryResponse.Types.MetaData), global::Couchbase.Protostellar.Query.V1.QueryResponse.Types.MetaData.Parser, new[]{ "RequestId", "ClientContextId", "Metrics", "Status", "Warnings", "Profile", "Signature" }, new[]{ "Metrics", "Profile" }, new[]{ typeof(global::Couchbase.Protostellar.Query.V1.QueryResponse.Types.MetaData.Types.Status) }, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryResponse.Types.MetaData.Types.Warning), global::Couchbase.Protostellar.Query.V1.QueryResponse.Types.MetaData.Types.Warning.Parser, new[]{ "Code", "Message" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Query.V1.QueryResponse.Types.MetaData.Types.Metrics), global::Couchbase.Protostellar.Query.V1.QueryResponse.Types.MetaData.Types.Metrics.Parser, new[]{ "ElapsedTime", "ExecutionTime", "ResultCount", "ResultSize", "MutationCount", "SortCount", "ErrorCount", "WarningCount" }, null, null, null, null)})})
@@ -98,6 +104,9 @@ namespace Couchbase.Protostellar.Query.V1 {
 
   }
   #region Messages
+  /// <summary>
+  /// QueryRequest contains the N1QL statement and all execution options.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class QueryRequest : pb::IMessage<QueryRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -148,6 +157,7 @@ namespace Couchbase.Protostellar.Query.V1 {
       flexIndex_ = other.flexIndex_;
       preserveExpiry_ = other.preserveExpiry_;
       consistentWith_ = other.consistentWith_.Clone();
+      durabilityLevel_ = other.durabilityLevel_;
       profileMode_ = other.profileMode_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -163,6 +173,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     private readonly static string BucketNameDefaultValue = "";
 
     private string bucketName_;
+    /// <summary>
+    /// The bucket to scope the query to. Optional for cluster-level queries.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string BucketName {
@@ -189,6 +202,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     private readonly static string ScopeNameDefaultValue = "";
 
     private string scopeName_;
+    /// <summary>
+    /// The scope within the bucket. Only meaningful when bucket_name is set.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string ScopeName {
@@ -213,6 +229,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     /// <summary>Field number for the "statement" field.</summary>
     public const int StatementFieldNumber = 3;
     private string statement_ = "";
+    /// <summary>
+    /// The N1QL (SQL++) statement to execute.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Statement {
@@ -227,6 +246,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     private readonly static bool ReadOnlyDefaultValue = false;
 
     private bool readOnly_;
+    /// <summary>
+    /// When true, the query is read-only and will not modify any data.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool ReadOnly {
@@ -254,6 +276,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     private readonly static bool PreparedDefaultValue = false;
 
     private bool prepared_;
+    /// <summary>
+    /// When true, the query engine uses a prepared (cached) form of the statement.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Prepared {
@@ -293,6 +318,10 @@ namespace Couchbase.Protostellar.Query.V1 {
     private readonly static string ClientContextIdDefaultValue = "";
 
     private string clientContextId_;
+    /// <summary>
+    /// An opaque identifier for this request, echoed back in the response
+    /// for client-side correlation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string ClientContextId {
@@ -346,6 +375,10 @@ namespace Couchbase.Protostellar.Query.V1 {
     private static readonly pb::FieldCodec<pb::ByteString> _repeated_positionalParameters_codec
         = pb::FieldCodec.ForBytes(74);
     private readonly pbc::RepeatedField<pb::ByteString> positionalParameters_ = new pbc::RepeatedField<pb::ByteString>();
+    /// <summary>
+    /// Positional parameters for parameterized queries ($1, $2, etc.).
+    /// Each element is a JSON-encoded value.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<pb::ByteString> PositionalParameters {
@@ -357,6 +390,10 @@ namespace Couchbase.Protostellar.Query.V1 {
     private static readonly pbc::MapField<string, pb::ByteString>.Codec _map_namedParameters_codec
         = new pbc::MapField<string, pb::ByteString>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForBytes(18, pb::ByteString.Empty), 82);
     private readonly pbc::MapField<string, pb::ByteString> namedParameters_ = new pbc::MapField<string, pb::ByteString>();
+    /// <summary>
+    /// Named parameters for parameterized queries ($name).
+    /// Keys are parameter names, values are JSON-encoded.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::MapField<string, pb::ByteString> NamedParameters {
@@ -368,6 +405,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     private readonly static bool FlexIndexDefaultValue = false;
 
     private bool flexIndex_;
+    /// <summary>
+    /// When true, use a flex index (full-text search index) for the query.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool FlexIndex {
@@ -395,6 +435,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     private readonly static bool PreserveExpiryDefaultValue = false;
 
     private bool preserveExpiry_;
+    /// <summary>
+    /// When true, preserve document expiry on mutations performed by this query.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool PreserveExpiry {
@@ -422,10 +465,42 @@ namespace Couchbase.Protostellar.Query.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.KV.V1.MutationToken> _repeated_consistentWith_codec
         = pb::FieldCodec.ForMessage(106, global::Couchbase.Protostellar.KV.V1.MutationToken.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutationToken> consistentWith_ = new pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutationToken>();
+    /// <summary>
+    /// Mutation tokens from prior KV operations. Provides at_plus (read-your-
+    /// own-writes) consistency — the query will wait until these mutations
+    /// are indexed.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutationToken> ConsistentWith {
       get { return consistentWith_; }
+    }
+
+    /// <summary>Field number for the "durability_level" field.</summary>
+    public const int DurabilityLevelFieldNumber = 15;
+    private readonly static global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.DurabilityLevel DurabilityLevelDefaultValue = global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.DurabilityLevel.None;
+
+    private global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.DurabilityLevel durabilityLevel_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.DurabilityLevel DurabilityLevel {
+      get { if ((_hasBits0 & 64) != 0) { return durabilityLevel_; } else { return DurabilityLevelDefaultValue; } }
+      set {
+        _hasBits0 |= 64;
+        durabilityLevel_ = value;
+      }
+    }
+    /// <summary>Gets whether the "durability_level" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasDurabilityLevel {
+      get { return (_hasBits0 & 64) != 0; }
+    }
+    /// <summary>Clears the value of the "durability_level" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearDurabilityLevel() {
+      _hasBits0 &= ~64;
     }
 
     /// <summary>Field number for the "profile_mode" field.</summary>
@@ -483,6 +558,7 @@ namespace Couchbase.Protostellar.Query.V1 {
       if (FlexIndex != other.FlexIndex) return false;
       if (PreserveExpiry != other.PreserveExpiry) return false;
       if(!consistentWith_.Equals(other.consistentWith_)) return false;
+      if (DurabilityLevel != other.DurabilityLevel) return false;
       if (ProfileMode != other.ProfileMode) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -504,6 +580,7 @@ namespace Couchbase.Protostellar.Query.V1 {
       if (HasFlexIndex) hash ^= FlexIndex.GetHashCode();
       if (HasPreserveExpiry) hash ^= PreserveExpiry.GetHashCode();
       hash ^= consistentWith_.GetHashCode();
+      if (HasDurabilityLevel) hash ^= DurabilityLevel.GetHashCode();
       if (HasProfileMode) hash ^= ProfileMode.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -570,6 +647,10 @@ namespace Couchbase.Protostellar.Query.V1 {
         output.WriteRawTag(112);
         output.WriteEnum((int) ProfileMode);
       }
+      if (HasDurabilityLevel) {
+        output.WriteRawTag(120);
+        output.WriteEnum((int) DurabilityLevel);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -627,6 +708,10 @@ namespace Couchbase.Protostellar.Query.V1 {
         output.WriteRawTag(112);
         output.WriteEnum((int) ProfileMode);
       }
+      if (HasDurabilityLevel) {
+        output.WriteRawTag(120);
+        output.WriteEnum((int) DurabilityLevel);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -670,6 +755,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         size += 1 + 1;
       }
       size += consistentWith_.CalculateSize(_repeated_consistentWith_codec);
+      if (HasDurabilityLevel) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) DurabilityLevel);
+      }
       if (HasProfileMode) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) ProfileMode);
       }
@@ -721,6 +809,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         PreserveExpiry = other.PreserveExpiry;
       }
       consistentWith_.Add(other.consistentWith_);
+      if (other.HasDurabilityLevel) {
+        DurabilityLevel = other.DurabilityLevel;
+      }
       if (other.HasProfileMode) {
         ProfileMode = other.ProfileMode;
       }
@@ -802,6 +893,10 @@ namespace Couchbase.Protostellar.Query.V1 {
             ProfileMode = (global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.ProfileMode) input.ReadEnum();
             break;
           }
+          case 120: {
+            DurabilityLevel = (global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.DurabilityLevel) input.ReadEnum();
+            break;
+          }
         }
       }
     #endif
@@ -880,6 +975,10 @@ namespace Couchbase.Protostellar.Query.V1 {
             ProfileMode = (global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.ProfileMode) input.ReadEnum();
             break;
           }
+          case 120: {
+            DurabilityLevel = (global::Couchbase.Protostellar.Query.V1.QueryRequest.Types.DurabilityLevel) input.ReadEnum();
+            break;
+          }
         }
       }
     }
@@ -890,17 +989,63 @@ namespace Couchbase.Protostellar.Query.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// ScanConsistency controls index consistency guarantees.
+      /// </summary>
       public enum ScanConsistency {
+        /// <summary>
+        /// No consistency required — fastest, but may return stale results.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_NOT_BOUNDED")] NotBounded = 0,
+        /// <summary>
+        /// Wait for all prior mutations to be indexed before executing.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_REQUEST_PLUS")] RequestPlus = 1,
       }
 
+      /// <summary>
+      /// DurabilityLevel for mutations performed by this query.
+      /// </summary>
+      public enum DurabilityLevel {
+        /// <summary>
+        /// No durability requirements (default).
+        /// </summary>
+        [pbr::OriginalName("DURABILITY_LEVEL_NONE")] None = 0,
+        /// <summary>
+        /// Replicate to a majority of data service nodes.
+        /// </summary>
+        [pbr::OriginalName("DURABILITY_LEVEL_MAJORITY")] Majority = 1,
+        /// <summary>
+        /// Replicate to majority and persist to the active node.
+        /// </summary>
+        [pbr::OriginalName("DURABILITY_LEVEL_MAJORITY_AND_PERSIST_TO_ACTIVE")] MajorityAndPersistToActive = 2,
+        /// <summary>
+        /// Persist to a majority of data service nodes.
+        /// </summary>
+        [pbr::OriginalName("DURABILITY_LEVEL_PERSIST_TO_MAJORITY")] PersistToMajority = 3,
+      }
+
+      /// <summary>
+      /// ProfileMode controls the level of query profiling information returned.
+      /// </summary>
       public enum ProfileMode {
+        /// <summary>
+        /// No profiling.
+        /// </summary>
         [pbr::OriginalName("PROFILE_MODE_OFF")] Off = 0,
+        /// <summary>
+        /// Profile execution phases.
+        /// </summary>
         [pbr::OriginalName("PROFILE_MODE_PHASES")] Phases = 1,
+        /// <summary>
+        /// Profile individual operator timings.
+        /// </summary>
         [pbr::OriginalName("PROFILE_MODE_TIMINGS")] Timings = 2,
       }
 
+      /// <summary>
+      /// TuningOptions controls query engine resource usage and timing.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class TuningOptions : pb::IMessage<TuningOptions>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -958,6 +1103,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         private readonly static uint MaxParallelismDefaultValue = 0;
 
         private uint maxParallelism_;
+        /// <summary>
+        /// Maximum number of index partitions to scan in parallel.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public uint MaxParallelism {
@@ -985,6 +1133,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         private readonly static uint PipelineBatchDefaultValue = 0;
 
         private uint pipelineBatch_;
+        /// <summary>
+        /// Number of items in a batch for query pipeline processing.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public uint PipelineBatch {
@@ -1012,6 +1163,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         private readonly static uint PipelineCapDefaultValue = 0;
 
         private uint pipelineCap_;
+        /// <summary>
+        /// Maximum number of items in the query pipeline queue.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public uint PipelineCap {
@@ -1037,6 +1191,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         /// <summary>Field number for the "scan_wait" field.</summary>
         public const int ScanWaitFieldNumber = 4;
         private global::Google.Protobuf.WellKnownTypes.Duration scanWait_;
+        /// <summary>
+        /// Maximum time to wait for index consistency (for scan_consistency).
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public global::Google.Protobuf.WellKnownTypes.Duration ScanWait {
@@ -1051,6 +1208,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         private readonly static uint ScanCapDefaultValue = 0;
 
         private uint scanCap_;
+        /// <summary>
+        /// Maximum number of index entries to scan per partition.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public uint ScanCap {
@@ -1078,6 +1238,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         private readonly static bool DisableMetricsDefaultValue = false;
 
         private bool disableMetrics_;
+        /// <summary>
+        /// When true, metrics are not collected for this query.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public bool DisableMetrics {
@@ -1375,6 +1538,10 @@ namespace Couchbase.Protostellar.Query.V1 {
 
   }
 
+  /// <summary>
+  /// QueryResponse is streamed back to the client. Early responses contain
+  /// rows; the final response includes MetaData with execution status and metrics.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class QueryResponse : pb::IMessage<QueryResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1426,6 +1593,9 @@ namespace Couchbase.Protostellar.Query.V1 {
     private static readonly pb::FieldCodec<pb::ByteString> _repeated_rows_codec
         = pb::FieldCodec.ForBytes(10);
     private readonly pbc::RepeatedField<pb::ByteString> rows_ = new pbc::RepeatedField<pb::ByteString>();
+    /// <summary>
+    /// Result rows, each as a JSON-encoded byte array.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<pb::ByteString> Rows {
@@ -1611,6 +1781,10 @@ namespace Couchbase.Protostellar.Query.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// MetaData is included in the final streamed response and contains
+      /// execution status, metrics, warnings, and profile information.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class MetaData : pb::IMessage<MetaData>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1665,6 +1839,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         /// <summary>Field number for the "request_id" field.</summary>
         public const int RequestIdFieldNumber = 1;
         private string requestId_ = "";
+        /// <summary>
+        /// The unique identifier assigned to this query by the server.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string RequestId {
@@ -1677,6 +1854,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         /// <summary>Field number for the "client_context_id" field.</summary>
         public const int ClientContextIdFieldNumber = 2;
         private string clientContextId_ = "";
+        /// <summary>
+        /// The client_context_id echoed back from the request.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string ClientContextId {
@@ -1726,6 +1906,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         private readonly static pb::ByteString ProfileDefaultValue = pb::ByteString.Empty;
 
         private pb::ByteString profile_;
+        /// <summary>
+        /// Profiling information, when requested via profile_mode. JSON-encoded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Profile {
@@ -1750,6 +1933,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         /// <summary>Field number for the "signature" field.</summary>
         public const int SignatureFieldNumber = 7;
         private pb::ByteString signature_ = pb::ByteString.Empty;
+        /// <summary>
+        /// The schema signature of the results. JSON-encoded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Signature {
@@ -2046,6 +2232,9 @@ namespace Couchbase.Protostellar.Query.V1 {
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public static partial class Types {
+          /// <summary>
+          /// Status indicates the overall outcome of the query.
+          /// </summary>
           public enum Status {
             [pbr::OriginalName("STATUS_RUNNING")] Running = 0,
             [pbr::OriginalName("STATUS_SUCCESS")] Success = 1,
@@ -2059,6 +2248,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             [pbr::OriginalName("STATUS_UNKNOWN")] Unknown = 9,
           }
 
+          /// <summary>
+          /// Warning represents a non-fatal issue encountered during execution.
+          /// </summary>
           [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
           public sealed partial class Warning : pb::IMessage<Warning>
           #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2108,6 +2300,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "code" field.</summary>
             public const int CodeFieldNumber = 1;
             private uint code_;
+            /// <summary>
+            /// The warning code.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public uint Code {
@@ -2120,6 +2315,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "message" field.</summary>
             public const int MessageFieldNumber = 2;
             private string message_ = "";
+            /// <summary>
+            /// A human-readable description of the warning.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public string Message {
@@ -2294,6 +2492,9 @@ namespace Couchbase.Protostellar.Query.V1 {
 
           }
 
+          /// <summary>
+          /// Metrics contains execution timing and count statistics.
+          /// </summary>
           [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
           public sealed partial class Metrics : pb::IMessage<Metrics>
           #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2349,6 +2550,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "elapsed_time" field.</summary>
             public const int ElapsedTimeFieldNumber = 1;
             private global::Google.Protobuf.WellKnownTypes.Duration elapsedTime_;
+            /// <summary>
+            /// Total wall-clock time for the query.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public global::Google.Protobuf.WellKnownTypes.Duration ElapsedTime {
@@ -2361,6 +2565,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "execution_time" field.</summary>
             public const int ExecutionTimeFieldNumber = 2;
             private global::Google.Protobuf.WellKnownTypes.Duration executionTime_;
+            /// <summary>
+            /// Time spent executing the query (excludes queue wait).
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public global::Google.Protobuf.WellKnownTypes.Duration ExecutionTime {
@@ -2373,6 +2580,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "result_count" field.</summary>
             public const int ResultCountFieldNumber = 3;
             private ulong resultCount_;
+            /// <summary>
+            /// Number of result rows returned.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public ulong ResultCount {
@@ -2385,6 +2595,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "result_size" field.</summary>
             public const int ResultSizeFieldNumber = 4;
             private ulong resultSize_;
+            /// <summary>
+            /// Total size of all result rows in bytes.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public ulong ResultSize {
@@ -2397,6 +2610,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "mutation_count" field.</summary>
             public const int MutationCountFieldNumber = 5;
             private ulong mutationCount_;
+            /// <summary>
+            /// Number of mutations performed by the query.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public ulong MutationCount {
@@ -2409,6 +2625,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "sort_count" field.</summary>
             public const int SortCountFieldNumber = 6;
             private ulong sortCount_;
+            /// <summary>
+            /// Number of items sorted during query execution.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public ulong SortCount {
@@ -2421,6 +2640,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "error_count" field.</summary>
             public const int ErrorCountFieldNumber = 7;
             private ulong errorCount_;
+            /// <summary>
+            /// Number of errors encountered.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public ulong ErrorCount {
@@ -2433,6 +2655,9 @@ namespace Couchbase.Protostellar.Query.V1 {
             /// <summary>Field number for the "warning_count" field.</summary>
             public const int WarningCountFieldNumber = 8;
             private ulong warningCount_;
+            /// <summary>
+            /// Number of warnings encountered.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public ulong WarningCount {

@@ -52,6 +52,9 @@ namespace Couchbase.FitPerformer.Utils
         private const int MaxConnectRetries = 3;
         private static readonly TimeSpan ConnectRetryInterval = TimeSpan.FromSeconds(5);
 
+        // Room for several range scans of 1024 vbuckets before the exporter catches up.
+        private const int TracingBatchQueueSize = 65536;
+
         public async Task<IBucket> GetBucketAsync(string name)
         {
             return await Cluster.BucketAsync(name).ConfigureAwait(false);
@@ -382,6 +385,12 @@ namespace Couchbase.FitPerformer.Utils
                     options.Endpoint = new System.Uri(config.EndpointHostname);
                     options.ExportProcessorType =
                         config.Batching ? ExportProcessorType.Batch : ExportProcessorType.Simple;
+                    // The batch processor drops spans when the queue is full, and a range scan makes about 4 per vbucket.
+                    options.BatchExportProcessorOptions.MaxQueueSize = TracingBatchQueueSize;
+                    if (config.ExportEveryMillis > 0)
+                    {
+                        options.BatchExportProcessorOptions.ScheduledDelayMilliseconds = config.ExportEveryMillis;
+                    }
                 })
                 .AddCouchbaseInstrumentation()
                 .Build();

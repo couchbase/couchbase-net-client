@@ -147,92 +147,98 @@ namespace Couchbase.Protostellar.Search.V1 {
             "Y291Y2hiYXNlLnNlYXJjaC52MS5EYXRlUmFuZ2VGYWNldEgAEkUKE251bWVy",
             "aWNfcmFuZ2VfZmFjZXQYAiABKAsyJi5jb3VjaGJhc2Uuc2VhcmNoLnYxLk51",
             "bWVyaWNSYW5nZUZhY2V0SAASNAoKdGVybV9mYWNldBgDIAEoCzIeLmNvdWNo",
-            "YmFzZS5zZWFyY2gudjEuVGVybUZhY2V0SABCBwoFZmFjZXQiygYKElNlYXJj",
-            "aFF1ZXJ5UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJEikKBXF1ZXJ5GAIg",
-            "ASgLMhouY291Y2hiYXNlLnNlYXJjaC52MS5RdWVyeRJRChBzY2FuX2NvbnNp",
-            "c3RlbmN5GAMgASgOMjcuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVy",
-            "eVJlcXVlc3QuU2NhbkNvbnNpc3RlbmN5Eg0KBWxpbWl0GAQgASgNEgwKBHNr",
-            "aXAYBSABKA0SGwoTaW5jbHVkZV9leHBsYW5hdGlvbhgGIAEoCBJPCg9oaWdo",
-            "bGlnaHRfc3R5bGUYByABKA4yNi5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJj",
-            "aFF1ZXJ5UmVxdWVzdC5IaWdobGlnaHRTdHlsZRIYChBoaWdobGlnaHRfZmll",
-            "bGRzGAggAygJEg4KBmZpZWxkcxgJIAMoCRIqCgRzb3J0GAogAygLMhwuY291",
-            "Y2hiYXNlLnNlYXJjaC52MS5Tb3J0aW5nEhcKD2Rpc2FibGVfc2NvcmluZxgL",
-            "IAEoCBITCgtjb2xsZWN0aW9ucxgMIAMoCRIZChFpbmNsdWRlX2xvY2F0aW9u",
-            "cxgNIAEoCBJDCgZmYWNldHMYDiADKAsyMy5jb3VjaGJhc2Uuc2VhcmNoLnYx",
-            "LlNlYXJjaFF1ZXJ5UmVxdWVzdC5GYWNldHNFbnRyeRIYCgtidWNrZXRfbmFt",
-            "ZRgPIAEoCUgAiAEBEhcKCnNjb3BlX25hbWUYECABKAlIAYgBARpJCgtGYWNl",
-            "dHNFbnRyeRILCgNrZXkYASABKAkSKQoFdmFsdWUYAiABKAsyGi5jb3VjaGJh",
-            "c2Uuc2VhcmNoLnYxLkZhY2V0OgI4ASIzCg9TY2FuQ29uc2lzdGVuY3kSIAoc",
-            "U0NBTl9DT05TSVNURU5DWV9OT1RfQk9VTkRFRBAAImEKDkhpZ2hsaWdodFN0",
-            "eWxlEhsKF0hJR0hMSUdIVF9TVFlMRV9ERUZBVUxUEAASGAoUSElHSExJR0hU",
-            "X1NUWUxFX0hUTUwQARIYChRISUdITElHSFRfU1RZTEVfQU5TSRACQg4KDF9i",
-            "dWNrZXRfbmFtZUINCgtfc2NvcGVfbmFtZSKaEwoTU2VhcmNoUXVlcnlSZXNw",
-            "b25zZRJFCgRoaXRzGAEgAygLMjcuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFy",
-            "Y2hRdWVyeVJlc3BvbnNlLlNlYXJjaFF1ZXJ5Um93EkQKBmZhY2V0cxgCIAMo",
-            "CzI0LmNvdWNoYmFzZS5zZWFyY2gudjEuU2VhcmNoUXVlcnlSZXNwb25zZS5G",
-            "YWNldHNFbnRyeRJJCgltZXRhX2RhdGEYAyABKAsyMS5jb3VjaGJhc2Uuc2Vh",
-            "cmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuTWV0YURhdGFIAIgBARrZAwoO",
-            "U2VhcmNoUXVlcnlSb3cSCgoCaWQYASABKAkSDQoFc2NvcmUYAiABKAESDQoF",
-            "aW5kZXgYAyABKAkSEwoLZXhwbGFuYXRpb24YBCABKAwSRAoJbG9jYXRpb25z",
-            "GAUgAygLMjEuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVyeVJlc3Bv",
-            "bnNlLkxvY2F0aW9uElkKCWZyYWdtZW50cxgGIAMoCzJGLmNvdWNoYmFzZS5z",
-            "ZWFyY2gudjEuU2VhcmNoUXVlcnlSZXNwb25zZS5TZWFyY2hRdWVyeVJvdy5G",
-            "cmFnbWVudHNFbnRyeRJTCgZmaWVsZHMYByADKAsyQy5jb3VjaGJhc2Uuc2Vh",
-            "cmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuU2VhcmNoUXVlcnlSb3cuRmll",
-            "bGRzRW50cnkaYwoORnJhZ21lbnRzRW50cnkSCwoDa2V5GAEgASgJEkAKBXZh",
-            "bHVlGAIgASgLMjEuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVyeVJl",
-            "c3BvbnNlLkZyYWdtZW50OgI4ARotCgtGaWVsZHNFbnRyeRILCgNrZXkYASAB",
-            "KAkSDQoFdmFsdWUYAiABKAw6AjgBGm4KCExvY2F0aW9uEg0KBWZpZWxkGAEg",
-            "ASgJEgwKBHRlcm0YAiABKAkSEAoIcG9zaXRpb24YAyABKA0SDQoFc3RhcnQY",
-            "BCABKA0SCwoDZW5kGAUgASgNEhcKD2FycmF5X3Bvc2l0aW9ucxgGIAMoDRob",
-            "CghGcmFnbWVudBIPCgdjb250ZW50GAEgAygJGqkCCgtGYWNldFJlc3VsdBJO",
-            "Cgp0ZXJtX2ZhY2V0GAEgASgLMjguY291Y2hiYXNlLnNlYXJjaC52MS5TZWFy",
-            "Y2hRdWVyeVJlc3BvbnNlLlRlcm1GYWNldFJlc3VsdEgAElkKEGRhdGVfcmFu",
-            "Z2VfZmFjZXQYAiABKAsyPS5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1",
-            "ZXJ5UmVzcG9uc2UuRGF0ZVJhbmdlRmFjZXRSZXN1bHRIABJfChNudW1lcmlj",
-            "X3JhbmdlX2ZhY2V0GAMgASgLMkAuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFy",
-            "Y2hRdWVyeVJlc3BvbnNlLk51bWVyaWNSYW5nZUZhY2V0UmVzdWx0SABCDgoM",
-            "c2VhcmNoX2ZhY2V0GjcKClRlcm1SZXN1bHQSDAoEbmFtZRgBIAEoCRINCgVm",
-            "aWVsZBgCIAEoCRIMCgRzaXplGAMgASgEGpkBCg9UZXJtRmFjZXRSZXN1bHQS",
-            "DQoFZmllbGQYAiABKAkSDQoFdG90YWwYAyABKAMSDwoHbWlzc2luZxgEIAEo",
-            "AxINCgVvdGhlchgFIAEoAxJCCgV0ZXJtcxgGIAMoCzIzLmNvdWNoYmFzZS5z",
-            "ZWFyY2gudjEuU2VhcmNoUXVlcnlSZXNwb25zZS5UZXJtUmVzdWx0SgQIARAC",
-            "GoEBCg9EYXRlUmFuZ2VSZXN1bHQSDAoEbmFtZRgBIAEoCRIMCgRzaXplGAIg",
-            "ASgEEikKBXN0YXJ0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFt",
-            "cBInCgNlbmQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wGqkB",
-            "ChREYXRlUmFuZ2VGYWNldFJlc3VsdBINCgVmaWVsZBgCIAEoCRINCgV0b3Rh",
-            "bBgDIAEoAxIPCgdtaXNzaW5nGAQgASgDEg0KBW90aGVyGAUgASgDEk0KC2Rh",
-            "dGVfcmFuZ2VzGAYgAygLMjguY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hR",
-            "dWVyeVJlc3BvbnNlLkRhdGVSYW5nZVJlc3VsdEoECAEQAhpKChJOdW1lcmlj",
-            "UmFuZ2VSZXN1bHQSDAoEbmFtZRgBIAEoCRIMCgRzaXplGAIgASgEEgsKA21p",
-            "bhgDIAEoBBILCgNtYXgYBCABKAQasgEKF051bWVyaWNSYW5nZUZhY2V0UmVz",
+            "YmFzZS5zZWFyY2gudjEuVGVybUZhY2V0SABCBwoFZmFjZXQiUgoIS25uUXVl",
+            "cnkSDQoFZmllbGQYASABKAkSCQoBaxgCIAEoAxIOCgZ2ZWN0b3IYAyADKAIS",
+            "EgoFYm9vc3QYBCABKAJIAIgBAUIICgZfYm9vc3QixAcKElNlYXJjaFF1ZXJ5",
+            "UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJEikKBXF1ZXJ5GAIgASgLMhou",
+            "Y291Y2hiYXNlLnNlYXJjaC52MS5RdWVyeRJRChBzY2FuX2NvbnNpc3RlbmN5",
+            "GAMgASgOMjcuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVyeVJlcXVl",
+            "c3QuU2NhbkNvbnNpc3RlbmN5Eg0KBWxpbWl0GAQgASgNEgwKBHNraXAYBSAB",
+            "KA0SGwoTaW5jbHVkZV9leHBsYW5hdGlvbhgGIAEoCBJPCg9oaWdobGlnaHRf",
+            "c3R5bGUYByABKA4yNi5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1ZXJ5",
+            "UmVxdWVzdC5IaWdobGlnaHRTdHlsZRIYChBoaWdobGlnaHRfZmllbGRzGAgg",
+            "AygJEg4KBmZpZWxkcxgJIAMoCRIqCgRzb3J0GAogAygLMhwuY291Y2hiYXNl",
+            "LnNlYXJjaC52MS5Tb3J0aW5nEhcKD2Rpc2FibGVfc2NvcmluZxgLIAEoCBIT",
+            "Cgtjb2xsZWN0aW9ucxgMIAMoCRIZChFpbmNsdWRlX2xvY2F0aW9ucxgNIAEo",
+            "CBJDCgZmYWNldHMYDiADKAsyMy5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJj",
+            "aFF1ZXJ5UmVxdWVzdC5GYWNldHNFbnRyeRIqCgNrbm4YESADKAsyHS5jb3Vj",
+            "aGJhc2Uuc2VhcmNoLnYxLktublF1ZXJ5EjsKDGtubl9vcGVyYXRvchgSIAEo",
+            "DjIgLmNvdWNoYmFzZS5zZWFyY2gudjEuS25uT3BlcmF0b3JIAIgBARIYCgti",
+            "dWNrZXRfbmFtZRgPIAEoCUgBiAEBEhcKCnNjb3BlX25hbWUYECABKAlIAogB",
+            "ARpJCgtGYWNldHNFbnRyeRILCgNrZXkYASABKAkSKQoFdmFsdWUYAiABKAsy",
+            "Gi5jb3VjaGJhc2Uuc2VhcmNoLnYxLkZhY2V0OgI4ASIzCg9TY2FuQ29uc2lz",
+            "dGVuY3kSIAocU0NBTl9DT05TSVNURU5DWV9OT1RfQk9VTkRFRBAAImEKDkhp",
+            "Z2hsaWdodFN0eWxlEhsKF0hJR0hMSUdIVF9TVFlMRV9ERUZBVUxUEAASGAoU",
+            "SElHSExJR0hUX1NUWUxFX0hUTUwQARIYChRISUdITElHSFRfU1RZTEVfQU5T",
+            "SRACQg8KDV9rbm5fb3BlcmF0b3JCDgoMX2J1Y2tldF9uYW1lQg0KC19zY29w",
+            "ZV9uYW1lIpoTChNTZWFyY2hRdWVyeVJlc3BvbnNlEkUKBGhpdHMYASADKAsy",
+            "Ny5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuU2Vh",
+            "cmNoUXVlcnlSb3cSRAoGZmFjZXRzGAIgAygLMjQuY291Y2hiYXNlLnNlYXJj",
+            "aC52MS5TZWFyY2hRdWVyeVJlc3BvbnNlLkZhY2V0c0VudHJ5EkkKCW1ldGFf",
+            "ZGF0YRgDIAEoCzIxLmNvdWNoYmFzZS5zZWFyY2gudjEuU2VhcmNoUXVlcnlS",
+            "ZXNwb25zZS5NZXRhRGF0YUgAiAEBGtkDCg5TZWFyY2hRdWVyeVJvdxIKCgJp",
+            "ZBgBIAEoCRINCgVzY29yZRgCIAEoARINCgVpbmRleBgDIAEoCRITCgtleHBs",
+            "YW5hdGlvbhgEIAEoDBJECglsb2NhdGlvbnMYBSADKAsyMS5jb3VjaGJhc2Uu",
+            "c2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuTG9jYXRpb24SWQoJZnJh",
+            "Z21lbnRzGAYgAygLMkYuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVy",
+            "eVJlc3BvbnNlLlNlYXJjaFF1ZXJ5Um93LkZyYWdtZW50c0VudHJ5ElMKBmZp",
+            "ZWxkcxgHIAMoCzJDLmNvdWNoYmFzZS5zZWFyY2gudjEuU2VhcmNoUXVlcnlS",
+            "ZXNwb25zZS5TZWFyY2hRdWVyeVJvdy5GaWVsZHNFbnRyeRpjCg5GcmFnbWVu",
+            "dHNFbnRyeRILCgNrZXkYASABKAkSQAoFdmFsdWUYAiABKAsyMS5jb3VjaGJh",
+            "c2Uuc2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuRnJhZ21lbnQ6AjgB",
+            "Gi0KC0ZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoDDoC",
+            "OAEabgoITG9jYXRpb24SDQoFZmllbGQYASABKAkSDAoEdGVybRgCIAEoCRIQ",
+            "Cghwb3NpdGlvbhgDIAEoDRINCgVzdGFydBgEIAEoDRILCgNlbmQYBSABKA0S",
+            "FwoPYXJyYXlfcG9zaXRpb25zGAYgAygNGhsKCEZyYWdtZW50Eg8KB2NvbnRl",
+            "bnQYASADKAkaqQIKC0ZhY2V0UmVzdWx0Ek4KCnRlcm1fZmFjZXQYASABKAsy",
+            "OC5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuVGVy",
+            "bUZhY2V0UmVzdWx0SAASWQoQZGF0ZV9yYW5nZV9mYWNldBgCIAEoCzI9LmNv",
+            "dWNoYmFzZS5zZWFyY2gudjEuU2VhcmNoUXVlcnlSZXNwb25zZS5EYXRlUmFu",
+            "Z2VGYWNldFJlc3VsdEgAEl8KE251bWVyaWNfcmFuZ2VfZmFjZXQYAyABKAsy",
+            "QC5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuTnVt",
+            "ZXJpY1JhbmdlRmFjZXRSZXN1bHRIAEIOCgxzZWFyY2hfZmFjZXQaNwoKVGVy",
+            "bVJlc3VsdBIMCgRuYW1lGAEgASgJEg0KBWZpZWxkGAIgASgJEgwKBHNpemUY",
+            "AyABKAQamQEKD1Rlcm1GYWNldFJlc3VsdBINCgVmaWVsZBgCIAEoCRINCgV0",
+            "b3RhbBgDIAEoAxIPCgdtaXNzaW5nGAQgASgDEg0KBW90aGVyGAUgASgDEkIK",
+            "BXRlcm1zGAYgAygLMjMuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVy",
+            "eVJlc3BvbnNlLlRlcm1SZXN1bHRKBAgBEAIagQEKD0RhdGVSYW5nZVJlc3Vs",
+            "dBIMCgRuYW1lGAEgASgJEgwKBHNpemUYAiABKAQSKQoFc3RhcnQYAyABKAsy",
+            "Gi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEicKA2VuZBgEIAEoCzIaLmdv",
+            "b2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAaqQEKFERhdGVSYW5nZUZhY2V0UmVz",
             "dWx0Eg0KBWZpZWxkGAIgASgJEg0KBXRvdGFsGAMgASgDEg8KB21pc3NpbmcY",
-            "BCABKAMSDQoFb3RoZXIYBSABKAMSUwoObnVtZXJpY19yYW5nZXMYBiADKAsy",
-            "Oy5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuTnVt",
-            "ZXJpY1JhbmdlUmVzdWx0SgQIARACGtEBCghNZXRhRGF0YRJHCgdtZXRyaWNz",
-            "GAEgASgLMjYuY291Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVyeVJlc3Bv",
-            "bnNlLlNlYXJjaE1ldHJpY3MSTQoGZXJyb3JzGAIgAygLMj0uY291Y2hiYXNl",
-            "LnNlYXJjaC52MS5TZWFyY2hRdWVyeVJlc3BvbnNlLk1ldGFEYXRhLkVycm9y",
-            "c0VudHJ5Gi0KC0Vycm9yc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgC",
-            "IAEoCToCOAEayAEKDVNlYXJjaE1ldHJpY3MSMQoOZXhlY3V0aW9uX3RpbWUY",
-            "ASABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SEgoKdG90YWxfcm93",
-            "cxgCIAEoBBIRCgltYXhfc2NvcmUYAyABKAESHQoVdG90YWxfcGFydGl0aW9u",
-            "X2NvdW50GAQgASgEEh8KF3N1Y2Nlc3NfcGFydGl0aW9uX2NvdW50GAUgASgE",
-            "Eh0KFWVycm9yX3BhcnRpdGlvbl9jb3VudBgGIAEoBBpjCgtGYWNldHNFbnRy",
-            "eRILCgNrZXkYASABKAkSQwoFdmFsdWUYAiABKAsyNC5jb3VjaGJhc2Uuc2Vh",
-            "cmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuRmFjZXRSZXN1bHQ6AjgBQgwK",
-            "Cl9tZXRhX2RhdGEydQoNU2VhcmNoU2VydmljZRJkCgtTZWFyY2hRdWVyeRIn",
-            "LmNvdWNoYmFzZS5zZWFyY2gudjEuU2VhcmNoUXVlcnlSZXF1ZXN0GiguY291",
-            "Y2hiYXNlLnNlYXJjaC52MS5TZWFyY2hRdWVyeVJlc3BvbnNlIgAwAULyAQor",
-            "Y29tLmNvdWNoYmFzZS5jbGllbnQucHJvdG9zdGVsbGFyLnNlYXJjaC52MVAB",
-            "WkBnaXRodWIuY29tL2NvdWNoYmFzZS9nb3Byb3Rvc3RlbGxhci9nZW5wcm90",
-            "by9zZWFyY2hfdjE7c2VhcmNoX3YxqgIgQ291Y2hiYXNlLlByb3Rvc3RlbGxh",
-            "ci5TZWFyY2guVjHKAipDb3VjaGJhc2VcUHJvdG9zdGVsbGFyXEdlbmVyYXRl",
-            "ZFxTZWFyY2hcVjHqAi5Db3VjaGJhc2U6OlByb3Rvc3RlbGxhcjo6R2VuZXJh",
-            "dGVkOjpTZWFyY2g6OlYxYgZwcm90bzM="));
+            "BCABKAMSDQoFb3RoZXIYBSABKAMSTQoLZGF0ZV9yYW5nZXMYBiADKAsyOC5j",
+            "b3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuRGF0ZVJh",
+            "bmdlUmVzdWx0SgQIARACGkoKEk51bWVyaWNSYW5nZVJlc3VsdBIMCgRuYW1l",
+            "GAEgASgJEgwKBHNpemUYAiABKAQSCwoDbWluGAMgASgEEgsKA21heBgEIAEo",
+            "BBqyAQoXTnVtZXJpY1JhbmdlRmFjZXRSZXN1bHQSDQoFZmllbGQYAiABKAkS",
+            "DQoFdG90YWwYAyABKAMSDwoHbWlzc2luZxgEIAEoAxINCgVvdGhlchgFIAEo",
+            "AxJTCg5udW1lcmljX3JhbmdlcxgGIAMoCzI7LmNvdWNoYmFzZS5zZWFyY2gu",
+            "djEuU2VhcmNoUXVlcnlSZXNwb25zZS5OdW1lcmljUmFuZ2VSZXN1bHRKBAgB",
+            "EAIa0QEKCE1ldGFEYXRhEkcKB21ldHJpY3MYASABKAsyNi5jb3VjaGJhc2Uu",
+            "c2VhcmNoLnYxLlNlYXJjaFF1ZXJ5UmVzcG9uc2UuU2VhcmNoTWV0cmljcxJN",
+            "CgZlcnJvcnMYAiADKAsyPS5jb3VjaGJhc2Uuc2VhcmNoLnYxLlNlYXJjaFF1",
+            "ZXJ5UmVzcG9uc2UuTWV0YURhdGEuRXJyb3JzRW50cnkaLQoLRXJyb3JzRW50",
+            "cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARrIAQoNU2VhcmNo",
+            "TWV0cmljcxIxCg5leGVjdXRpb25fdGltZRgBIAEoCzIZLmdvb2dsZS5wcm90",
+            "b2J1Zi5EdXJhdGlvbhISCgp0b3RhbF9yb3dzGAIgASgEEhEKCW1heF9zY29y",
+            "ZRgDIAEoARIdChV0b3RhbF9wYXJ0aXRpb25fY291bnQYBCABKAQSHwoXc3Vj",
+            "Y2Vzc19wYXJ0aXRpb25fY291bnQYBSABKAQSHQoVZXJyb3JfcGFydGl0aW9u",
+            "X2NvdW50GAYgASgEGmMKC0ZhY2V0c0VudHJ5EgsKA2tleRgBIAEoCRJDCgV2",
+            "YWx1ZRgCIAEoCzI0LmNvdWNoYmFzZS5zZWFyY2gudjEuU2VhcmNoUXVlcnlS",
+            "ZXNwb25zZS5GYWNldFJlc3VsdDoCOAFCDAoKX21ldGFfZGF0YSo4CgtLbm5P",
+            "cGVyYXRvchITCg9LTk5fT1BFUkFUT1JfT1IQABIUChBLTk5fT1BFUkFUT1Jf",
+            "QU5EEAEydQoNU2VhcmNoU2VydmljZRJkCgtTZWFyY2hRdWVyeRInLmNvdWNo",
+            "YmFzZS5zZWFyY2gudjEuU2VhcmNoUXVlcnlSZXF1ZXN0GiguY291Y2hiYXNl",
+            "LnNlYXJjaC52MS5TZWFyY2hRdWVyeVJlc3BvbnNlIgAwAULyAQorY29tLmNv",
+            "dWNoYmFzZS5jbGllbnQucHJvdG9zdGVsbGFyLnNlYXJjaC52MVABWkBnaXRo",
+            "dWIuY29tL2NvdWNoYmFzZS9nb3Byb3Rvc3RlbGxhci9nZW5wcm90by9zZWFy",
+            "Y2hfdjE7c2VhcmNoX3YxqgIgQ291Y2hiYXNlLlByb3Rvc3RlbGxhci5TZWFy",
+            "Y2guVjHKAipDb3VjaGJhc2VcUHJvdG9zdGVsbGFyXEdlbmVyYXRlZFxTZWFy",
+            "Y2hcVjHqAi5Db3VjaGJhc2U6OlByb3Rvc3RlbGxhcjo6R2VuZXJhdGVkOjpT",
+            "ZWFyY2g6OlYxYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Protobuf.WellKnownTypes.DurationReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
-          new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
+          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Couchbase.Protostellar.Search.V1.KnnOperator), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.BooleanFieldQuery), global::Couchbase.Protostellar.Search.V1.BooleanFieldQuery.Parser, new[]{ "Boost", "Field", "Value" }, new[]{ "Boost", "Field" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.BooleanQuery), global::Couchbase.Protostellar.Search.V1.BooleanQuery.Parser, new[]{ "Boost", "Must", "MustNot", "Should" }, new[]{ "Boost", "Must", "MustNot", "Should" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.ConjunctionQuery), global::Couchbase.Protostellar.Search.V1.ConjunctionQuery.Parser, new[]{ "Boost", "Queries" }, new[]{ "Boost" }, null, null, null),
@@ -267,7 +273,8 @@ namespace Couchbase.Protostellar.Search.V1 {
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.NumericRangeFacet), global::Couchbase.Protostellar.Search.V1.NumericRangeFacet.Parser, new[]{ "Field", "Size", "NumericRanges" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.TermFacet), global::Couchbase.Protostellar.Search.V1.TermFacet.Parser, new[]{ "Field", "Size" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.Facet), global::Couchbase.Protostellar.Search.V1.Facet.Parser, new[]{ "DateRangeFacet", "NumericRangeFacet", "TermFacet" }, new[]{ "Facet" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryRequest), global::Couchbase.Protostellar.Search.V1.SearchQueryRequest.Parser, new[]{ "IndexName", "Query", "ScanConsistency", "Limit", "Skip", "IncludeExplanation", "HighlightStyle", "HighlightFields", "Fields", "Sort", "DisableScoring", "Collections", "IncludeLocations", "Facets", "BucketName", "ScopeName" }, new[]{ "BucketName", "ScopeName" }, new[]{ typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryRequest.Types.ScanConsistency), typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryRequest.Types.HighlightStyle) }, null, new pbr::GeneratedClrTypeInfo[] { null, }),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.KnnQuery), global::Couchbase.Protostellar.Search.V1.KnnQuery.Parser, new[]{ "Field", "K", "Vector", "Boost" }, new[]{ "Boost" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryRequest), global::Couchbase.Protostellar.Search.V1.SearchQueryRequest.Parser, new[]{ "IndexName", "Query", "ScanConsistency", "Limit", "Skip", "IncludeExplanation", "HighlightStyle", "HighlightFields", "Fields", "Sort", "DisableScoring", "Collections", "IncludeLocations", "Facets", "Knn", "KnnOperator", "BucketName", "ScopeName" }, new[]{ "KnnOperator", "BucketName", "ScopeName" }, new[]{ typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryRequest.Types.ScanConsistency), typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryRequest.Types.HighlightStyle) }, null, new pbr::GeneratedClrTypeInfo[] { null, }),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryResponse), global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Parser, new[]{ "Hits", "Facets", "MetaData" }, new[]{ "MetaData" }, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.SearchQueryRow), global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.SearchQueryRow.Parser, new[]{ "Id", "Score", "Index", "Explanation", "Locations", "Fragments", "Fields" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { null, null, }),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Location), global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Location.Parser, new[]{ "Field", "Term", "Position", "Start", "End", "ArrayPositions" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment), global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment.Parser, new[]{ "Content" }, null, null, null, null),
@@ -286,7 +293,28 @@ namespace Couchbase.Protostellar.Search.V1 {
     #endregion
 
   }
+  #region Enums
+  /// <summary>
+  /// KnnOperator controls how multiple KNN queries are combined.
+  /// </summary>
+  public enum KnnOperator {
+    /// <summary>
+    /// Results from multiple KNN queries are combined with OR (union).
+    /// </summary>
+    [pbr::OriginalName("KNN_OPERATOR_OR")] Or = 0,
+    /// <summary>
+    /// Results from multiple KNN queries are combined with AND (intersection).
+    /// </summary>
+    [pbr::OriginalName("KNN_OPERATOR_AND")] And = 1,
+  }
+
+  #endregion
+
   #region Messages
+  /// <summary>
+  /// BooleanFieldQuery matches documents where a boolean field has the given
+  /// value.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class BooleanFieldQuery : pb::IMessage<BooleanFieldQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -590,6 +618,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// BooleanQuery combines must, must_not, and should clauses using boolean logic.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class BooleanQuery : pb::IMessage<BooleanQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -670,6 +701,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "must" field.</summary>
     public const int MustFieldNumber = 2;
     private global::Couchbase.Protostellar.Search.V1.ConjunctionQuery must_;
+    /// <summary>
+    /// All queries in `must` must match (AND).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.Search.V1.ConjunctionQuery Must {
@@ -682,6 +716,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "must_not" field.</summary>
     public const int MustNotFieldNumber = 3;
     private global::Couchbase.Protostellar.Search.V1.DisjunctionQuery mustNot_;
+    /// <summary>
+    /// No queries in `must_not` may match.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.Search.V1.DisjunctionQuery MustNot {
@@ -694,6 +731,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "should" field.</summary>
     public const int ShouldFieldNumber = 4;
     private global::Couchbase.Protostellar.Search.V1.DisjunctionQuery should_;
+    /// <summary>
+    /// At least one query in `should` should match (OR).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.Search.V1.DisjunctionQuery Should {
@@ -943,6 +983,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// ConjunctionQuery requires all child queries to match (AND).
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ConjunctionQuery : pb::IMessage<ConjunctionQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1184,6 +1227,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DateRangeQuery matches documents with date field values within the
+  /// specified range. Dates are parsed using the optional date_time_parser.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DateRangeQuery : pb::IMessage<DateRangeQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1603,6 +1650,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DisjunctionQuery requires at least `minimum` child queries to match (OR).
+  /// Defaults to minimum=1 if not specified.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DisjunctionQuery : pb::IMessage<DisjunctionQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1695,6 +1746,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private readonly static uint MinimumDefaultValue = 0;
 
     private uint minimum_;
+    /// <summary>
+    /// Minimum number of child queries that must match. Default: 1.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint Minimum {
@@ -1896,6 +1950,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DocIdQuery matches documents by their document IDs.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DocIdQuery : pb::IMessage<DocIdQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2137,6 +2194,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// LatLng represents a geographic coordinate.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class LatLng : pb::IMessage<LatLng>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2372,6 +2432,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GeoBoundingBoxQuery matches documents with a geo field within the
+  /// specified bounding box defined by top-left and bottom-right coordinates.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GeoBoundingBoxQuery : pb::IMessage<GeoBoundingBoxQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2730,6 +2794,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GeoDistanceQuery matches documents with a geo field within the
+  /// specified distance from a center point.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GeoDistanceQuery : pb::IMessage<GeoDistanceQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2848,6 +2916,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "distance" field.</summary>
     public const int DistanceFieldNumber = 4;
     private string distance_ = "";
+    /// <summary>
+    /// The maximum distance from center, with unit (e.g., "10mi", "5km").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Distance {
@@ -3079,6 +3150,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GeoPolygonQuery matches documents with a geo field within the
+  /// polygon defined by the given vertices.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GeoPolygonQuery : pb::IMessage<GeoPolygonQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3371,6 +3446,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// MatchAllQuery matches every document in the index.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MatchAllQuery : pb::IMessage<MatchAllQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3532,6 +3610,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// MatchNoneQuery matches no documents. Useful as a placeholder.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MatchNoneQuery : pb::IMessage<MatchNoneQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3693,6 +3774,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// MatchPhraseQuery matches documents containing the exact phrase
+  /// in the specified field, using the given analyzer.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MatchPhraseQuery : pb::IMessage<MatchPhraseQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4047,6 +4132,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// MatchQuery performs full-text matching on a field. Supports fuzziness,
+  /// prefix length, and AND/OR operator modes.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MatchQuery : pb::IMessage<MatchQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4156,6 +4245,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "value" field.</summary>
     public const int ValueFieldNumber = 3;
     private string value_ = "";
+    /// <summary>
+    /// The text to match against the field.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Value {
@@ -4196,6 +4288,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private readonly static ulong FuzzinessDefaultValue = 0UL;
 
     private ulong fuzziness_;
+    /// <summary>
+    /// Maximum edit distance for fuzzy matching.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Fuzziness {
@@ -4250,6 +4345,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private readonly static ulong PrefixLengthDefaultValue = 0UL;
 
     private ulong prefixLength_;
+    /// <summary>
+    /// Number of characters at the start of the term that must match exactly.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong PrefixLength {
@@ -4560,8 +4658,17 @@ namespace Couchbase.Protostellar.Search.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Operator controls how multiple terms in the value are combined.
+      /// </summary>
       public enum Operator {
+        /// <summary>
+        /// Any term may match (default).
+        /// </summary>
         [pbr::OriginalName("OPERATOR_OR")] Or = 0,
+        /// <summary>
+        /// All terms must match.
+        /// </summary>
         [pbr::OriginalName("OPERATOR_AND")] And = 1,
       }
 
@@ -4570,6 +4677,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// NumericRangeQuery matches documents with a numeric field within the
+  /// specified range.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class NumericRangeQuery : pb::IMessage<NumericRangeQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4734,6 +4845,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private readonly static bool InclusiveMinDefaultValue = false;
 
     private bool inclusiveMin_;
+    /// <summary>
+    /// Whether the min value is inclusive (default: true).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool InclusiveMin {
@@ -4761,6 +4875,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private readonly static bool InclusiveMaxDefaultValue = false;
 
     private bool inclusiveMax_;
+    /// <summary>
+    /// Whether the max value is inclusive (default: false).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool InclusiveMax {
@@ -5044,6 +5161,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// PhraseQuery matches documents containing the exact sequence of terms
+  /// in the specified field.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PhraseQuery : pb::IMessage<PhraseQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5336,6 +5457,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// PrefixQuery matches documents where the field value starts with
+  /// the given prefix.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PrefixQuery : pb::IMessage<PrefixQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5639,6 +5764,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// QueryStringQuery uses the FTS query string syntax to express complex
+  /// queries in a single string (e.g., "+field:value -excluded").
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class QueryStringQuery : pb::IMessage<QueryStringQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5891,6 +6020,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// RegexpQuery matches documents where the field value matches the
+  /// given regular expression.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class RegexpQuery : pb::IMessage<RegexpQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6194,6 +6327,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// TermQuery matches documents containing the exact term. Supports
+  /// fuzziness for approximate matching.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TermQuery : pb::IMessage<TermQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6601,6 +6738,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// TermRangeQuery matches documents with a string field value within
+  /// the specified lexicographic range.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TermRangeQuery : pb::IMessage<TermRangeQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7073,6 +7214,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// WildcardQuery matches documents where the field value matches a
+  /// wildcard pattern (* for any characters, ? for single character).
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class WildcardQuery : pb::IMessage<WildcardQuery>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7376,6 +7521,10 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// Query is the polymorphic wrapper for all search query types.
+  /// Exactly one query variant must be set.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Query : pb::IMessage<Query>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -8677,6 +8826,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// FieldSorting sorts results by a document field value.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class FieldSorting : pb::IMessage<FieldSorting>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -8753,6 +8905,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "missing" field.</summary>
     public const int MissingFieldNumber = 3;
     private string missing_ = "";
+    /// <summary>
+    /// How to handle documents missing this field ("first" or "last").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Missing {
@@ -8765,6 +8920,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "mode" field.</summary>
     public const int ModeFieldNumber = 4;
     private string mode_ = "";
+    /// <summary>
+    /// Sort mode for multi-valued fields ("min", "max").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Mode {
@@ -8777,6 +8935,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "type" field.</summary>
     public const int TypeFieldNumber = 5;
     private string type_ = "";
+    /// <summary>
+    /// Type hint for the field value ("auto", "string", "number", "date").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Type {
@@ -9023,6 +9184,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// GeoDistanceSorting sorts results by distance from a geographic point.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GeoDistanceSorting : pb::IMessage<GeoDistanceSorting>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -9110,6 +9274,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "unit" field.</summary>
     public const int UnitFieldNumber = 4;
     private string unit_ = "";
+    /// <summary>
+    /// Distance unit (e.g., "mi", "km", "m").
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string Unit {
@@ -9341,6 +9508,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// IdSorting sorts results by document ID.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class IdSorting : pb::IMessage<IdSorting>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -9539,6 +9709,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// ScoreSorting sorts results by relevance score.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ScoreSorting : pb::IMessage<ScoreSorting>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -9737,6 +9910,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// Sorting is the polymorphic wrapper for sort specifications.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Sorting : pb::IMessage<Sorting>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -10137,6 +10313,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DateRange defines a named date range for faceting.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DateRange : pb::IMessage<DateRange>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -10437,6 +10616,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// DateRangeFacet aggregates results into named date ranges on a field.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DateRangeFacet : pb::IMessage<DateRangeFacet>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -10698,6 +10880,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// NumericRange defines a named numeric range for faceting.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class NumericRange : pb::IMessage<NumericRange>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11002,6 +11187,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// NumericRangeFacet aggregates results into named numeric ranges on a field.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class NumericRangeFacet : pb::IMessage<NumericRangeFacet>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11263,6 +11451,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// TermFacet aggregates results by the most frequent terms in a field.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TermFacet : pb::IMessage<TermFacet>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11324,6 +11515,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "size" field.</summary>
     public const int SizeFieldNumber = 2;
     private uint size_;
+    /// <summary>
+    /// Maximum number of term buckets to return.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint Size {
@@ -11498,6 +11692,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// Facet is the polymorphic wrapper for facet specifications.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Facet : pb::IMessage<Facet>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11845,6 +12042,338 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// KnnQuery performs k-nearest-neighbor vector search on a vector field.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class KnnQuery : pb::IMessage<KnnQuery>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<KnnQuery> _parser = new pb::MessageParser<KnnQuery>(() => new KnnQuery());
+    private pb::UnknownFieldSet _unknownFields;
+    private int _hasBits0;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<KnnQuery> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Couchbase.Protostellar.Search.V1.SearchReflection.Descriptor.MessageTypes[34]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public KnnQuery() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public KnnQuery(KnnQuery other) : this() {
+      _hasBits0 = other._hasBits0;
+      field_ = other.field_;
+      k_ = other.k_;
+      vector_ = other.vector_.Clone();
+      boost_ = other.boost_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public KnnQuery Clone() {
+      return new KnnQuery(this);
+    }
+
+    /// <summary>Field number for the "field" field.</summary>
+    public const int FieldFieldNumber = 1;
+    private string field_ = "";
+    /// <summary>
+    /// The vector index field name to search against.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Field {
+      get { return field_; }
+      set {
+        field_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    /// <summary>Field number for the "k" field.</summary>
+    public const int KFieldNumber = 2;
+    private long k_;
+    /// <summary>
+    /// Number of nearest neighbors to return.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public long K {
+      get { return k_; }
+      set {
+        k_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "vector" field.</summary>
+    public const int VectorFieldNumber = 3;
+    private static readonly pb::FieldCodec<float> _repeated_vector_codec
+        = pb::FieldCodec.ForFloat(26);
+    private readonly pbc::RepeatedField<float> vector_ = new pbc::RepeatedField<float>();
+    /// <summary>
+    /// The query vector to find neighbors for.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<float> Vector {
+      get { return vector_; }
+    }
+
+    /// <summary>Field number for the "boost" field.</summary>
+    public const int BoostFieldNumber = 4;
+    private readonly static float BoostDefaultValue = 0F;
+
+    private float boost_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float Boost {
+      get { if ((_hasBits0 & 1) != 0) { return boost_; } else { return BoostDefaultValue; } }
+      set {
+        _hasBits0 |= 1;
+        boost_ = value;
+      }
+    }
+    /// <summary>Gets whether the "boost" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasBoost {
+      get { return (_hasBits0 & 1) != 0; }
+    }
+    /// <summary>Clears the value of the "boost" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearBoost() {
+      _hasBits0 &= ~1;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as KnnQuery);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(KnnQuery other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Field != other.Field) return false;
+      if (K != other.K) return false;
+      if(!vector_.Equals(other.vector_)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Boost, other.Boost)) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Field.Length != 0) hash ^= Field.GetHashCode();
+      if (K != 0L) hash ^= K.GetHashCode();
+      hash ^= vector_.GetHashCode();
+      if (HasBoost) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Boost);
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Field.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Field);
+      }
+      if (K != 0L) {
+        output.WriteRawTag(16);
+        output.WriteInt64(K);
+      }
+      vector_.WriteTo(output, _repeated_vector_codec);
+      if (HasBoost) {
+        output.WriteRawTag(37);
+        output.WriteFloat(Boost);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Field.Length != 0) {
+        output.WriteRawTag(10);
+        output.WriteString(Field);
+      }
+      if (K != 0L) {
+        output.WriteRawTag(16);
+        output.WriteInt64(K);
+      }
+      vector_.WriteTo(ref output, _repeated_vector_codec);
+      if (HasBoost) {
+        output.WriteRawTag(37);
+        output.WriteFloat(Boost);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Field.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Field);
+      }
+      if (K != 0L) {
+        size += 1 + pb::CodedOutputStream.ComputeInt64Size(K);
+      }
+      size += vector_.CalculateSize(_repeated_vector_codec);
+      if (HasBoost) {
+        size += 1 + 4;
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(KnnQuery other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Field.Length != 0) {
+        Field = other.Field;
+      }
+      if (other.K != 0L) {
+        K = other.K;
+      }
+      vector_.Add(other.vector_);
+      if (other.HasBoost) {
+        Boost = other.Boost;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            Field = input.ReadString();
+            break;
+          }
+          case 16: {
+            K = input.ReadInt64();
+            break;
+          }
+          case 26:
+          case 29: {
+            vector_.AddEntriesFrom(input, _repeated_vector_codec);
+            break;
+          }
+          case 37: {
+            Boost = input.ReadFloat();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            Field = input.ReadString();
+            break;
+          }
+          case 16: {
+            K = input.ReadInt64();
+            break;
+          }
+          case 26:
+          case 29: {
+            vector_.AddEntriesFrom(ref input, _repeated_vector_codec);
+            break;
+          }
+          case 37: {
+            Boost = input.ReadFloat();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// SearchQueryRequest specifies the search index, query, and all options.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class SearchQueryRequest : pb::IMessage<SearchQueryRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11853,6 +12382,7 @@ namespace Couchbase.Protostellar.Search.V1 {
   {
     private static readonly pb::MessageParser<SearchQueryRequest> _parser = new pb::MessageParser<SearchQueryRequest>(() => new SearchQueryRequest());
     private pb::UnknownFieldSet _unknownFields;
+    private int _hasBits0;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pb::MessageParser<SearchQueryRequest> Parser { get { return _parser; } }
@@ -11860,7 +12390,7 @@ namespace Couchbase.Protostellar.Search.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Couchbase.Protostellar.Search.V1.SearchReflection.Descriptor.MessageTypes[34]; }
+      get { return global::Couchbase.Protostellar.Search.V1.SearchReflection.Descriptor.MessageTypes[35]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -11880,6 +12410,7 @@ namespace Couchbase.Protostellar.Search.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public SearchQueryRequest(SearchQueryRequest other) : this() {
+      _hasBits0 = other._hasBits0;
       indexName_ = other.indexName_;
       query_ = other.query_ != null ? other.query_.Clone() : null;
       scanConsistency_ = other.scanConsistency_;
@@ -11894,6 +12425,8 @@ namespace Couchbase.Protostellar.Search.V1 {
       collections_ = other.collections_.Clone();
       includeLocations_ = other.includeLocations_;
       facets_ = other.facets_.Clone();
+      knn_ = other.knn_.Clone();
+      knnOperator_ = other.knnOperator_;
       bucketName_ = other.bucketName_;
       scopeName_ = other.scopeName_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
@@ -11908,6 +12441,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "index_name" field.</summary>
     public const int IndexNameFieldNumber = 1;
     private string indexName_ = "";
+    /// <summary>
+    /// The name of the search index to query.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string IndexName {
@@ -11920,6 +12456,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "query" field.</summary>
     public const int QueryFieldNumber = 2;
     private global::Couchbase.Protostellar.Search.V1.Query query_;
+    /// <summary>
+    /// The search query to execute.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.Search.V1.Query Query {
@@ -11944,6 +12483,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "limit" field.</summary>
     public const int LimitFieldNumber = 4;
     private uint limit_;
+    /// <summary>
+    /// Maximum number of hits to return.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint Limit {
@@ -11956,6 +12498,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "skip" field.</summary>
     public const int SkipFieldNumber = 5;
     private uint skip_;
+    /// <summary>
+    /// Number of hits to skip (for pagination).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint Skip {
@@ -11968,6 +12513,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "include_explanation" field.</summary>
     public const int IncludeExplanationFieldNumber = 6;
     private bool includeExplanation_;
+    /// <summary>
+    /// When true, include scoring explanations in each hit.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool IncludeExplanation {
@@ -11994,6 +12542,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private static readonly pb::FieldCodec<string> _repeated_highlightFields_codec
         = pb::FieldCodec.ForString(66);
     private readonly pbc::RepeatedField<string> highlightFields_ = new pbc::RepeatedField<string>();
+    /// <summary>
+    /// Fields to apply highlighting to.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<string> HighlightFields {
@@ -12005,6 +12556,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private static readonly pb::FieldCodec<string> _repeated_fields_codec
         = pb::FieldCodec.ForString(74);
     private readonly pbc::RepeatedField<string> fields_ = new pbc::RepeatedField<string>();
+    /// <summary>
+    /// Document fields to include in each hit (empty = all stored fields).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<string> Fields {
@@ -12016,6 +12570,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Search.V1.Sorting> _repeated_sort_codec
         = pb::FieldCodec.ForMessage(82, global::Couchbase.Protostellar.Search.V1.Sorting.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.Sorting> sort_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.Sorting>();
+    /// <summary>
+    /// Sort specifications. Applied in order.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.Sorting> Sort {
@@ -12025,6 +12582,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "disable_scoring" field.</summary>
     public const int DisableScoringFieldNumber = 11;
     private bool disableScoring_;
+    /// <summary>
+    /// When true, do not compute relevance scores (faster for non-scored queries).
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool DisableScoring {
@@ -12039,6 +12599,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private static readonly pb::FieldCodec<string> _repeated_collections_codec
         = pb::FieldCodec.ForString(98);
     private readonly pbc::RepeatedField<string> collections_ = new pbc::RepeatedField<string>();
+    /// <summary>
+    /// Restrict the search to these collections within the index.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<string> Collections {
@@ -12048,6 +12611,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "include_locations" field.</summary>
     public const int IncludeLocationsFieldNumber = 13;
     private bool includeLocations_;
+    /// <summary>
+    /// When true, include term location data in each hit.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool IncludeLocations {
@@ -12062,10 +12628,57 @@ namespace Couchbase.Protostellar.Search.V1 {
     private static readonly pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.Facet>.Codec _map_facets_codec
         = new pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.Facet>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForMessage(18, global::Couchbase.Protostellar.Search.V1.Facet.Parser), 114);
     private readonly pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.Facet> facets_ = new pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.Facet>();
+    /// <summary>
+    /// Facets to compute. Keys are facet names, values are facet specs.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.Facet> Facets {
       get { return facets_; }
+    }
+
+    /// <summary>Field number for the "knn" field.</summary>
+    public const int KnnFieldNumber = 17;
+    private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Search.V1.KnnQuery> _repeated_knn_codec
+        = pb::FieldCodec.ForMessage(138, global::Couchbase.Protostellar.Search.V1.KnnQuery.Parser);
+    private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.KnnQuery> knn_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.KnnQuery>();
+    /// <summary>
+    /// KNN queries for vector search. Combined according to knn_operator.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.KnnQuery> Knn {
+      get { return knn_; }
+    }
+
+    /// <summary>Field number for the "knn_operator" field.</summary>
+    public const int KnnOperatorFieldNumber = 18;
+    private readonly static global::Couchbase.Protostellar.Search.V1.KnnOperator KnnOperatorDefaultValue = global::Couchbase.Protostellar.Search.V1.KnnOperator.Or;
+
+    private global::Couchbase.Protostellar.Search.V1.KnnOperator knnOperator_;
+    /// <summary>
+    /// How to combine multiple KNN queries. Default: OR.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Couchbase.Protostellar.Search.V1.KnnOperator KnnOperator {
+      get { if ((_hasBits0 & 1) != 0) { return knnOperator_; } else { return KnnOperatorDefaultValue; } }
+      set {
+        _hasBits0 |= 1;
+        knnOperator_ = value;
+      }
+    }
+    /// <summary>Gets whether the "knn_operator" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasKnnOperator {
+      get { return (_hasBits0 & 1) != 0; }
+    }
+    /// <summary>Clears the value of the "knn_operator" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearKnnOperator() {
+      _hasBits0 &= ~1;
     }
 
     /// <summary>Field number for the "bucket_name" field.</summary>
@@ -12073,6 +12686,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private readonly static string BucketNameDefaultValue = "";
 
     private string bucketName_;
+    /// <summary>
+    /// Optional bucket scope for scoped indexes.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string BucketName {
@@ -12149,6 +12765,8 @@ namespace Couchbase.Protostellar.Search.V1 {
       if(!collections_.Equals(other.collections_)) return false;
       if (IncludeLocations != other.IncludeLocations) return false;
       if (!Facets.Equals(other.Facets)) return false;
+      if(!knn_.Equals(other.knn_)) return false;
+      if (KnnOperator != other.KnnOperator) return false;
       if (BucketName != other.BucketName) return false;
       if (ScopeName != other.ScopeName) return false;
       return Equals(_unknownFields, other._unknownFields);
@@ -12172,6 +12790,8 @@ namespace Couchbase.Protostellar.Search.V1 {
       hash ^= collections_.GetHashCode();
       if (IncludeLocations != false) hash ^= IncludeLocations.GetHashCode();
       hash ^= Facets.GetHashCode();
+      hash ^= knn_.GetHashCode();
+      if (HasKnnOperator) hash ^= KnnOperator.GetHashCode();
       if (HasBucketName) hash ^= BucketName.GetHashCode();
       if (HasScopeName) hash ^= ScopeName.GetHashCode();
       if (_unknownFields != null) {
@@ -12241,6 +12861,11 @@ namespace Couchbase.Protostellar.Search.V1 {
         output.WriteRawTag(130, 1);
         output.WriteString(ScopeName);
       }
+      knn_.WriteTo(output, _repeated_knn_codec);
+      if (HasKnnOperator) {
+        output.WriteRawTag(144, 1);
+        output.WriteEnum((int) KnnOperator);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -12300,6 +12925,11 @@ namespace Couchbase.Protostellar.Search.V1 {
         output.WriteRawTag(130, 1);
         output.WriteString(ScopeName);
       }
+      knn_.WriteTo(ref output, _repeated_knn_codec);
+      if (HasKnnOperator) {
+        output.WriteRawTag(144, 1);
+        output.WriteEnum((int) KnnOperator);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -12342,6 +12972,10 @@ namespace Couchbase.Protostellar.Search.V1 {
         size += 1 + 1;
       }
       size += facets_.CalculateSize(_map_facets_codec);
+      size += knn_.CalculateSize(_repeated_knn_codec);
+      if (HasKnnOperator) {
+        size += 2 + pb::CodedOutputStream.ComputeEnumSize((int) KnnOperator);
+      }
       if (HasBucketName) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(BucketName);
       }
@@ -12395,6 +13029,10 @@ namespace Couchbase.Protostellar.Search.V1 {
         IncludeLocations = other.IncludeLocations;
       }
       facets_.MergeFrom(other.facets_);
+      knn_.Add(other.knn_);
+      if (other.HasKnnOperator) {
+        KnnOperator = other.KnnOperator;
+      }
       if (other.HasBucketName) {
         BucketName = other.BucketName;
       }
@@ -12487,6 +13125,14 @@ namespace Couchbase.Protostellar.Search.V1 {
             ScopeName = input.ReadString();
             break;
           }
+          case 138: {
+            knn_.AddEntriesFrom(input, _repeated_knn_codec);
+            break;
+          }
+          case 144: {
+            KnnOperator = (global::Couchbase.Protostellar.Search.V1.KnnOperator) input.ReadEnum();
+            break;
+          }
         }
       }
     #endif
@@ -12573,6 +13219,14 @@ namespace Couchbase.Protostellar.Search.V1 {
             ScopeName = input.ReadString();
             break;
           }
+          case 138: {
+            knn_.AddEntriesFrom(ref input, _repeated_knn_codec);
+            break;
+          }
+          case 144: {
+            KnnOperator = (global::Couchbase.Protostellar.Search.V1.KnnOperator) input.ReadEnum();
+            break;
+          }
         }
       }
     }
@@ -12583,13 +13237,31 @@ namespace Couchbase.Protostellar.Search.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// ScanConsistency for search queries.
+      /// </summary>
       public enum ScanConsistency {
+        /// <summary>
+        /// No consistency required.
+        /// </summary>
         [pbr::OriginalName("SCAN_CONSISTENCY_NOT_BOUNDED")] NotBounded = 0,
       }
 
+      /// <summary>
+      /// HighlightStyle controls how matching terms are highlighted in results.
+      /// </summary>
       public enum HighlightStyle {
+        /// <summary>
+        /// Server default highlighting.
+        /// </summary>
         [pbr::OriginalName("HIGHLIGHT_STYLE_DEFAULT")] Default = 0,
+        /// <summary>
+        /// HTML tag highlighting (&lt;mark>).
+        /// </summary>
         [pbr::OriginalName("HIGHLIGHT_STYLE_HTML")] Html = 1,
+        /// <summary>
+        /// ANSI escape code highlighting (for terminals).
+        /// </summary>
         [pbr::OriginalName("HIGHLIGHT_STYLE_ANSI")] Ansi = 2,
       }
 
@@ -12598,6 +13270,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
   }
 
+  /// <summary>
+  /// SearchQueryResponse is streamed back containing hits, facets, and metadata.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class SearchQueryResponse : pb::IMessage<SearchQueryResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -12613,7 +13288,7 @@ namespace Couchbase.Protostellar.Search.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Couchbase.Protostellar.Search.V1.SearchReflection.Descriptor.MessageTypes[35]; }
+      get { return global::Couchbase.Protostellar.Search.V1.SearchReflection.Descriptor.MessageTypes[36]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -12650,6 +13325,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.SearchQueryRow> _repeated_hits_codec
         = pb::FieldCodec.ForMessage(10, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.SearchQueryRow.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.SearchQueryRow> hits_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.SearchQueryRow>();
+    /// <summary>
+    /// The search hits matching the query.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.SearchQueryRow> Hits {
@@ -12661,6 +13339,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     private static readonly pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.FacetResult>.Codec _map_facets_codec
         = new pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.FacetResult>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForMessage(18, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.FacetResult.Parser), 18);
     private readonly pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.FacetResult> facets_ = new pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.FacetResult>();
+    /// <summary>
+    /// Facet results, keyed by facet name.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.FacetResult> Facets {
@@ -12670,6 +13351,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     /// <summary>Field number for the "meta_data" field.</summary>
     public const int MetaDataFieldNumber = 3;
     private global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.MetaData metaData_;
+    /// <summary>
+    /// Metadata about the search execution.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.MetaData MetaData {
@@ -12860,6 +13544,9 @@ namespace Couchbase.Protostellar.Search.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// SearchQueryRow represents a single search hit.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class SearchQueryRow : pb::IMessage<SearchQueryRow>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -12914,6 +13601,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         /// <summary>Field number for the "id" field.</summary>
         public const int IdFieldNumber = 1;
         private string id_ = "";
+        /// <summary>
+        /// The document ID of the matching document.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Id {
@@ -12926,6 +13616,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         /// <summary>Field number for the "score" field.</summary>
         public const int ScoreFieldNumber = 2;
         private double score_;
+        /// <summary>
+        /// The relevance score of this hit.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public double Score {
@@ -12938,6 +13631,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         /// <summary>Field number for the "index" field.</summary>
         public const int IndexFieldNumber = 3;
         private string index_ = "";
+        /// <summary>
+        /// The index partition that produced this hit.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Index {
@@ -12950,6 +13646,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         /// <summary>Field number for the "explanation" field.</summary>
         public const int ExplanationFieldNumber = 4;
         private pb::ByteString explanation_ = pb::ByteString.Empty;
+        /// <summary>
+        /// Scoring explanation, if requested. JSON-encoded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Explanation {
@@ -12964,6 +13663,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Location> _repeated_locations_codec
             = pb::FieldCodec.ForMessage(42, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Location.Parser);
         private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Location> locations_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Location>();
+        /// <summary>
+        /// Term location data, if requested.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::RepeatedField<global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Location> Locations {
@@ -12975,6 +13677,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         private static readonly pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment>.Codec _map_fragments_codec
             = new pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForMessage(18, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment.Parser), 50);
         private readonly pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment> fragments_ = new pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment>();
+        /// <summary>
+        /// Highlighted fragments, keyed by field name.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::MapField<string, global::Couchbase.Protostellar.Search.V1.SearchQueryResponse.Types.Fragment> Fragments {
@@ -12986,6 +13691,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         private static readonly pbc::MapField<string, pb::ByteString>.Codec _map_fields_codec
             = new pbc::MapField<string, pb::ByteString>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForBytes(18, pb::ByteString.Empty), 58);
         private readonly pbc::MapField<string, pb::ByteString> fields_ = new pbc::MapField<string, pb::ByteString>();
+        /// <summary>
+        /// Stored field values, keyed by field name. JSON-encoded values.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::MapField<string, pb::ByteString> Fields {
@@ -13247,6 +13955,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// Location describes where a term was found within a document field.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Location : pb::IMessage<Location>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -13336,6 +14047,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         /// <summary>Field number for the "start" field.</summary>
         public const int StartFieldNumber = 4;
         private uint start_;
+        /// <summary>
+        /// Byte offset of the term start in the field value.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public uint Start {
@@ -13348,6 +14062,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         /// <summary>Field number for the "end" field.</summary>
         public const int EndFieldNumber = 5;
         private uint end_;
+        /// <summary>
+        /// Byte offset of the term end in the field value.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public uint End {
@@ -13362,6 +14079,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         private static readonly pb::FieldCodec<uint> _repeated_arrayPositions_codec
             = pb::FieldCodec.ForUInt32(50);
         private readonly pbc::RepeatedField<uint> arrayPositions_ = new pbc::RepeatedField<uint>();
+        /// <summary>
+        /// Array positions if the field is an array.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::RepeatedField<uint> ArrayPositions {
@@ -13621,6 +14341,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// Fragment contains highlighted text snippets for a field.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Fragment : pb::IMessage<Fragment>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -13808,6 +14531,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// FacetResult contains the result for a single facet computation.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class FacetResult : pb::IMessage<FacetResult>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -14155,6 +14881,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// TermResult is a single term bucket in a term facet.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class TermResult : pb::IMessage<TermResult>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -14427,6 +15156,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// TermFacetResult contains the results of a term facet aggregation.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class TermFacetResult : pb::IMessage<TermFacetResult>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -14762,6 +15494,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// DateRangeResult is a single bucket in a date range facet.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class DateRangeResult : pb::IMessage<DateRangeResult>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -15089,6 +15824,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// DateRangeFacetResult contains the results of a date range facet.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class DateRangeFacetResult : pb::IMessage<DateRangeFacetResult>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -15424,6 +16162,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// NumericRangeResult is a single bucket in a numeric range facet.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class NumericRangeResult : pb::IMessage<NumericRangeResult>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -15733,6 +16474,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// NumericRangeFacetResult contains the results of a numeric range facet.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class NumericRangeFacetResult : pb::IMessage<NumericRangeFacetResult>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -16068,6 +16812,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// MetaData contains summary information about the search results.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class MetaData : pb::IMessage<MetaData>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -16131,6 +16878,9 @@ namespace Couchbase.Protostellar.Search.V1 {
         private static readonly pbc::MapField<string, string>.Codec _map_errors_codec
             = new pbc::MapField<string, string>.Codec(pb::FieldCodec.ForString(10, ""), pb::FieldCodec.ForString(18, ""), 18);
         private readonly pbc::MapField<string, string> errors_ = new pbc::MapField<string, string>();
+        /// <summary>
+        /// Errors from individual search partitions, keyed by partition name.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::MapField<string, string> Errors {
@@ -16301,6 +17051,9 @@ namespace Couchbase.Protostellar.Search.V1 {
 
       }
 
+      /// <summary>
+      /// SearchMetrics contains timing and count statistics for the search.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class SearchMetrics : pb::IMessage<SearchMetrics>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
