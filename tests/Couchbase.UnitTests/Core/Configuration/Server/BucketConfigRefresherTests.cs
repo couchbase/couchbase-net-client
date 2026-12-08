@@ -691,7 +691,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
 
             // Each rebootstrap ends before the next pass, so only the time since the last one can skip a pass.
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
         }
     }
 
@@ -713,7 +713,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
 
         clock.Advance(PollInterval);
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(1, dnsLookups.Count);
     }
@@ -846,7 +846,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var clusterNode = new Mock<IClusterNode>();
         clusterNode.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node-0", 11210));
         clusterNode.SetupProperty(x => x.NodesAdapter);
-        context.AddNode(clusterNode.Object);
+        context.Topology.AddNode(clusterNode.Object);
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
 
@@ -974,7 +974,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
         clock.Advance(PollInterval);
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
         Assert.Equal(1, dnsLookups.Count);
 
         // The bucket now exists on node-0, and the next poll fetches its config over KV.
@@ -1008,7 +1008,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         clusterNode.SetupGet(x => x.HasKv).Returns(true);
         clusterNode.SetupGet(x => x.IsAwaitingFirstConnection).Returns(true);
         clusterNode.SetupGet(x => x.HasFailedFirstConnect).Returns(true);
-        context.AddNode(clusterNode.Object);
+        context.Topology.AddNode(clusterNode.Object);
         var nodes = new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) };
         foreach (var node in nodes)
         {
@@ -1023,7 +1023,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         // A wake up with nothing due goes back to sleep with no due time.
         refresher.Reschedule();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.True(context.IsAwaitingEveryClusterConnection());
         Assert.Equal(2, clock.TimersCreated);
@@ -1385,7 +1385,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var clusterNode = new Mock<IClusterNode>();
         clusterNode.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node-0", 11210));
         clusterNode.SetupProperty(x => x.NodesAdapter);
-        context.AddNode(clusterNode.Object);
+        context.Topology.AddNode(clusterNode.Object);
         return bucket;
     }
 

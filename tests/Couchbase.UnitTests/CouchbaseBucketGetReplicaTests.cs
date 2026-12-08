@@ -206,7 +206,7 @@ namespace Couchbase.UnitTests
                 for (var i = 0; i < endPoints.Count; i++)
                 {
                     var node = CreateNode(endPoints[i], i);
-                    context.AddNode(node);
+                    context.Topology.AddNode(node);
                     _bucket.Nodes.Add(node);
                 }
             }

@@ -50,7 +50,7 @@ namespace Couchbase.UnitTests.Core
             var clusterNode = CreateMockedNode("localhost", 11210, nodeAdapter);
 
             var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
-            context.AddNode(clusterNode);
+            context.Topology.AddNode(clusterNode);
 
             // Act
 
@@ -130,8 +130,8 @@ namespace Couchbase.UnitTests.Core
 
             //The restrictive node is added first and the permissive one last, deliberately: under
             //the old last-write-wins rule the permissive node would win and this would read true.
-            context.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl));
-            context.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl, ServerFeatures.SubdocBinaryXattr));
+            context.Topology.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl));
+            context.Topology.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl, ServerFeatures.SubdocBinaryXattr));
 
             Assert.True(context.SupportsPreserveTtl);
             Assert.False(context.SupportsBinaryXattr);
@@ -143,8 +143,8 @@ namespace Couchbase.UnitTests.Core
             using var context = new ClusterContext(null,
                 new ClusterOptions().WithPasswordAuthentication("username", "password"));
 
-            context.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl, ServerFeatures.SubdocBinaryXattr));
-            context.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl, ServerFeatures.SubdocBinaryXattr));
+            context.Topology.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl, ServerFeatures.SubdocBinaryXattr));
+            context.Topology.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl, ServerFeatures.SubdocBinaryXattr));
 
             Assert.True(context.SupportsPreserveTtl);
             Assert.True(context.SupportsBinaryXattr);
@@ -173,8 +173,8 @@ namespace Couchbase.UnitTests.Core
             using var context = new ClusterContext(null,
                 new ClusterOptions().WithPasswordAuthentication("username", "password"));
 
-            context.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl));
-            context.AddNode(Mock.Of<IClusterNode>(node =>
+            context.Topology.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl));
+            context.Topology.AddNode(Mock.Of<IClusterNode>(node =>
                 node.ServerFeatures == null &&
                 node.EndPoint == new HostEndpointWithPort("host2", 11210)));
 
@@ -195,12 +195,12 @@ namespace Couchbase.UnitTests.Core
             var lagging = Mock.Of<IClusterNode>(node =>
                 node.ServerFeatures == new ServerFeatureSet(Array.Empty<ServerFeatures>()) &&
                 node.EndPoint == new HostEndpointWithPort("host1", 11210));
-            context.AddNode(lagging);
-            context.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl));
+            context.Topology.AddNode(lagging);
+            context.Topology.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl));
 
             Assert.False(context.SupportsPreserveTtl);
 
-            context.RemoveNode(lagging);
+            context.Topology.RemoveNode(lagging);
 
             Assert.True(context.SupportsPreserveTtl);
         }
@@ -215,7 +215,7 @@ namespace Couchbase.UnitTests.Core
             using var context = new ClusterContext(null,
                 new ClusterOptions().WithPasswordAuthentication("username", "password"));
 
-            context.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl));
+            context.Topology.AddNode(NodeSupporting("host1", ServerFeatures.PreserveTtl));
             Assert.True(context.SupportsPreserveTtl);
 
             context.RemoveAllNodes();
@@ -232,7 +232,7 @@ namespace Couchbase.UnitTests.Core
         {
             using var context = new ClusterContext(null,
                 new ClusterOptions().WithPasswordAuthentication("username", "password"));
-            context.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl));
+            context.Topology.AddNode(NodeSupporting("host2", ServerFeatures.PreserveTtl));
             var bucket = new LateBucket("restrictive", context, Task.CompletedTask, new AsyncCounter());
             bucket.Nodes.Add(NodeSupporting("host1"));
             context.RegisterBucket(bucket);
@@ -264,7 +264,7 @@ namespace Couchbase.UnitTests.Core
             var clusterNodes = new[] { QueryNode("host0"), QueryNode("host1") };
             foreach (var node in clusterNodes)
             {
-                context.AddNode(node);
+                context.Topology.AddNode(node);
             }
 
             foreach (var name in new[] { "a", "b", "c" })

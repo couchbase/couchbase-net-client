@@ -401,7 +401,7 @@ namespace Couchbase.UnitTests.Core
             var poolFactory = new Mock<IConnectionPoolFactory>();
             poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(new Mock<IConnectionPool>().Object);
             using var node = CreateNode(context, poolFactory.Object, bucketName: null);
-            context.AddNode(node);
+            context.Topology.AddNode(node);
             Assert.False(context.SupportsPreserveTtl);
 
             var connection = new Mock<IConnection>();

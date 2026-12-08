@@ -326,7 +326,7 @@ namespace Couchbase.UnitTests.Analytics
                 GlobalConfig = globalConfig
             };
 
-            clusterContext.AddNode(nodeMock.Object);
+            clusterContext.Topology.AddNode(nodeMock.Object);
 
             var serviceUriProvider = new ServiceUriProvider(clusterContext);
 
@@ -377,7 +377,7 @@ namespace Couchbase.UnitTests.Analytics
                 GlobalConfig = globalConfig
             };
 
-            clusterContext.AddNode(nodeMock.Object);
+            clusterContext.Topology.AddNode(nodeMock.Object);
 
             var serviceUriProvider = new ServiceUriProvider(clusterContext);
 

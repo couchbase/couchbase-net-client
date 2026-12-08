@@ -1236,7 +1236,7 @@ public class BucketConfigExtensionTests
         var context = new ClusterContext(new CancellationTokenSource(), options);
 
         var oldNode = CreateNode(context, NodeA, ClusterQueryConfig(rev: 100, queryPort: 9093).GetNodes()[0]);
-        context.AddNode(oldNode);
+        context.Topology.AddNode(oldNode);
         return (context, oldNode, nodeFactory);
     }
 
@@ -1422,7 +1422,7 @@ public class BucketConfigExtensionTests
 
         foreach (var nodeAdapter in bootstrapConfig.GetClusterNodes())
         {
-            clusterCtx.AddNode(CreateNode(clusterCtx, HostEndpointWithPort.Create(nodeAdapter, options), nodeAdapter));
+            clusterCtx.Topology.AddNode(CreateNode(clusterCtx, HostEndpointWithPort.Create(nodeAdapter, options), nodeAdapter));
         }
 
         return bucket;

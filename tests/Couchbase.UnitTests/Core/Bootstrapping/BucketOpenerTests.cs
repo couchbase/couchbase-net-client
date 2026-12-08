@@ -416,7 +416,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var view = OneNodeBucketConfig("node2", map: true);
             view.Rev = 5;
             view.OnDeserialized();
-            fixture.Context.UpdateClusterNodesConfig(view);
+            fixture.Context.Topology.UpdateClusterNodesConfig(view);
             var node1Asked = false;
             fixture.SetupFailedConnect("node1", () => node1Asked = true);
             var node2 = fixture.SetupNewNode("node2", () => OneNodeBucketConfig("node2", map: true));
@@ -1102,7 +1102,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             /// </summary>
             public Mock<IClusterNode> AddUnassignedNode(string host, Func<BucketConfig> fetch, bool httpStreaming = false)
             {
-                Context.AddNode(AddClusterNode(host).Object);
+                Context.Topology.AddNode(AddClusterNode(host).Object);
 
                 var node = BucketNode(host, fetch, httpStreaming);
                 SetupSeedOrBucketNode(_nodeFactory, node.Object.EndPoint, (_, _, _) => Task.FromResult(node.Object));

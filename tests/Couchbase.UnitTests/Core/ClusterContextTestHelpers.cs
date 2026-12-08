@@ -240,7 +240,7 @@ namespace Couchbase.UnitTests.Core
                     return CreateGlobalNode(endPoint, nodeAdapter, connectionPools?.Invoke(endPoint));
                 })
                 .ToList();
-            nodes.ForEach(context.AddNode);
+            nodes.ForEach(context.Topology.AddNode);
             return nodes;
         }
 

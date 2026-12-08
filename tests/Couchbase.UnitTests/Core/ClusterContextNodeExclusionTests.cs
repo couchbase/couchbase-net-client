@@ -101,7 +101,7 @@ public class ClusterContextNodeExclusionTests
         node.SetupGet(x => x.HasSearch).Returns(true);
         node.SetupGet(x => x.QueryUri).Returns(queryUri);
         node.SetupGet(x => x.SearchUri).Returns(searchUri);
-        context.AddNode(node.Object);
+        context.Topology.AddNode(node.Object);
 
         var picked = context.GetRandomNodeForService(ServiceType.Search, null, new List<Uri> { queryUri });
 
@@ -133,7 +133,7 @@ public class ClusterContextNodeExclusionTests
         var node = new Mock<IClusterNode>();
         node.SetupGet(x => x.HasQuery).Returns(true);
         node.SetupGet(x => x.QueryUri).Returns(uri);
-        context.AddNode(node.Object);
+        context.Topology.AddNode(node.Object);
         return node.Object;
     }
 
@@ -142,7 +142,7 @@ public class ClusterContextNodeExclusionTests
         var node = new Mock<IClusterNode>();
         node.SetupGet(x => x.HasSearch).Returns(true);
         node.SetupGet(x => x.SearchUri).Returns(uri);
-        context.AddNode(node.Object);
+        context.Topology.AddNode(node.Object);
         return node.Object;
     }
 }

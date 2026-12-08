@@ -510,7 +510,7 @@ namespace Couchbase.UnitTests.Query
                 .WithPasswordAuthentication("username", "password"));
             cluster.LazyQueryClient = LazyServiceShimFactory.Create<IQueryClient>(client);
 
-            cluster.Context.UpdateClusterCapsConfig(CreateConfig(1, "enhancedPreparedStatements"));
+            cluster.Context.Topology.UpdateClusterCapsConfig(CreateConfig(1, "enhancedPreparedStatements"));
             // A change before bootstrap does not create the client.
             Assert.False(cluster.LazyQueryClient.IsValueCreated);
 

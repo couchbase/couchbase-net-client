@@ -187,12 +187,6 @@ namespace Couchbase.Core
 
         internal void AssertClusterCap(string clusterCap, string message = null) => Topology.AssertClusterCap(clusterCap, message);
 
-        internal void UpdateClusterCapsConfig(BucketConfig config, bool replace = false) => Topology.UpdateClusterCapsConfig(config, replace);
-
-        internal BucketConfig ClusterNodesConfig => Topology.ClusterNodesConfig;
-
-        internal void UpdateClusterNodesConfig(BucketConfig config, bool replace = false) => Topology.UpdateClusterNodesConfig(config, replace);
-
         public void Start()
         {
             var requestTracer = ServiceProvider.GetRequiredService<IRequestTracer>();
@@ -386,8 +380,6 @@ namespace Couchbase.Core
             return Buckets.TryGetValue(bucketName, out var bucket) ? bucket.Nodes : [];
         }
 
-        public void AddNode(IClusterNode node) => Topology.AddNode(node);
-
         /// <summary>
         /// Recomputes the cluster-wide feature flags from every node of the client, see <see cref="GetAllNodes"/>.
         /// </summary>
@@ -433,8 +425,6 @@ namespace Couchbase.Core
             SupportsBinaryXattr = seenAnyNode && binaryXattr;
         }
 
-        public bool RemoveNode(IClusterNode removedNode) => Topology.RemoveNode(removedNode);
-
         /// <summary>
         /// Removes and disposes every node of the client, the cluster nodes and the nodes of each open bucket.
         /// </summary>
@@ -457,8 +447,6 @@ namespace Couchbase.Core
         public Task BootstrapGlobalAsync(CancellationToken cancellationToken = default) =>
             _clusterBootstrap.RunAsync(rebootstrap: false, cancellationToken);
 
-        internal Task AddBootstrapNodesAsync(IClusterNode seed, CancellationToken cancellationToken) => Topology.AddBootstrapNodesAsync(seed, cancellationToken);
-
         public ValueTask<IBucket> GetOrCreateBucketAsync(string name)
         {
             if (Buckets.TryGetValue(name, out var bucket))
@@ -472,12 +460,6 @@ namespace Couchbase.Core
         }
 
         public Task<IBucket> GetOrCreateBucketLockedAsync(string name) => _bucketOpener.OpenAsync(name);
-
-        /// <inheritdoc cref="Couchbase.Core.Bootstrapping.Rebootstrapper.MinTimeBetweenRebootstraps"/>
-        internal static readonly TimeSpan MinTimeBetweenRebootstraps = Rebootstrapper.MinTimeBetweenRebootstraps;
-
-        /// <inheritdoc cref="Couchbase.Core.Bootstrapping.Rebootstrapper.LastRebootstrap"/>
-        internal Task LastRebootstrap => Rebootstrapper.LastRebootstrap;
 
         /// <inheritdoc cref="Couchbase.Core.Bootstrapping.Rebootstrapper.SignalConfigRefreshFailed"/>
         internal void SignalConfigRefreshFailed() => Rebootstrapper.SignalConfigRefreshFailed();

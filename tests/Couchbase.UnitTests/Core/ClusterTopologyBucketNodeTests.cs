@@ -94,7 +94,7 @@ namespace Couchbase.UnitTests.Core
                 PlainOptions(factory.Object));
             var initial = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true), PlainNode(2, kv: true));
             AddGlobalNodes(context, initial);
-            context.UpdateClusterNodesConfig(initial);
+            context.Topology.UpdateClusterNodesConfig(initial);
             using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
             await AssertCompleted(context.ProcessClusterMapAsync(bucket, PlainBucketConfig(1, "default", PlainNode(0, kv: true))));
             var kept = Assert.Single(bucket.Nodes);
@@ -192,7 +192,7 @@ namespace Couchbase.UnitTests.Core
                 PlainOptions(factory.Object));
             var initial = DockerConfig(1, PlainNode(0, kv: true));
             AddGlobalNodes(context, initial);
-            context.UpdateClusterNodesConfig(initial);
+            context.Topology.UpdateClusterNodesConfig(initial);
             using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
 
             await AssertCompleted(context.ProcessClusterMapAsync(bucket, PlainBucketConfig(1, "default", PlainNode(0, kv: true))));
@@ -221,7 +221,7 @@ namespace Couchbase.UnitTests.Core
                 PlainOptions(factory.Object));
             var initial = DockerConfig(1, PlainNode(0, kv: true));
             AddGlobalNodes(context, initial);
-            context.UpdateClusterNodesConfig(initial);
+            context.Topology.UpdateClusterNodesConfig(initial);
             using var lateBucket = bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
 
             await AssertCompleted(context.ProcessClusterMapAsync(bucket,
@@ -252,7 +252,7 @@ namespace Couchbase.UnitTests.Core
                 PlainOptions(factory.Object));
             var initial = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
             AddGlobalNodes(context, initial);
-            context.UpdateClusterNodesConfig(initial);
+            context.Topology.UpdateClusterNodesConfig(initial);
             using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => AssertCompleted(context.ProcessClusterMapAsync(bucket,
@@ -293,7 +293,7 @@ namespace Couchbase.UnitTests.Core
                     new Mock<IOperationConfigurator>().Object);
                 var initial = DockerConfig(1, clusterNodes.Length > 0 ? clusterNodes : [PlainNode(0, kv: true)]);
                 AddGlobalNodes(Context, initial);
-                Context.UpdateClusterNodesConfig(initial);
+                Context.Topology.UpdateClusterNodesConfig(initial);
                 Bucket = new LateBucket("default", Context, Task.CompletedTask, new AsyncCounter());
             }
 

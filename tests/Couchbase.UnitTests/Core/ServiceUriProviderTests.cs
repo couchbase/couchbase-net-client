@@ -51,7 +51,7 @@ public class ServiceUriProviderTests
         node.SetupGet(x => x.NodeUuid).Returns(nodeUuid);
         node.SetupGet(x => x.HasQuery).Returns(hasQuery);
         node.SetupGet(x => x.QueryUri).Returns(new Uri(queryUri));
-        context.AddNode(node.Object);
+        context.Topology.AddNode(node.Object);
         return node.Object;
     }
 }

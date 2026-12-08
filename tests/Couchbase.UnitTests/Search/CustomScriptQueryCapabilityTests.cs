@@ -143,7 +143,7 @@ namespace Couchbase.UnitTests.Search
             };
             // Bootstrap sets both.
             cluster.Context.GlobalConfig = CreateConfig(0, searchCapabilities);
-            cluster.Context.UpdateClusterCapsConfig(cluster.Context.GlobalConfig);
+            cluster.Context.Topology.UpdateClusterCapsConfig(cluster.Context.GlobalConfig);
             return cluster;
         }
 

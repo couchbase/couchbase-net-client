@@ -99,9 +99,9 @@ namespace Couchbase.UnitTests.Diagnostics
 
             var options = new WaitUntilReadyOptions();
             var clusterContext = new ClusterContext(null, new  ClusterOptions().WithPasswordAuthentication("username", "password"));
-            clusterContext.AddNode(new MockClusterNode() { HasKv = true });
-            clusterContext.AddNode(new MockClusterNode() { HasKv = true, HasQuery = true });
-            clusterContext.AddNode(new MockClusterNode() { HasAnalytics = true });
+            clusterContext.Topology.AddNode(new MockClusterNode() { HasKv = true });
+            clusterContext.Topology.AddNode(new MockClusterNode() { HasKv = true, HasQuery = true });
+            clusterContext.Topology.AddNode(new MockClusterNode() { HasAnalytics = true });
 
             //act
             var serviceTypes = options.EffectiveServiceTypes(clusterContext).ToList();

@@ -26,7 +26,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             using var context = CreateContextWithoutPolling();
             var fetched = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var globalNode = MockKvNode(owner: null, onFetch: () => fetched.TrySetResult(true));
-            context.AddNode(globalNode.Object);
+            context.Topology.AddNode(globalNode.Object);
             context.GlobalConfigRefresher.Start();
             using var clusterNode = CreateClusterNode(context, new Mock<IConnectionPool>().Object);
 

@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
+using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
@@ -55,13 +56,13 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             using var context = new ClusterContext(new CancellationTokenSource(), options);
 
             context.SignalConfigRefreshFailed();
-            var first = context.LastRebootstrap;
+            var first = context.Rebootstrapper.LastRebootstrap;
             await lookups.WaitForAsync(1).WaitAsync(Deadline);
 
             // Enough time passed, so only the rebootstrap that runs stops a new one.
-            clock.Advance(ClusterContext.MinTimeBetweenRebootstraps);
+            clock.Advance(Rebootstrapper.MinTimeBetweenRebootstraps);
             context.SignalConfigRefreshFailed();
-            Assert.Same(first, context.LastRebootstrap);
+            Assert.Same(first, context.Rebootstrapper.LastRebootstrap);
 
             records.SetResult([]);
             await first.WaitAsync(Deadline);
@@ -69,7 +70,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
             // Once the rebootstrap ends, the next signal runs a new one.
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
             Assert.Equal(2, lookups.Count);
         }
 
@@ -101,7 +102,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             }
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(expectedBootstraps, bootstraps.Count);
         }
@@ -116,15 +117,15 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             AddClusterKvNodes(context, "a,a");
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
-            clock.Advance(ClusterContext.MinTimeBetweenRebootstraps - TimeSpan.FromMilliseconds(1));
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
+            clock.Advance(Rebootstrapper.MinTimeBetweenRebootstraps - TimeSpan.FromMilliseconds(1));
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
             Assert.Equal(1, bootstraps.Count);
 
             clock.Advance(TimeSpan.FromMilliseconds(1));
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
             Assert.Equal(2, bootstraps.Count);
         }
 
@@ -150,7 +151,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             await seedConnects.WaitForAsync(1).WaitAsync(Deadline);
             RegisterOpenBucket(context);
             seedGate.SetResult(seed.Object);
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.True(context.HasOpenBuckets);
             Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
@@ -205,7 +206,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                 node.SetupGet(n => n.IsDead).Returns(state == "d");
                 node.SetupGet(n => n.IsAwaitingFirstConnection).Returns(state == "a");
                 node.SetupGet(n => n.HasFailedFirstConnect).Returns(state == "a");
-                context.AddNode(node.Object);
+                context.Topology.AddNode(node.Object);
             }
         }
 
@@ -269,7 +270,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             clusterConfig = DockerConfig(2, PlainNode(0, kv: true), DockerNode(1, kv: true));
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(2ul, context.GlobalConfig.Rev);
             Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
@@ -288,7 +289,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(bucket);
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.False(bucket.DisposeCalled);
             Assert.True(context.HasOpenBuckets);
@@ -309,7 +310,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(bucket);
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(6ul, bucket.CurrentConfig!.Rev);
             Assert.Equal(PlainHost(1), Assert.Single(fetchNodes).Object.EndPoint.Host);
@@ -330,7 +331,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default")));
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal([PlainHost(1), PlainHost(0)], connects);
         }
@@ -356,7 +357,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default")));
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(7ul, context.GlobalConfig.Rev);
             Assert.Equal([PlainHost(0), PlainHost(1)], connects);
@@ -384,7 +385,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(bucket);
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(expectedHosts, fetchNodes.Count);
             Assert.Equal(expectedRev, bucket.CurrentConfig!.Rev);
@@ -408,7 +409,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(other);
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(6ul, other.CurrentConfig!.Rev);
             Assert.False(broken.DisposeCalled);
@@ -431,7 +432,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(bucket);
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(6ul, bucket.CurrentConfig!.Rev);
             httpMap.Verify(x => x.GetClusterMapAsync(It.IsAny<string>(), It.IsAny<HostEndpoint>(),
@@ -453,7 +454,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(bucket);
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Empty(connects);
             Assert.False(bucket.DisposeCalled);
@@ -481,7 +482,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             context.RegisterBucket(bucket);
 
             context.SignalConfigRefreshFailed();
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Null(context.GlobalConfig);
             Assert.Equal(6ul, bucket.CurrentConfig!.Rev);
