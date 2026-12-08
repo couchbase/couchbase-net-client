@@ -398,7 +398,16 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
-        /// The node fails SELECT_BUCKET for this bucket with <paramref name="status"/> until <see cref="AcceptBucket"/>,
+        /// Every node selects the bucket again, after <see cref="RefuseBucket(string, ResponseStatus)"/>.
+        /// </summary>
+        public void AcceptBucket(string bucket)
+        {
+            lock (_lock) _refusedBuckets.Remove(bucket);
+        }
+
+        /// <summary>
+        /// The node fails SELECT_BUCKET for this bucket with <paramref name="status"/> until
+        /// <see cref="AcceptBucket(string, string)"/>,
         /// like a new node that the bucket map lists before the node serves the bucket. Open connections keep their
         /// bucket. <see cref="HostCounters.SelectBucketsFailed"/> counts these failures.
         /// </summary>

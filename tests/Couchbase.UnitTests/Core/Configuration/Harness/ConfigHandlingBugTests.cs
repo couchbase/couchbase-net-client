@@ -801,26 +801,78 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4423
-        // A node refuses a missing bucket with KeyNotFound (RFC 58 error 10, as in Java) or denies it with Eaccess.
+        // Every node denies the bucket with Eaccess. The open tries each seed once and throws the denial.
         [Theory]
-        [InlineData(ConnectionMode.Fake, ResponseStatus.KeyNotFound, typeof(BucketNotFoundException))]
-        [InlineData(ConnectionMode.Real, ResponseStatus.KeyNotFound, typeof(BucketNotFoundException))]
-        [InlineData(ConnectionMode.Fake, ResponseStatus.Eaccess, typeof(AuthenticationFailureException))]
-        [InlineData(ConnectionMode.Real, ResponseStatus.Eaccess, typeof(AuthenticationFailureException))]
-        public async Task NCBC4423_BucketOpenRefusedOnEveryHost_ThrowsTheRefusal(ConnectionMode mode, ResponseStatus status,
-            Type expected)
+        [InlineData(ConnectionMode.Fake)]
+        [InlineData(ConnectionMode.Real)]
+        public async Task NCBC4423_BucketOpenDeniedOnEveryHost_ThrowsTheDenialWithNoWait(ConnectionMode mode)
         {
             await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10), bootstrap: BootstrapMode.Sdk,
                 mode: mode);
-            harness.Server.RefuseBucket(BucketName, status);
+            harness.Server.RefuseBucket(BucketName, ResponseStatus.Eaccess);
+            var started = harness.Clock.GetUtcNow();
 
             var error = await Record.ExceptionAsync(() =>
                 harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)).WaitAsync(Timeout));
 
-            Assert.IsType(expected, error);
+            Assert.IsType<AuthenticationFailureException>(error);
+            Assert.Equal(started, harness.Clock.GetUtcNow());
             AssertClusterNodesKept(harness);
             Assert.Empty(harness.HostsWithBucketConnection(BucketName));
         }
+
+        // NCBC-4423
+        // A node refuses a bucket with KeyNotFound when the bucket does not exist, and also while it warms the bucket
+        // up. The open tries the seeds again with a longer wait each time, and throws once KvConnectTimeout is over.
+        [Theory]
+        [InlineData(ConnectionMode.Fake)]
+        [InlineData(ConnectionMode.Real)]
+        public async Task NCBC4423_BucketOpenRefusedOnEveryHost_TriesAgainUntilKvConnectTimeoutThenThrows(ConnectionMode mode)
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10), bootstrap: BootstrapMode.Sdk,
+                mode: mode);
+            harness.Server.RefuseBucket(BucketName, ResponseStatus.KeyNotFound);
+            var started = harness.Clock.GetUtcNow();
+
+            var open = Record.ExceptionAsync(() => harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)));
+            var finished = await harness.AdvanceUntilAsync(() => open.IsCompleted, RefusedOpenLimit).WaitAsync(Timeout);
+
+            Assert.True(finished, $"The open did not finish in {RefusedOpenLimit.TotalSeconds} s of SDK time.");
+            Assert.IsType<BucketNotFoundException>(await open.WaitAsync(Timeout));
+            // The last wait ends at the limit. A timer of other SDK code can move the clock a little further.
+            Assert.InRange(harness.Clock.GetUtcNow() - started, harness.Options.KvConnectTimeout,
+                harness.Options.KvConnectTimeout + TimeSpan.FromSeconds(5));
+            var refusals = ThreeHosts.Sum(h => harness.Server.Counters(h).SelectBucketsFailed);
+            Assert.True(refusals > ThreeHosts.Length, $"The open tried the seeds once, with {refusals} refused selects.");
+            AssertClusterNodesKept(harness);
+            Assert.Empty(harness.HostsWithBucketConnection(BucketName));
+        }
+
+        // NCBC-4423
+        // Every node refuses the bucket while it warms the bucket up, then accepts it. The open that started during
+        // the warmup returns the bucket.
+        [Fact]
+        public async Task NCBC4423_BucketOpenRefusedOnEveryHostAtFirst_OpensOnceTheNodesAcceptTheBucket()
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10), bootstrap: BootstrapMode.Sdk);
+            harness.Server.RefuseBucket(BucketName, ResponseStatus.KeyNotFound);
+            var warmup = TimeSpan.FromSeconds(1);
+
+            var open = harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10));
+            await harness.AdvanceAsync(warmup).WaitAsync(Timeout);
+            Assert.False(open.IsCompleted, "The open finished while every node refused the bucket.");
+            harness.Server.AcceptBucket(BucketName);
+            var opened = await harness.AdvanceUntilAsync(() => open.IsCompleted, RefusedOpenLimit).WaitAsync(Timeout);
+
+            Assert.True(opened, $"The open did not finish in {RefusedOpenLimit.TotalSeconds} s of SDK time.");
+            var bucket = await open.WaitAsync(Timeout);
+            Assert.Equal(ThreeHosts, harness.Bucket(BucketName).Nodes);
+            Assert.All(bucket.Nodes, n => Assert.False(n.IsDead));
+            AssertClusterNodesKept(harness);
+        }
+
+        /// <summary>The SDK time a test gives an open that every node refuses, with slack over KvConnectTimeout.</summary>
+        private static readonly TimeSpan RefusedOpenLimit = TimeSpan.FromSeconds(30);
 
         // NCBC-4423
         // The cluster connections stay after a bucket opens, so a cluster push is still fetched.
@@ -1233,34 +1285,29 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4423
-        // The cluster connect to node-1 hangs while node-0 connects. RFC 61 makes a cluster level wait cover each
-        // cluster KV connection, so node-1 counts as not Ok until its connection is up.
+        // The cluster connect to node-1 hangs while node-0 connects. A cluster level wait checks no KV, as the bucket
+        // level wait does that, so a wait for KV has nothing to check and is Online.
         [Fact]
-        public async Task NCBC4423_ClusterWaitWhileTheClusterConnectToOneKvNodeHangs_IsDegradedUntilItConnects()
+        public async Task NCBC4423_ClusterWaitWhileTheClusterConnectToOneKvNodeHangs_ChecksNoKvAndIsOnline()
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), options => options.KvTimeout = LongKvTimeout,
                 mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk,
                 prepare: server => server.HangClusterConnections(Node1));
             var kvOnly = new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue);
-            // The same read as the wait, the pool adds a connection once its setup is done.
             bool HasConnection(string host) => harness.Context.Nodes
                 .Single(n => n.HasKv && harness.Server.NodeAt(n.EndPoint) == host)
                 .ConnectionPool.GetConnections().Any();
             Assert.True(await harness.AdvanceUntilAsync(() => HasConnection(Node0), TimeSpan.Zero).WaitAsync(Timeout),
                 $"The cluster node on {Node0} has no connection.");
+            Assert.False(HasConnection(Node1), $"The cluster connect to {Node1} does not hang.");
 
             var hung = await ClusterWaitPassAsync(harness, kvOnly);
-            harness.Server.Resume(Node1);
-            var connectedInTime = await harness.AdvanceUntilAsync(() => HasConnection(Node1), TimeSpan.Zero).WaitAsync(Timeout);
-            var connected = await ClusterWaitPassAsync(harness, kvOnly);
 
-            Assert.True(hung.Readiness.State == ClusterState.Degraded && hung.KvNodesWithNoConnection == 1,
-                $"The connect to {Node1} hangs and the wait is {hung.Readiness.State}, " +
+            Assert.Empty(hung.Expected);
+            Assert.Equal(0, hung.KvNodesWithNoConnection);
+            Assert.True(hung.Readiness.State == ClusterState.Online,
+                $"The cluster wait checks no KV and is {hung.Readiness.State}, " +
                 $"{WaitUntilReadyEvaluator.Describe(hung.Report, hung.Expected, hung.KvNodesWithNoConnection)}.");
-            Assert.True(connectedInTime, $"The cluster node on {Node1} has no connection after {nameof(harness.Server.Resume)}.");
-            Assert.True(connected.Readiness.State == ClusterState.Online,
-                $"Every KV node is connected and the wait is {connected.Readiness.State}, " +
-                $"{WaitUntilReadyEvaluator.Describe(connected.Report, connected.Expected, connected.KvNodesWithNoConnection)}.");
         }
 
         // NCBC-4414
