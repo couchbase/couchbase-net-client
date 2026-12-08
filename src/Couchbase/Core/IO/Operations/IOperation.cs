@@ -72,7 +72,9 @@ namespace Couchbase.Core.IO.Operations
         short? VBucketId { get; set; }
 
         /// <summary>
-        /// Replica index for replica reads, null for all other operations.
+        /// The replica number of a replica read, meaning its position in the chain of the vBucket after the active,
+        /// 0 being the first replica. Each send finds the node from the chain of the vBucket it is mapped with.
+        /// Null for all other operations.
         /// </summary>
         short? ReplicaIdx { get; }
 

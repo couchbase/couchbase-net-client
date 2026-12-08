@@ -123,6 +123,45 @@ namespace Couchbase.UnitTests
             Assert.Equal([2], bucket.ServersThatReceivedOps);
         }
 
+        [Fact]
+        public async Task Replica_Number_Goes_To_The_Node_At_That_Chain_Position()
+        {
+            var bucket = await CreateBucketAsync([1, 0, 2, 3], numReplicas: 3);
+            using var op = new ReplicaRead<byte[]>(Key, replicaNumber: 1);
+
+            await bucket.SendAsync(op, default);
+
+            Assert.Equal([2], bucket.ServersThatReceivedOps);
+        }
+
+        [Fact]
+        public async Task Replica_Number_Is_Resolved_On_Every_Dispatch()
+        {
+            var bucket = await CreateBucketAsync([1, 0, 2, 3], numReplicas: 3);
+            using var op = new ReplicaRead<byte[]>(Key, replicaNumber: 1);
+
+            await bucket.SendAsync(op, default);
+            await bucket.ApplyVBucketMapAsync([1, 0, 3, 2], numReplicas: 3);
+            await bucket.SendAsync(op, default);
+
+            Assert.Equal([2, 3], bucket.ServersThatReceivedOps);
+        }
+
+        [Theory]
+        [InlineData(new short[] { 1, 0, -1, 3 }, 1)]
+        [InlineData(new short[] { 1, 9 }, 0)]
+        [InlineData(new short[] { 1, 0 }, 1)]
+        public async Task Replica_Number_With_No_Node_Throws_NodeNotAvailable_And_Sends_Nothing(short[] vBucketMapRow,
+            short replicaNumber)
+        {
+            var bucket = await CreateBucketAsync(vBucketMapRow, numReplicas: vBucketMapRow.Length - 1);
+            using var op = new ReplicaRead<byte[]>(Key, replicaNumber);
+
+            await Assert.ThrowsAsync<NodeNotAvailableException>(() => bucket.SendAsync(op, default));
+
+            Assert.Empty(bucket.ServersThatReceivedOps);
+        }
+
         private static async Task<TestBucket> CreateBucketAsync(short[] vBucketMapRow, int numReplicas)
         {
             var bucket = new TestBucket();

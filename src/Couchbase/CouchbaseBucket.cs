@@ -327,11 +327,15 @@ namespace Couchbase
                 {
                     endPoint = vBucket.LocateReplica(SelectReplica(strategy, vBucket, op));
                 }
+                else if (op.ReplicaIdx is { } replicaNumber and >= 0)
+                {
+                    // With no node at that chain position the send throws below and the op is retried.
+                    var server = vBucket.ReplicaServerIndex(replicaNumber);
+                    endPoint = server >= 0 ? vBucket.LocateReplica(server) : null;
+                }
                 else
                 {
-                    endPoint = op.ReplicaIdx != null && op.ReplicaIdx > -1
-                        ? vBucket.LocateReplica(op.ReplicaIdx.GetValueOrDefault())
-                        : vBucket.LocatePrimary();
+                    endPoint = vBucket.LocatePrimary();
                 }
 
                 op.VBucketId = vBucket.Index;
@@ -391,13 +395,13 @@ namespace Couchbase
                 // for normal, non-management ops, use the Key to lookup the VBucketId.
                 var vBucket = (VBucket)keyMapper.MapKey(op.EncodedKey);
 
-                // Reads of a replica by index keep the current map.
-                if (op.NotMyVBucketConfigVersion is { } refusedVersion && op.ReplicaIdx is null or < 0)
+                if (op.NotMyVBucketConfigVersion is { } refusedVersion)
                 {
                     var forward = keyMapper is VBucketKeyMapper vkm && vkm.TryGetForwardVBucket(vBucket.Index, out var f)
                         ? (VBucket)f
                         : null;
-                    vBucket = NotMyVBucketRetry.Select(vBucket, forward, refusedVersion, configVersion, op.ReplicaStrategy);
+                    vBucket = NotMyVBucketRetry.Select(vBucket, forward, refusedVersion, configVersion,
+                        op.ReplicaStrategy, op.ReplicaIdx);
                 }
 
                 return vBucket;

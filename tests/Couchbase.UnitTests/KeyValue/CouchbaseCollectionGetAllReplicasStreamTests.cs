@@ -335,10 +335,11 @@ namespace Couchbase.UnitTests.KeyValue
 
             public override Task<ResponseStatus> RecordAndFail(IOperation operation, CancellationTokenPair token)
             {
-                DispatchedReplicaIndexes.Add(operation.ReplicaIdx);
+                var node = NodeOf(operation);
+                DispatchedReplicaIndexes.Add(node);
 
                 var read = new TaskCompletionSource<ResponseStatus>();
-                _reads.Add(Key(operation.ReplicaIdx), (operation, read));
+                _reads.Add(Key(node), (operation, read));
 
                 // Only the external token: RetryOrchestrator throws OperationCanceledException for it,
                 // and turns a cancel of the internal (timeout) token into a timeout.

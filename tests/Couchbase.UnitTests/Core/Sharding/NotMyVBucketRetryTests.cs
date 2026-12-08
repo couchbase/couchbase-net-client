@@ -30,7 +30,7 @@ namespace Couchbase.UnitTests.Core.Sharding
             var current = Create(0, 1);
             var forward = Create(2, 3);
 
-            Assert.Same(forward, NotMyVBucketRetry.Select(current, forward, Refused, Refused, null));
+            Assert.Same(forward, NotMyVBucketRetry.Select(current, forward, Refused, Refused, null, null));
         }
 
         [Fact]
@@ -38,7 +38,7 @@ namespace Couchbase.UnitTests.Core.Sharding
         {
             var current = Create(0, 1);
 
-            Assert.Same(current, NotMyVBucketRetry.Select(current, Create(2, 3), Refused, Newer, null));
+            Assert.Same(current, NotMyVBucketRetry.Select(current, Create(2, 3), Refused, Newer, null, null));
         }
 
         [Fact]
@@ -46,7 +46,7 @@ namespace Couchbase.UnitTests.Core.Sharding
         {
             var current = Create(0, 1);
 
-            Assert.Same(current, NotMyVBucketRetry.Select(current, null, Refused, Refused, null));
+            Assert.Same(current, NotMyVBucketRetry.Select(current, null, Refused, Refused, null, null));
         }
 
         [Theory]
@@ -56,7 +56,7 @@ namespace Couchbase.UnitTests.Core.Sharding
         {
             var current = Create(0, 1);
 
-            Assert.Same(current, NotMyVBucketRetry.Select(current, Create(forwardPrimary, 3), Refused, Refused, null));
+            Assert.Same(current, NotMyVBucketRetry.Select(current, Create(forwardPrimary, 3), Refused, Refused, null, null));
         }
 
         [Fact]
@@ -66,7 +66,7 @@ namespace Couchbase.UnitTests.Core.Sharding
             var forward = Create(-1, 3);
 
             Assert.Same(forward, NotMyVBucketRetry.Select(current, forward, Refused, Refused,
-                GetReplicaStrategy.FromIndex(ReplicaIndex.First)));
+                GetReplicaStrategy.FromIndex(ReplicaIndex.First), null));
         }
 
         [Fact]
@@ -75,7 +75,42 @@ namespace Couchbase.UnitTests.Core.Sharding
             var current = Create(0, 1);
 
             Assert.Same(current, NotMyVBucketRetry.Select(current, Create(2, -1), Refused, Refused,
-                GetReplicaStrategy.FromIndex(ReplicaIndex.First)));
+                GetReplicaStrategy.FromIndex(ReplicaIndex.First), null));
+        }
+
+        [Fact]
+        public void Select_ForReplicaNumber_WithForwardNodeAtThatPosition_ReturnsForward()
+        {
+            var current = Create(0, 1);
+            var forward = Create(-1, 3);
+
+            Assert.Same(forward, NotMyVBucketRetry.Select(current, forward, Refused, Refused, null, 0));
+        }
+
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(4)]
+        public void Select_ForReplicaNumber_WithNoForwardNodeAtThatPosition_ReturnsCurrent(short forwardReplica)
+        {
+            var current = Create(0, 1);
+
+            Assert.Same(current, NotMyVBucketRetry.Select(current, Create(2, forwardReplica), Refused, Refused, null, 0));
+        }
+
+        [Fact]
+        public void Select_ForReplicaNumberPastTheChain_ReturnsCurrent()
+        {
+            var current = Create(0, 1);
+
+            Assert.Same(current, NotMyVBucketRetry.Select(current, Create(2, 3), Refused, Refused, null, 1));
+        }
+
+        [Fact]
+        public void Select_ForReplicaNumber_OnANewerConfig_ReturnsCurrent()
+        {
+            var current = Create(0, 1);
+
+            Assert.Same(current, NotMyVBucketRetry.Select(current, Create(2, 3), Refused, Newer, null, 0));
         }
 
         [Fact]

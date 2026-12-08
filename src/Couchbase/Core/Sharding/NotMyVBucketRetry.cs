@@ -18,9 +18,10 @@ namespace Couchbase.Core.Sharding
         /// <param name="forward">The vBucket of the forward map, or null when the config has none.</param>
         /// <param name="refusedVersion">The config version of the refused send.</param>
         /// <param name="currentVersion">The config version of the snapshot for this send.</param>
-        /// <param name="replicaStrategy">The replica strategy of the op, or null when it reads the active.</param>
+        /// <param name="replicaStrategy">The replica strategy of the op, or null when it has none.</param>
+        /// <param name="replicaNumber">The replica number of the op, or null when it has none.</param>
         public static VBucket Select(VBucket current, VBucket? forward, ConfigVersion refusedVersion,
-            ConfigVersion? currentVersion, GetReplicaStrategy? replicaStrategy)
+            ConfigVersion? currentVersion, GetReplicaStrategy? replicaStrategy, short? replicaNumber)
         {
             // A refused op follows the forward map only on the config that refused it, as a newer config can
             // already hold the move.
@@ -29,9 +30,19 @@ namespace Couchbase.Core.Sharding
                 return current;
             }
 
-            var usable = replicaStrategy is null
-                ? forward.Primary >= 0 && forward.Primary < forward.ServerCount
-                : replicaStrategy.CanSelectReplica(forward.Replicas, forward.NumReplicas, forward.ServerCount);
+            bool usable;
+            if (replicaStrategy is not null)
+            {
+                usable = replicaStrategy.CanSelectReplica(forward.Replicas, forward.NumReplicas, forward.ServerCount);
+            }
+            else if (replicaNumber is { } number and >= 0)
+            {
+                usable = forward.ReplicaServerIndex(number) >= 0;
+            }
+            else
+            {
+                usable = forward.Primary >= 0 && forward.Primary < forward.ServerCount;
+            }
 
             return usable ? forward : current;
         }
