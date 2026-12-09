@@ -16,6 +16,7 @@ using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Newtonsoft.Json;
+using Couchbase.UnitTests.Helpers;
 using Xunit;
 
 namespace Couchbase.UnitTests.Core.IO.Connections
@@ -368,14 +369,12 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
         #endregion
 
-        // A Stream whose ReadAsync blocks indefinitely, so the MultiplexingConnection's
-        // fire-and-forget receive loop doesn't tear the connection down during the test.
         // NCBC-3616. The logs name a connection by the ID it sends in HELLO, the hex "<instance>/<connection>"
         // form, so one search finds it in the SDK and the server logs.
         [Fact]
         public void Close_LogsTheHelloConnectionId()
         {
-            var logger = new ListLogger();
+            var logger = new ListLogger<MultiplexingConnection>();
             using var stream = new BlockingStream();
             var conn = new MultiplexingConnection(stream, 8, new IPEndPoint(0, 0), new IPEndPoint(0, 0), logger);
             var helloKey = Hello.BuildHelloKey(conn.ConnectionId);
@@ -388,18 +387,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.DoesNotContain(logger.Messages, message => message.Contains(conn.ConnectionId.ToString()));
         }
 
-        private sealed class ListLogger : ILogger<MultiplexingConnection>
-        {
-            public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception,
-                Func<TState, Exception, string> formatter) => Messages.Enqueue(formatter(state, exception));
-        }
-
+        // A Stream whose ReadAsync blocks indefinitely, so the MultiplexingConnection's
+        // fire-and-forget receive loop doesn't tear the connection down during the test.
         private class BlockingStream : Stream
         {
             private readonly System.Threading.CancellationTokenSource _cts = new();
