@@ -115,9 +115,9 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
 
         public IOrphanLatencyRecorder OrphanLatencyRecorder { get; set; }
 
-        public void MarkTimedOut()
-        {
-        }
+        public OperationCancelCause LatchCancelCause(OperationCancelCause cause) => cause;
+
+        public OperationCancelCause CancelCause => OperationCancelCause.None;
 
         public SlicedMemoryOwner<byte> ExtractBody()
         {

@@ -62,11 +62,11 @@ namespace Couchbase.Core.IO.Operations
             var operation = (IOperation) state!;
             var tokenPair = operation.TokenPair;
 
-            // Mark before the cancel, so a response that arrives just after it sees the mark.
-            if (!tokenPair.IsExternalCancellation)
-            {
-                operation.MarkTimedOut();
-            }
+            // Record the cause once, before the cancel, so a response that arrives just after it sees the cause, and a
+            // caller cancel that races the timeout cannot change it.
+            operation.LatchCancelCause(tokenPair.IsExternalCancellation
+                ? OperationCancelCause.Caller
+                : OperationCancelCause.Timeout);
 
             operation.TrySetCanceled(tokenPair.CanceledToken);
         }
