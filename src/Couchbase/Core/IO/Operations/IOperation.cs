@@ -198,6 +198,17 @@ namespace Couchbase.Core.IO.Operations
         TimeSpan? DispatchLatency { get; }
 
         /// <summary>
+        /// Records the latency of a response that arrives after this attempt timed out. The node that sends the
+        /// operation sets it.
+        /// </summary>
+        IOrphanLatencyRecorder? OrphanLatencyRecorder { get; set; }
+
+        /// <summary>
+        /// Called when the SDK's own timeout, not the caller's token, cancels this attempt.
+        /// </summary>
+        void MarkTimedOut();
+
+        /// <summary>
         /// Returns a block of memory containing the body of the operation response. May only be called once.
         /// Ownership of the block of memory is transferred to the caller, which is then responsible for disposing it.
         /// </summary>

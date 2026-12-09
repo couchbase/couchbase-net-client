@@ -60,8 +60,15 @@ namespace Couchbase.Core.IO.Operations
         private static void HandleCancellation(object? state)
         {
             var operation = (IOperation) state!;
+            var tokenPair = operation.TokenPair;
 
-            operation.TrySetCanceled(operation.TokenPair.CanceledToken);
+            // Mark before the cancel, so a response that arrives just after it sees the mark.
+            if (!tokenPair.IsExternalCancellation)
+            {
+                operation.MarkTimedOut();
+            }
+
+            operation.TrySetCanceled(tokenPair.CanceledToken);
         }
     }
 }

@@ -20,6 +20,13 @@ internal interface IAppTelemetryCollector : IDisposable
         AppTelemetryRequestType? requestType = null,
         string? bucket = null);
 
+    /// <summary>
+    /// Records a KV latency in the histogram only, with no counter. Called via
+    /// <see cref="MetricTracker.AppTelemetry.TrackLatency"/>.
+    /// </summary>
+    void RecordLatency(TimeSpan latency, string? node, string? alternateNode, string? nodeUuid,
+        AppTelemetryRequestType requestType, string? bucket);
+
     void Initialize();
 
     /// <summary>

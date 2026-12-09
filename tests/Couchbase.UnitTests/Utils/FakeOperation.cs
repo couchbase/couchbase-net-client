@@ -49,6 +49,12 @@ namespace Couchbase.UnitTests.Utils
 
         public TimeSpan? DispatchLatency => null;
 
+        public IOrphanLatencyRecorder OrphanLatencyRecorder { get; set; }
+
+        public void MarkTimedOut()
+        {
+        }
+
         public bool TrySetCanceled(CancellationToken cancellationToken = default)
         {
             return _tcs.TrySetCanceled(cancellationToken);
