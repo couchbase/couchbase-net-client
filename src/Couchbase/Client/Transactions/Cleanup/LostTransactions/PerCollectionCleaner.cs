@@ -12,6 +12,7 @@ using Couchbase.Client.Transactions.Error;
 using Couchbase.Client.Transactions.Error.Internal;
 using Couchbase.Client.Transactions.Internal.Test;
 using Couchbase.Client.Transactions.Support;
+using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +26,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         private readonly CleanerRepositoryBase _repository;
         private readonly TimeSpan _cleanupWindow;
         private readonly ILogger<PerCollectionCleaner> _logger;
+        private readonly object _redactedName;
         private readonly ITimer _processCleanupTimer;
         private readonly Random _jitter = new Random();
         private readonly SemaphoreSlim _timerCallbackMutex = new (1);
@@ -45,7 +47,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
 
         // Does not start the timer: the caller calls Start() once it has finished wiring the cleaner up,
         // notably TestHooks, which the first cleanup cycle reads before doing anything else.
-        public PerCollectionCleaner(string clientUuid, Cleaner cleaner, CleanerRepositoryBase repository,TimeSpan cleanupWindow, ILoggerFactory loggerFactory, Action<Keyspace>? onCollectionNotFound = null, TimeProvider? timeProvider = null)
+        public PerCollectionCleaner(string clientUuid, Cleaner cleaner, CleanerRepositoryBase repository,TimeSpan cleanupWindow, ILoggerFactory loggerFactory, Action<Keyspace>? onCollectionNotFound = null, TimeProvider? timeProvider = null, Redactor? redactor = null)
         {
             ClientUuid = clientUuid;
             _cleaner = cleaner; // TODO: Cleaner should have its data access refactored into CleanerRepositoryBase, and then that should be made a property, eliminating the need for a _repository variable here.
@@ -57,6 +59,8 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             _atrsToClean = new AtrCleanupQueue(_timeProvider);
             _logger = loggerFactory.CreateLogger<PerCollectionCleaner>();
             FullBucketName = (bucket: BucketName, scope: ScopeName, collection: CollectionName, clientUuid: ClientUuid).ToString();
+            // Bucket, scope and collection names are metadata.
+            _redactedName = (redactor ?? new Redactor(RedactionLevel.None)).MetaData(FullBucketName);
             // Created disabled - Start() arms it. Built from the injected TimeProvider so tests can drive
             // it from a fake clock, and flow-suppressed because it lives as long as the cleaner does.
             _processCleanupTimer = TimerFactory.CreateWithFlowSuppressed(
@@ -112,25 +116,25 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             try
             {
                 // Logged through TryLog so a dead sink cannot skip the steps between them.
-                TryLog("Disposing of PerCollectionCleaner for {bkt}", FullBucketName);
+                TryLog("Disposing of PerCollectionCleaner for {bkt}", _redactedName);
                 Stop();
                 // at this point, there will be no more timer callbacks triggered, so lets
                 // wait for the mutex, at which point the current ProcessClient (if any) is
                 // done (and there will be no more).
-                TryLog("waiting for cleanup Task on {bkt}", FullBucketName);
+                TryLog("waiting for cleanup Task on {bkt}", _redactedName);
                 await  _timerCallbackMutex.WaitAsync().CAF();
-                TryLog("cleanup Task stopped for {bkt}", FullBucketName);
+                TryLog("cleanup Task stopped for {bkt}", _redactedName);
                 _processCleanupTimer.Dispose();
-                TryLog("cleanup Timer stopped for {bkt}", FullBucketName);
+                TryLog("cleanup Timer stopped for {bkt}", _redactedName);
                 await RemoveClient().CAF();
-                TryLog("removed ClientRecord for {bkt}", FullBucketName);
+                TryLog("removed ClientRecord for {bkt}", _redactedName);
                 _cancelToken.Dispose();
             }
             catch (Exception ex)
             {
                 // Warning, not a breadcrumb: a half-disposed cleaner leaves its client record behind, which
                 // keeps its share of the ATRs assigned to a client that is never coming back.
-                TryLog(LogLevel.Warning, "Disposal of '{bkt}' did not complete: {ex}", FullBucketName, ex);
+                TryLog(LogLevel.Warning, "Disposal of '{bkt}' did not complete: {ex}", _redactedName, ex);
             }
         }
 
@@ -138,11 +142,21 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         // way a sink throws. Silent by design: the sink we would report to is the one that just failed.
         private void TryLog(string message, params object?[] args) => TryLog(LogLevel.Debug, message, args);
 
+#if NET6_0_OR_GREATER
+        // An interpolated template binds to these overloads and fails to build. See InterpolatedLogTemplate.
+        [Obsolete(InterpolatedLogTemplate.Message, error: true)]
+        private void TryLog(InterpolatedLogTemplate message, params object?[] args) => throw new NotSupportedException();
+
+        [Obsolete(InterpolatedLogTemplate.Message, error: true)]
+        private void TryLog(LogLevel level, InterpolatedLogTemplate message, params object?[] args) =>
+            throw new NotSupportedException();
+#endif
+
         private void TryLog(LogLevel level, string message, params object?[] args)
         {
             try
             {
-                // The callers pass constant templates; this method only forwards them.
+                // This method only forwards the template. An interpolated template does not build: see the overloads above.
 #pragma warning disable CA2254
                 _logger.Log(level, message, args);
 #pragma warning restore CA2254
@@ -165,7 +179,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             }
             catch (Exception ex)
             {
-                TryLog("Ignoring error releasing timer callback mutex on {bkt}: {ex}", FullBucketName, ex);
+                TryLog("Ignoring error releasing timer callback mutex on {bkt}: {ex}", _redactedName, ex);
             }
         }
 
@@ -197,7 +211,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             }
             catch (Exception ex)
             {
-                TryLog(LogLevel.Warning, "Cleanup cycle on '{bkt}' failed unexpectedly: {ex}", FullBucketName, ex);
+                TryLog(LogLevel.Warning, "Cleanup cycle on '{bkt}' failed unexpectedly: {ex}", _redactedName, ex);
             }
         }
 
@@ -213,7 +227,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             var enteredWithoutTimeout = await _timerCallbackMutex.WaitAsync(_cleanupWindow).CAF();
             if (!enteredWithoutTimeout)
             {
-                _logger.LogDebug("Timed out while waiting for overlapping callbacks on {bkt}", FullBucketName);
+                _logger.LogDebug("Timed out while waiting for overlapping callbacks on {bkt}", _redactedName);
                 return;
             }
 
@@ -231,24 +245,24 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 {
                     // BF-CBD-3794
                     stop = StopReason.AuthFailure;
-                    _logger.LogDebug("Exiting cleanup of '{bkt}' due to access error", FullBucketName);
+                    _logger.LogDebug("Exiting cleanup of '{bkt}' due to access error", _redactedName);
                 }
                 catch (OperationCanceledException)
                 {
                     // Expected during shutdown: the cancellation token tripped mid-cycle (a pending
                     // Task.Delay or an early ThrowIfCancellationRequested in CleanupAtr). Exit quietly.
-                    _logger.LogDebug("Cleanup of '{bkt}' cancelled during shutdown.", FullBucketName);
+                    _logger.LogDebug("Cleanup of '{bkt}' cancelled during shutdown.", _redactedName);
                 }
                 catch (Exception ex) when (IsCollectionNotFound(ex))
                 {
                     // The server doesn't recognize this collection (deleted, or a misconfigured keyspace
                     // that never existed) - stop cleaning it.
                     stop = StopReason.CollectionNotFound;
-                    _logger.LogWarning("Stopping lost cleanup of '{bkt}': collection not found (deleted or misconfigured).", FullBucketName);
+                    _logger.LogWarning("Stopping lost cleanup of '{bkt}': collection not found (deleted or misconfigured).", _redactedName);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning("Processing of bucket '{bkt}' failed unexpectedly: {ex}", FullBucketName, ex);
+                    _logger.LogWarning("Processing of bucket '{bkt}' failed unexpectedly: {ex}", _redactedName, ex);
                 }
                 finally
                 {
@@ -278,7 +292,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             }
             catch (Exception notifyEx)
             {
-                _logger.LogWarning("Collection-not-found notification for '{bkt}' threw: {ex}", FullBucketName, notifyEx);
+                _logger.LogWarning("Collection-not-found notification for '{bkt}' threw: {ex}", _redactedName, notifyEx);
             }
             finally
             {
@@ -318,7 +332,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         // method referred to as "Per Bucket Algo" in the RFC
         internal async Task<ClientRecordDetails> ProcessClient(bool cleanupAtrs = true)
         {
-            _logger.LogTrace("Looking for lost transactions on bucket '{bkt}'", FullBucketName);
+            _logger.LogTrace("Looking for lost transactions on bucket '{bkt}'", _redactedName);
             ClientRecordDetails clientRecordDetails = await EnsureClientRecordIsUpToDate().CAF();
             if (_cancelToken.IsCancellationRequested)
             {
@@ -327,7 +341,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             }
             if (clientRecordDetails.OverrideActive)
             {
-                _logger.LogInformation("Cleanup of '{bkt}' is currently disabled by another actor.", FullBucketName);
+                _logger.LogInformation("Cleanup of '{bkt}' is currently disabled by another actor.", _redactedName);
                 return clientRecordDetails;
             }
 
@@ -381,14 +395,14 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
 
                     var batchDuration = _timeProvider.GetElapsedTime(batchStartTimestamp);
                     _logger.LogTrace("Cleaned {count} ATRs in {elapsed}ms (batch size: {batchSize}) on {bkt}",
-                        batch.Count, batchDuration.TotalMilliseconds, batchSize, FullBucketName);
+                        batch.Count, batchDuration.TotalMilliseconds, batchSize, _redactedName);
 
                     // Delay to maintain schedule (returns immediately when behind, letting the batching sprint).
                     await batchProcessor.ApplyDelayAsync(batch.Count, batchDuration, _cancelToken.Token).CAF();
                 }
 
                 _logger.LogDebug("Cleanup pass on {bkt}: {processed}/{total} ATRs done this lap, {remaining} remaining, {elapsedMs}ms elapsed in pass.",
-                    FullBucketName, _atrsToClean.LapProcessed, totalAtrs, _atrsToClean.Remaining,
+                    _redactedName, _atrsToClean.LapProcessed, totalAtrs, _atrsToClean.Remaining,
                     _timeProvider.GetElapsedTime(passStartTimestamp).TotalMilliseconds);
             }
             return clientRecordDetails;
@@ -414,7 +428,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                     }
 
                     clientRecordDetails = new ClientRecordDetails(clientRecord, parsedHlc, ClientUuid, _cleanupWindow);
-                    _logger.LogTrace("Found client record for '{bkt}':\n{clientRecordDetails}\n{clientRecord}", FullBucketName, clientRecordDetails, System.Text.Json.JsonSerializer.Serialize(clientRecord, Transactions.MetadataJsonOptions));
+                    _logger.LogTrace("Found client record for '{bkt}':\n{clientRecordDetails}\n{clientRecord}", _redactedName, clientRecordDetails, System.Text.Json.JsonSerializer.Serialize(clientRecord, Transactions.MetadataJsonOptions));
                     break;
                 }
                 catch (Exception ex)
@@ -437,7 +451,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             // NOTE: The RFC says to retry with an exponential backoff, but neither the java implementation nor the FIT tests agree with that.
             await TestHooks.BeforeUpdateRecord(ClientUuid).CAF();
             await _repository.UpdateClientRecord(ClientUuid, _cleanupWindow, ActiveTransactionRecords.AtrIds.NumAtrs, clientRecordDetails.ExpiredClientIds, _cancelToken.Token).CAF();
-            _logger.LogTrace("Successfully updated Client Record Entry for {clientUuid} on {bkt}", ClientUuid, FullBucketName);
+            _logger.LogTrace("Successfully updated Client Record Entry for {clientUuid} on {bkt}", ClientUuid, _redactedName);
 
             return clientRecordDetails;
         }
@@ -453,7 +467,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                         // Client record needs to be created.
                         await TestHooks.BeforeCreateRecord(ClientUuid).CAF();
                         await _repository.CreatePlaceholderClientRecord(pathNotFoundCas, _cancelToken.Token).CAF();
-                        _logger.LogDebug("Created placeholder Client Record for '{bkt}', cas = {cas}", FullBucketName, pathNotFoundCas);
+                        _logger.LogDebug("Created placeholder Client Record for '{bkt}', cas = {cas}", _redactedName, pathNotFoundCas);
 
                         // On success, call the processClient algo again.
                         return (handled: true, repeatProcessClient: true);
@@ -467,7 +481,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                                 // continue as success
                                 return (handled: true, repeatProcessClient: false);
                             case ErrorClass.FailCasMismatch:
-                                _logger.LogWarning("Should not have hit CasMismatch for case FailDocNotFound when creating placeholder client record for {bkt}", FullBucketName);
+                                _logger.LogWarning("Should not have hit CasMismatch for case FailDocNotFound when creating placeholder client record for {bkt}", _redactedName);
                                 throw;
                             // TODO: Else if BF-CBD-3794, and err indicates a NO_ACCESS
                             default:
@@ -519,7 +533,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    _logger.LogDebug("Exiting cleanup of attempt {attempt} on {bkt} early due to cancellation.", kvp.Key, FullBucketName);
+                    _logger.LogDebug("Exiting cleanup of attempt {attempt} on {bkt} early due to cancellation.", kvp.Key, _redactedName);
                     return;
                 }
 
@@ -580,18 +594,18 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                     // No cancellation token here: this runs from DisposeAsync after _cancelToken is already
                     // cancelled, and we still want the client record removed during shutdown.
                     await _repository.RemoveClient(ClientUuid).CAF();
-                    _logger.LogDebug("Removed client {clientUuid} for {bkt}", ClientUuid, FullBucketName);
+                    _logger.LogDebug("Removed client {clientUuid} for {bkt}", ClientUuid, _redactedName);
                     return;
                 }
                 catch (ObjectDisposedException)
                 {
-                    _logger.LogDebug("Cannot continue cleanup after underlying data access has been disposed for {bkt}", FullBucketName);
+                    _logger.LogDebug("Cannot continue cleanup after underlying data access has been disposed for {bkt}", _redactedName);
                     return;
                 }
                 catch (AuthenticationFailureException)
                 {
                     // BF-CBD-3794
-                    _logger.LogWarning("Failed to remove client for '{bkt}' due to auth error", FullBucketName);
+                    _logger.LogWarning("Failed to remove client for '{bkt}' due to auth error", _redactedName);
                     break;
                 }
                 catch (Exception ex)
