@@ -58,6 +58,27 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             Assert.Equal([TimeSpan.FromMilliseconds(80)], recorder.Latencies);
         }
 
+        // The recording runs on the connection's read loop, so a recorder that throws must not reach the connection.
+        [Fact]
+        public void RecorderThrows_TheReadDoesNotThrow()
+        {
+            var clock = new FakeTimeProvider();
+            var op = new Get<object> { Key = "key", OrphanLatencyRecorder = new ThrowingRecorder() };
+            op.BeginAttempt(clock);
+            op.MarkDispatched();
+            using var source = new CancellationTokenPairSource();
+            Cancel(op, source, source.Cancel);
+
+            op.MarkResponseReceived();
+            op.HandleOperationCompleted(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.Success));
+        }
+
+        private sealed class ThrowingRecorder : IOrphanLatencyRecorder
+        {
+            public void RecordOrphanLatency(IOperation operation, TimeSpan latency) =>
+                throw new InvalidOperationException("telemetry fault");
+        }
+
         // The timeout lands after the connection read the response and before it handed the response over.
         [Fact]
         public void TimeoutBetweenTheReadAndTheHandOver_RecordsItsLatency()
