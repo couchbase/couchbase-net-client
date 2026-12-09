@@ -131,7 +131,7 @@ namespace Couchbase.UnitTests.Core.DI
             pool.Verify(p => p.Dispose(), Times.Once);
         }
 
-        // The pool factory gets only the initializer, so the test reads the node it was built for.
+        // The test reads the node out of the initializer, as the initializer is all that the pool factory gets.
         private static ClusterNode NodeOf(IConnectionInitializer initializer)
         {
             var field = typeof(KvConnectionInitializer).GetField("_node",

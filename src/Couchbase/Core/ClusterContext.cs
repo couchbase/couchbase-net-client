@@ -81,7 +81,7 @@ namespace Couchbase.Core
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
             _clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
 
-            // The refresher does not exist yet, so the topology reads it when the nodes change.
+            // The topology reads the refresher at each node change, as the refresher is created after the topology.
             Topology = new ClusterTopology(options, _clusterNodeFactory,
                 ServiceProvider.GetRequiredService<ILogger<ClusterTopology>>(), _redactor, _lifetime,
                 RecomputeClusterFeatureSupport, () => GlobalConfigRefresher.NodesChanged());
