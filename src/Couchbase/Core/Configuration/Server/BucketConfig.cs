@@ -323,12 +323,11 @@ namespace Couchbase.Core.Configuration.Server
             var count = Math.Min(serverList.Length, NodesExt.Count);
             for (var i = 0; i < count; i++)
             {
-                if (NodesExt[i].AlternateAddresses is { } alternateAddresses
-                    && alternateAddresses.TryGetValue(NetworkResolution, out var alternateAddress))
-                {
-                    var port = alternateAddress.Ports.Kv > 0 ? alternateAddress.Ports.Kv : alternateAddress.Ports.KvSsl;
-                    serverList[i] = $"{alternateAddress.Hostname}:{port}";
-                }
+                // A node with no alternate address on this network throws, as before this change. NCBC-4421 makes
+                // such a node inaccessible, as the Java SDK does.
+                var alternateAddress = NodesExt[i].AlternateAddresses[NetworkResolution];
+                var port = alternateAddress.Ports.Kv > 0 ? alternateAddress.Ports.Kv : alternateAddress.Ports.KvSsl;
+                serverList[i] = $"{alternateAddress.Hostname}:{port}";
             }
         }
 
