@@ -41,8 +41,9 @@ namespace Couchbase.Core.IO.Operations
         private IRequestSpan? _dispatchSpan;
 
         // Timestamps on _dispatchClock for this attempt. Each flag is written after its timestamp, so a reader that
-        // sees the flag also sees the timestamp. Any value, zero included, is a valid timestamp.
-        private TimeProvider _dispatchClock = TimeProvider.System;
+        // sees the flag also sees the timestamp. Any value, zero included, is a valid timestamp. With no clock, the
+        // attempt is not timed and reads no clock.
+        private TimeProvider? _dispatchClock;
         private long _dispatchedAt;
         private long _respondedAt;
         private volatile bool _dispatched;
@@ -174,7 +175,7 @@ namespace Couchbase.Core.IO.Operations
         public virtual bool IsReadOnly => true;
 
         /// <inheritdoc />
-        public void BeginAttempt(TimeProvider dispatchClock)
+        public void BeginAttempt(TimeProvider? dispatchClock)
         {
             _dispatched = false;
             _responded = false;
@@ -184,8 +185,13 @@ namespace Couchbase.Core.IO.Operations
         /// <inheritdoc />
         public void MarkDispatched()
         {
+            if (_dispatchClock is not { } clock)
+            {
+                return;
+            }
+
             _responded = false;
-            _dispatchedAt = _dispatchClock.GetTimestamp();
+            _dispatchedAt = clock.GetTimestamp();
             _dispatched = true;
         }
 
@@ -195,14 +201,14 @@ namespace Couchbase.Core.IO.Operations
             // RFC 0084 latency ends at the first response, as in the Java SDK, so the time to handle it is left out.
             if (_dispatched && !_responded)
             {
-                _respondedAt = _dispatchClock.GetTimestamp();
+                _respondedAt = _dispatchClock!.GetTimestamp();
                 _responded = true;
             }
         }
 
         /// <inheritdoc />
         public TimeSpan? DispatchLatency =>
-            _dispatched && _responded ? _dispatchClock.GetElapsedTime(_dispatchedAt, _respondedAt) : null;
+            _dispatched && _responded ? _dispatchClock!.GetElapsedTime(_dispatchedAt, _respondedAt) : null;
 
         /// <inheritdoc />
         public bool IsSent

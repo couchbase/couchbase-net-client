@@ -99,7 +99,7 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
             throw new NotImplementedException();
         }
 
-        public void BeginAttempt(TimeProvider dispatchClock)
+        public void BeginAttempt(TimeProvider? dispatchClock)
         {
         }
 
