@@ -338,11 +338,10 @@ internal sealed class ConfigProbe : IAsyncDisposable
             {
                 if (_node is null)
                 {
-                    _node = await owner._nodeFactory.CreateAndConnectAsync(endpoint, token).ConfigureAwait(false);
-                    if (bucket is not null)
-                    {
-                        await _node.SelectBucketAsync(bucket, token).ConfigureAwait(false);
-                    }
+                    _node = bucket is null
+                        ? await owner._nodeFactory.CreateAndConnectAsync(endpoint, token).ConfigureAwait(false)
+                        : await owner._nodeFactory.CreateAndConnectAsync(endpoint, null, bucket, token)
+                            .ConfigureAwait(false);
                 }
 
                 _fetches++;

@@ -174,6 +174,7 @@ namespace Couchbase.UnitTests.Core
             clock.Advance(ChannelConnectionPool.MaxRefillDelay);
 
             Assert.Equal(2, connections.Attempts);
+            Assert.Empty(clock.PendingTimers);
             Assert.Single(logger.Entries, e => e.Message.Contains("first connect"));
         }
 
