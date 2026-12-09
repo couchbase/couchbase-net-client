@@ -356,7 +356,7 @@ internal class GetMultiManager<TSpec, TResult>
             {
                 _attemptContext.CheckExpiryAndThrow(null, "getMultiIndividualDocument");
                 LogDebug(
-                    $"Fetching document {id}, allowReplica={_allowReplica}",
+                    "Fetching document {id}, allowReplica={allowReplica}",
                     _redactor.UserData(id), _allowReplica);
                 var result =
                     await _attemptContext._docs
