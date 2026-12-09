@@ -298,16 +298,32 @@ namespace Couchbase.Core.Configuration.Server
             return !Equals(left, right);
         }
 
+        /// <summary>
+        /// Replaces each vBucket server address with the alternate address of its node, when the config uses an
+        /// alternate network.
+        /// </summary>
+        /// <remarks>
+        /// serverList[i] is the KV address of nodes[i], and the nodes of the bucket come first in nodesExt, in the
+        /// same order (RFC 48). So serverList[i] is the node of nodesExt[i]. A host name match is not used:
+        /// "10.0.0.1" is a substring of "10.0.0.10:11210", and on a shared host every entry matches. The result
+        /// comes from nodesExt alone, so a second call gives the same list.
+        /// </remarks>
         public void ResolveHostName()
         {
-            for (var i = 0; i < VBucketServerMap.ServerList.Length; i++)
+            if (NodesExt is null || !UseAlternateAddresses)
             {
-                var nodeExt = NodesExt?.FirstOrDefault(x => x.Hostname != null && VBucketServerMap.ServerList[i].Contains(x.Hostname));
-                if (nodeExt != null && UseAlternateAddresses)
+                return;
+            }
+
+            var serverList = VBucketServerMap.ServerList;
+            var count = Math.Min(serverList.Length, NodesExt.Count);
+            for (var i = 0; i < count; i++)
+            {
+                if (NodesExt[i].AlternateAddresses is { } alternateAddresses
+                    && alternateAddresses.TryGetValue(NetworkResolution, out var alternateAddress))
                 {
-                    var alternateAddress = nodeExt.AlternateAddresses[NetworkResolution];
                     var port = alternateAddress.Ports.Kv > 0 ? alternateAddress.Ports.Kv : alternateAddress.Ports.KvSsl;
-                    VBucketServerMap.ServerList[i] = $"{alternateAddress.Hostname}:{port}";
+                    serverList[i] = $"{alternateAddress.Hostname}:{port}";
                 }
             }
         }

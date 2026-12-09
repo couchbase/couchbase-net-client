@@ -277,6 +277,62 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             }
         }
 
+        // NCBC-4444. serverList[i] is the node of nodesExt[i] (RFC 48), so each vBucket server takes the alternate
+        // address of its own node, also when its host name contains another node's host name.
+        [Theory]
+        [InlineData("10.0.0.1", "10.0.0.10", 11210, 11210)]
+        [InlineData("10.0.0.10", "10.0.0.1", 11210, 11210)]
+        [InlineData("127.0.0.1", "127.0.0.1", 12000, 12002)]
+        public void ResolveHostName_EachServerTakesTheAlternateAddressOfItsOwnNode(string host0, string host1,
+            int kv0, int kv1)
+        {
+            var config = AlternateAddressConfig((host0, kv0, "ext-a", 31000), (host1, kv1, "ext-b", 31001));
+
+            config.NetworkResolution = NetworkResolution.External;
+
+            Assert.Equal(["ext-a:31000", "ext-b:31001"], config.VBucketServerMap.ServerList);
+        }
+
+        // Setting the network resolution again gives the same server list.
+        [Fact]
+        public void ResolveHostName_SecondCall_GivesTheSameServerList()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000), ("10.0.0.10", 11210, "ext-b", 31001));
+
+            config.NetworkResolution = NetworkResolution.External;
+            config.NetworkResolution = NetworkResolution.External;
+
+            Assert.Equal(["ext-a:31000", "ext-b:31001"], config.VBucketServerMap.ServerList);
+        }
+
+        private static BucketConfig AlternateAddressConfig(
+            params (string Host, int Kv, string ExternalHost, int ExternalKv)[] nodes)
+        {
+            var config = new BucketConfig
+            {
+                Name = "default",
+                Nodes = [.. nodes.Select(n => new Node { Hostname = $"{n.Host}:8091" })],
+                NodesExt =
+                [
+                    .. nodes.Select(n => new NodesExt
+                    {
+                        Hostname = n.Host,
+                        Services = new Couchbase.Core.Configuration.Server.Services { Mgmt = 8091, Kv = n.Kv },
+                        AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                        {
+                            [NetworkResolution.External] = new()
+                            {
+                                Hostname = n.ExternalHost,
+                                Ports = new Couchbase.Core.Configuration.Server.Services { Kv = n.ExternalKv }
+                            }
+                        }
+                    })
+                ]
+            };
+            config.VBucketServerMap.ServerList = [.. nodes.Select(n => $"{n.Host}:{n.Kv}")];
+            return config;
+        }
+
         [Fact]
         public void When_Config_Has_AlternateAddresses_Hostname_And_Ports_Are_Populated()
         {
