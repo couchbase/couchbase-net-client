@@ -45,6 +45,7 @@ namespace Couchbase.UnitTests.Core
 
             var connection = new Mock<IConnection>();
             connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            MarkDispatchedOnWrite(connection);
             IOperation written = null;
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
@@ -99,6 +100,7 @@ namespace Couchbase.UnitTests.Core
 
             var connection = new Mock<IConnection>();
             connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            MarkDispatchedOnWrite(connection);
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
                 .Returns((IOperation op, CancellationToken ct) => op.SendAsync(connection.Object, ct));
@@ -134,6 +136,13 @@ namespace Couchbase.UnitTests.Core
 
             Assert.Null(Assert.Single(recorded));
         }
+
+        // As MultiplexingConnection does, after any wait for capacity and immediately before the write.
+        private static void MarkDispatchedOnWrite(Mock<IConnection> connection) =>
+            connection.Setup(c => c.SendAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<IOperation>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback((ReadOnlyMemory<byte> _, IOperation op, CancellationToken _) => op.MarkDispatched())
+                .Returns(default(ValueTask));
 
         private static ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool)
         {

@@ -40,9 +40,13 @@ namespace Couchbase.Core.IO.Operations
         private volatile bool _isSent;
         private IRequestSpan? _dispatchSpan;
 
-        // Timestamps on DispatchClock for this attempt. Zero means not yet.
+        // Timestamps on _dispatchClock for this attempt. Each flag is written after its timestamp, so a reader that
+        // sees the flag also sees the timestamp. Any value, zero included, is a valid timestamp.
+        private TimeProvider _dispatchClock = TimeProvider.System;
         private long _dispatchedAt;
         private long _respondedAt;
+        private volatile bool _dispatched;
+        private volatile bool _responded;
         private bool _isOrphaned;
         private volatile string? _lastDispatchedFrom;
         private volatile string? _lastDispatchedTo;
@@ -170,29 +174,35 @@ namespace Couchbase.Core.IO.Operations
         public virtual bool IsReadOnly => true;
 
         /// <inheritdoc />
-        public TimeProvider DispatchClock { get; set; } = TimeProvider.System;
+        public void BeginAttempt(TimeProvider dispatchClock)
+        {
+            _dispatched = false;
+            _responded = false;
+            _dispatchClock = dispatchClock;
+        }
+
+        /// <inheritdoc />
+        public void MarkDispatched()
+        {
+            _responded = false;
+            _dispatchedAt = _dispatchClock.GetTimestamp();
+            _dispatched = true;
+        }
 
         /// <inheritdoc />
         public void MarkResponseReceived()
         {
-            if (Volatile.Read(ref _dispatchedAt) != 0)
+            // RFC 0084 latency ends at the first response, as in the Java SDK, so the time to handle it is left out.
+            if (_dispatched && !_responded)
             {
-                Volatile.Write(ref _respondedAt, DispatchClock.GetTimestamp());
+                _respondedAt = _dispatchClock.GetTimestamp();
+                _responded = true;
             }
         }
 
         /// <inheritdoc />
-        public TimeSpan? DispatchLatency
-        {
-            get
-            {
-                var dispatchedAt = Volatile.Read(ref _dispatchedAt);
-                var respondedAt = Volatile.Read(ref _respondedAt);
-                return dispatchedAt != 0 && respondedAt != 0
-                    ? DispatchClock.GetElapsedTime(dispatchedAt, respondedAt)
-                    : null;
-            }
-        }
+        public TimeSpan? DispatchLatency =>
+            _dispatched && _responded ? _dispatchClock.GetElapsedTime(_dispatchedAt, _respondedAt) : null;
 
         /// <inheritdoc />
         public bool IsSent
@@ -368,8 +378,6 @@ namespace Couchbase.Core.IO.Operations
             };
 
             _isSent = false;
-            _dispatchedAt = 0;
-            _respondedAt = 0;
             _isCompleted = 0;
         }
 
@@ -390,8 +398,6 @@ namespace Couchbase.Core.IO.Operations
             };
 
             _isSent = false;
-            _dispatchedAt = 0;
-            _respondedAt = 0;
             _valueTaskSource.Reset();
             _isCompleted = 0;
         }
@@ -730,10 +736,6 @@ namespace Couchbase.Core.IO.Operations
                 _dispatchSpan = Span.DispatchSpan(this);
 
                 connection.AddTags(_dispatchSpan);
-
-                // RFC 0084 latency starts at the write, as in the Java SDK, so queueing and encoding are left out.
-                Volatile.Write(ref _respondedAt, 0);
-                Volatile.Write(ref _dispatchedAt, DispatchClock.GetTimestamp());
 
                 await connection.SendAsync(buffer, this, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
