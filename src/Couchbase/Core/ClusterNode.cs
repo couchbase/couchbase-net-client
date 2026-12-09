@@ -599,7 +599,7 @@ namespace Couchbase.Core
             TimeSpan? operationLatency;
             var appTelemetryRequestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(op);
 
-            op.DispatchClock = _timeProvider;
+            op.BeginAttempt(_timeProvider);
             try
             {
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)

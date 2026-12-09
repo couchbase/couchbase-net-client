@@ -24,6 +24,9 @@ namespace Couchbase.Core.IO
 
         public override bool Complete(in SlicedMemoryOwner<byte> response)
         {
+            // Before the observer parses the response. Only the first response of the stream sets the time.
+            Operation.MarkResponseReceived();
+
             var status = (ResponseStatus)ByteConverter.ToInt16(response.Memory.Span.Slice(HeaderOffsets.Status), true);
             var observer = (RangeScanContinue)Operation;
 

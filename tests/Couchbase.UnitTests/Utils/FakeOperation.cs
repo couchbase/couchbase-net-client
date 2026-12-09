@@ -35,7 +35,13 @@ namespace Couchbase.UnitTests.Utils
             _tcs.TrySetResult(status);
         }
 
-        public TimeProvider DispatchClock { get; set; } = TimeProvider.System;
+        public void BeginAttempt(TimeProvider dispatchClock)
+        {
+        }
+
+        public void MarkDispatched()
+        {
+        }
 
         public void MarkResponseReceived()
         {
