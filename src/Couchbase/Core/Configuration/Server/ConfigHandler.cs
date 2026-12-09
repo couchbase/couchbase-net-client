@@ -123,12 +123,13 @@ namespace Couchbase.Core.Configuration.Server
             //A null config should not make it to the processor
             if(config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
 
-            if (_logger.IsEnabled(LogLevel.Debug))
+            // Trace only: this runs for every config a not-my-vbucket reply carries, before the newer check, and
+            // serializing it is costly during a rebalance.
+            if (_logger.IsEnabled(LogLevel.Trace))
             {
-                // Only log if debug logging is enabled to avoid serialization cost
                 try
                 {
-                    _logger.LogDebug(LoggingEvents.ConfigEvent, "Publishing config {config}",
+                    _logger.LogTrace(LoggingEvents.ConfigEvent, "Publishing config {config}",
                         _redactor.SystemData(
                             JsonSerializer.Serialize(config, InternalSerializationContext.Default.BucketConfig)));
                 }

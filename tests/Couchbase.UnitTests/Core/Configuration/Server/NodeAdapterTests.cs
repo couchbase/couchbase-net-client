@@ -149,7 +149,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             Assert.True(adapter.IsKvNode);
         }
 
-        // A published config is shared, so the adapter drops KV for the bucket in its own view only.
         // NCBC-4446. The network mapping log has a constant template, and tags each host name as system data.
         [Theory]
         [InlineData(NetworkResolution.External, "using alternate mapping <sd>internal</sd> to <sd>external</sd>")]
@@ -197,6 +196,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             }
         }
 
+        // A published config is shared, so the adapter drops KV for the bucket in its own view only.
         [Fact]
         public void BucketEntryWithNoNode_AdapterHasNoKv_AndTheEntryIsUnchanged()
         {

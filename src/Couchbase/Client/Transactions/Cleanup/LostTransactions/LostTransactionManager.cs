@@ -43,7 +43,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             _collectionsToClean = new();
 
         private readonly ICluster _cluster;
-        private readonly Redactor? _redactor;
+        private readonly Redactor _redactor;
         private readonly TimeSpan _cleanupWindow;
         private readonly TimeSpan? _keyValueTimeout;
         private readonly CancellationTokenSource _overallCancellation = new();
@@ -79,7 +79,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             _logger = loggerFactory.CreateLogger<LostTransactionManager>();
             _loggerFactory = loggerFactory;
             _cluster = cluster;
-            _redactor = redactor;
+            _redactor = redactor ?? new Redactor(RedactionLevel.None);
             _cleanupWindow = cleanupWindow;
             _keyValueTimeout = keyValueTimeout;
             _timeProvider = timeProvider ?? TimeProvider.System;
@@ -92,7 +92,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             // cleaner's loop (no blocking).
             foreach (var keyspace in collections)
             {
-                _logger.LogDebug("Registering configured cleanup collection {keyspace}", keyspace);
+                _logger.LogDebug("Registering configured cleanup collection {keyspace}", _redactor.MetaData(keyspace));
                 RegisterCollection(keyspace);
             }
             _logger.LogDebug("LostTransactionManager {clientUuid} started with {count} collections to be cleaned",
@@ -153,7 +153,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
 
         private PerCollectionCleaner CleanerForCollection(Keyspace keyspace, ICouchbaseCollection? resolved = null)
         {
-            _logger.LogDebug("New cleaner for {collection}", keyspace);
+            _logger.LogDebug("New cleaner for {collection}", _redactor.MetaData(keyspace));
             var repository = new CleanerRepository(keyspace, _cluster, _keyValueTimeout, resolved);
             var cleaner = new Cleaner(_cluster, _keyValueTimeout, _loggerFactory, creatorName: nameof(LostTransactionManager));
             var perCollectionCleaner = new PerCollectionCleaner(ClientUuid, cleaner, repository, _cleanupWindow, _loggerFactory, onCollectionNotFound: RemoveFromCleanupSet, timeProvider: _timeProvider, redactor: _redactor) { TestHooks = TestHooks };
