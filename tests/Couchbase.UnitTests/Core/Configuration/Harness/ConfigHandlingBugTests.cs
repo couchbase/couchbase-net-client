@@ -118,7 +118,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         public async Task NotMyVBucketBody_WithHostPlaceholder_UsesNodeHost()
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
-            var bucket = await harness.OpenBucketAsync(ClusterMapBuilder.Bucket(BucketName).Rev(10).Nodes(2, n => n.Kv().Query()));
+            // A bucket config lists every node of the cluster, so both maps list the query node too.
+            var bucket = await harness.OpenBucketAsync(ClusterMapBuilder.Bucket(BucketName).Rev(10)
+                .Nodes(2, n => n.Kv().Query()).Node(QueryNode, n => n.Query()));
             var key = Enumerable.Range(0, 100).Select(i => $"key-{i}")
                 .First(k => bucket.KeyMapper!.MapKey(k).LocatePrimary()?.Host == Node0);
 
@@ -126,6 +128,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.NotMyVBucket(Node0, ClusterMapBuilder.Bucket(BucketName).Rev(11)
                 .Node(NodeBuilder.HostPlaceholder, n => n.Uuid("node-uuid-0").Kv().Query())
                 .Node(Node1, n => n.Uuid("node-uuid-1").Kv().Query())
+                .Node(QueryNode, n => n.Query())
                 .VBuckets(1024, replicas: 2));
             // Only the not-my-vbucket reply matters, so the Get stops once its config is published.
             // Its retries wait on the harness clock, which does not move here.
