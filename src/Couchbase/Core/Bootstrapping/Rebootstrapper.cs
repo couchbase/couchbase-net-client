@@ -26,8 +26,7 @@ namespace Couchbase.Core.Bootstrapping
     {
         private readonly ClusterOptions _clusterOptions;
         private readonly ClusterLifetime _lifetime;
-        private readonly Func<bool> _hasOpenBuckets;
-        private readonly Func<ICollection<BucketBase>> _getOpenBuckets;
+        private readonly OpenBucketsView _openBuckets;
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly ClusterTopology _topology;
         private readonly ClusterBootstrap _clusterBootstrap;
@@ -38,16 +37,14 @@ namespace Couchbase.Core.Bootstrapping
         private readonly object _rebootstrapLock = new();
         private long? _lastRebootstrap;
 
-        public Rebootstrapper(ClusterOptions clusterOptions, ClusterLifetime lifetime,
-            Func<bool> hasOpenBuckets, Func<ICollection<BucketBase>> getOpenBuckets,
+        public Rebootstrapper(ClusterOptions clusterOptions, ClusterLifetime lifetime, OpenBucketsView openBuckets,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology, ClusterBootstrap clusterBootstrap,
             IClusterNodeFactory clusterNodeFactory, TimeProvider timeProvider, ILogger<Rebootstrapper> logger,
             Redactor redactor)
         {
             _clusterOptions = clusterOptions;
             _lifetime = lifetime;
-            _hasOpenBuckets = hasOpenBuckets;
-            _getOpenBuckets = getOpenBuckets;
+            _openBuckets = openBuckets;
             _updateAppTelemetryConfig = updateAppTelemetryConfig;
             _topology = topology;
             _clusterBootstrap = clusterBootstrap;
@@ -84,7 +81,7 @@ namespace Couchbase.Core.Bootstrapping
         {
             // Read before the bootstrap, which can replace the connection string with a DNS SRV one.
             var dnsSrv = _clusterOptions.ConnectionStringValue is { IsDnsSrv: true };
-            if (!dnsSrv && (_hasOpenBuckets() || !_topology.IsAwaitingEveryClusterConnection()))
+            if (!dnsSrv && (!_openBuckets.IsEmpty || !_topology.IsAwaitingEveryClusterConnection()))
             {
                 return;
             }
@@ -119,7 +116,7 @@ namespace Couchbase.Core.Bootstrapping
 
                 if (cluster is { } fetched)
                 {
-                    await ReloadAsync(_getOpenBuckets(), fetched.Config, fetched.Host)
+                    await ReloadAsync(_openBuckets.Snapshot(), fetched.Config, fetched.Host)
                         .ConfigureAwait(false);
                     return;
                 }
@@ -129,7 +126,7 @@ namespace Couchbase.Core.Bootstrapping
                 _logger.LogInformation("Bootstrapping: the rebootstrap stored no cluster config. It reloads the buckets " +
                                        "from the hosts of the connection string.");
                 var hosts = _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions.EnableTls).ToList();
-                await ReloadAsync(_getOpenBuckets(), hosts).ConfigureAwait(false);
+                await ReloadAsync(_openBuckets.Snapshot(), hosts).ConfigureAwait(false);
             }
             catch (Exception) when (_lifetime.IsDisposed)
             {

@@ -29,13 +29,13 @@ namespace Couchbase.Core.Bootstrapping
         private readonly HttpClusterMapBase _httpClusterMap;
         private readonly ClusterTopology _topology;
         private readonly ClusterLifetime _lifetime;
-        private readonly TryGetBucket _tryGetBucket;
+        private readonly OpenBucketsView _openBuckets;
         private readonly Action<BucketBase> _registerBucket;
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly Func<IBucketFactory> _getBucketFactory;
 
         internal BucketOpener(ClusterOptions clusterOptions, ClusterLifetime lifetime,
-            TryGetBucket tryGetBucket, Action<BucketBase> registerBucket,
+            OpenBucketsView openBuckets, Action<BucketBase> registerBucket,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology,
             IClusterNodeFactory clusterNodeFactory, Func<IBucketFactory> getBucketFactory,
             HttpClusterMapBase httpClusterMap, TimeProvider timeProvider, ILogger<BucketOpener> logger,
@@ -43,7 +43,7 @@ namespace Couchbase.Core.Bootstrapping
         {
             _clusterOptions = clusterOptions;
             _lifetime = lifetime;
-            _tryGetBucket = tryGetBucket;
+            _openBuckets = openBuckets;
             _registerBucket = registerBucket;
             _updateAppTelemetryConfig = updateAppTelemetryConfig;
             _topology = topology;
@@ -54,11 +54,6 @@ namespace Couchbase.Core.Bootstrapping
             _logger = logger;
             _redactor = redactor;
         }
-
-        /// <summary>
-        /// Looks up an open bucket by name.
-        /// </summary>
-        internal delegate bool TryGetBucket(string name, out BucketBase bucket);
 
         // When KV refuses the bucket, the open walks the seeds again after a wait that doubles from the first wait up
         // to the max wait, until KvConnectTimeout.
@@ -124,7 +119,7 @@ namespace Couchbase.Core.Bootstrapping
             try
             {
                 //Bucket was already created by the previously waiting thread
-                if (_tryGetBucket(name, out var bucket))
+                if (_openBuckets.TryGet(name, out var bucket))
                 {
                     return new SeedWalk(bucket);
                 }

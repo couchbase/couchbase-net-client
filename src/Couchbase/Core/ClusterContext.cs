@@ -91,15 +91,15 @@ namespace Couchbase.Core
                 GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
                 ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
             _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
+            var openBuckets = new OpenBucketsView(Buckets);
             var httpClusterMap = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>().Create(this);
-            _bucketOpener = new BucketOpener(options, _lifetime, Buckets.TryGetValue,
-                RegisterBucket, UpdateAppTelemetryConfig, Topology, _clusterNodeFactory,
+            _bucketOpener = new BucketOpener(options, _lifetime, openBuckets, RegisterBucket,
+                UpdateAppTelemetryConfig, Topology, _clusterNodeFactory,
                 () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, _timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
-            Rebootstrapper = new Rebootstrapper(options, _lifetime,
-                () => !Buckets.IsEmpty, () => Buckets.Values, UpdateAppTelemetryConfig, Topology, _clusterBootstrap,
-                _clusterNodeFactory, _timeProvider, ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(),
-                _redactor);
+            Rebootstrapper = new Rebootstrapper(options, _lifetime, openBuckets, UpdateAppTelemetryConfig, Topology,
+                _clusterBootstrap, _clusterNodeFactory, _timeProvider,
+                ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(), _redactor);
 
             // Dispose per-cluster meters (like LoggingMeter) when the cluster is disposed.
             var meter = ServiceProvider.GetRequiredService<IMeter>();
