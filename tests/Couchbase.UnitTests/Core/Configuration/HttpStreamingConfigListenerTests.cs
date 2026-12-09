@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using Couchbase.Core.Logging;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
@@ -197,7 +196,7 @@ namespace Couchbase.UnitTests.Core.Configuration
             }
 
             return new HttpStreamingConfigListener(mockBucket.Object,
-                clusterOptions, httpClientFactory, configHandler, mockLogger, new Redactor(RedactionLevel.None));
+                clusterOptions, httpClientFactory, configHandler, mockLogger);
         }
 
         class ThrowsEveryTimeMessageHandler : HttpMessageHandler

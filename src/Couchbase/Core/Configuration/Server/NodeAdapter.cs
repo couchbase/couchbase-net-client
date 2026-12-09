@@ -8,7 +8,6 @@ namespace Couchbase.Core.Configuration.Server
 {
     internal class NodeAdapter
     {
-        private string _mappedNodeInfo = string.Empty;
         private string _networkResolution = string.Empty;
 
         public NodeAdapter()
@@ -173,11 +172,8 @@ namespace Couchbase.Core.Configuration.Server
                     ? NetworkResolution.External : bucketConfig.NetworkResolution;
 
                 var hostname = nodeExt.AlternateAddresses[networkResolution].Hostname;
-                _mappedNodeInfo = $"NetworkResolution [{bucketConfig.NetworkResolution}] using alternate mapping {nodeExt.Hostname} to {hostname} - rev {bucketConfig.ConfigVersion}.";
                 return hostname;
             }
-
-            _mappedNodeInfo = $"NetworkResolution [{bucketConfig.NetworkResolution}] using default {nodeExt?.Hostname} - rev {bucketConfig.ConfigVersion}";
             return nodeExt?.Hostname;
         }
 
@@ -337,11 +333,6 @@ namespace Couchbase.Core.Configuration.Server
         /// <c>true</c> if this instance is management node; otherwise, <c>false</c>.
         /// </value>
         public bool IsManagementNode => MgmtApi > 0 || MgmtApiSsl > 0;
-
-        public override string ToString()
-        {
-            return _mappedNodeInfo;
-        }
 
         /// <summary>
         /// Logs the network mapping of the node at Information, with a constant template and the host names tagged
