@@ -196,10 +196,6 @@ public class PerCollectionCleanerTimerCallbackTests
     private static TimeoutException CollectionNotFoundTimeout() =>
         new(new KeyValueErrorContext { RetryReasons = new List<RetryReason> { RetryReason.CollectionNotFound } });
 
-    /// <summary>
-    /// The timer is built from the injected TimeProvider, so a fake clock drives it. Guards against a timer
-    /// that silently never fires.
-    /// </summary>
     // NCBC-4446. Bucket, scope and collection names are metadata, so the cleaner's logs tag them for redaction.
     [Fact]
     public async Task DisposeAsync_TagsTheBucketNameAsMetadata()
@@ -215,6 +211,10 @@ public class PerCollectionCleanerTimerCallbackTests
         Assert.Equal($"Disposing of PerCollectionCleaner for <md>{cleaner.FullBucketName}</md>", message);
     }
 
+    /// <summary>
+    /// The timer is built from the injected TimeProvider, so a fake clock drives it. Guards against a timer
+    /// that silently never fires.
+    /// </summary>
     [Fact]
     public async Task TimerFiresFromTheInjectedTimeProvider()
     {
