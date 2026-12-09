@@ -1,5 +1,9 @@
 #nullable enable
 using System;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Operations;
@@ -55,8 +59,37 @@ namespace Couchbase.Core.Configuration.Server
                 config = transcoder.Decode<BucketConfig>(body, JsonFlags, OpCode.GetClusterConfig);
             }
 
-            config?.FixHostNames(originHost);
-            return config;
+            return config is null ? null : FixHostNames(config, originHost);
+        }
+
+        /// <summary>
+        /// Parses one line of the HTTP config stream and fixes the host names.
+        /// </summary>
+        /// <param name="json">The config as JSON text.</param>
+        /// <param name="originHost">The host of the node that sent the config.</param>
+        public static BucketConfig Parse(string json, string originHost)
+        {
+            ThrowIfNoOriginHost(originHost);
+
+            var config = JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig);
+            return FixHostNames(config, originHost);
+        }
+
+        /// <summary>
+        /// Parses the config in an HTTP reply and fixes the host names.
+        /// </summary>
+        /// <param name="stream">The body of the reply.</param>
+        /// <param name="originHost">The host of the node that sent the config.</param>
+        /// <param name="cancellationToken">Cancels the read.</param>
+        public static async Task<BucketConfig> ParseAsync(Stream stream, string originHost,
+            CancellationToken cancellationToken)
+        {
+            ThrowIfNoOriginHost(originHost);
+
+            var config = await JsonSerializer
+                .DeserializeAsync(stream, InternalSerializationContext.Default.BucketConfig, cancellationToken)
+                .ConfigureAwait(false);
+            return FixHostNames(config, originHost);
         }
 
         private static void ThrowIfNoOriginHost(string originHost)
@@ -72,10 +105,13 @@ namespace Couchbase.Core.Configuration.Server
         /// Replaces the $HOST placeholder with the origin host, and gives the origin host to a node entry with no
         /// host name. A server node with no host name set names itself $HOST in its config.
         /// </summary>
-        /// <param name="config">The config to fix.</param>
-        /// <param name="originHost">The host of the node that sent the config.</param>
-        internal static void FixHostNames(this BucketConfig config, string originHost)
+        private static BucketConfig FixHostNames(BucketConfig? config, string originHost)
         {
+            if (config is null)
+            {
+                ThrowHelper.ThrowJsonException("The config is null.");
+            }
+
             foreach (var nodesExt in config.NodesExt)
             {
                 nodesExt.Hostname = ReplacePlaceholder(nodesExt.Hostname, originHost);
@@ -97,6 +133,8 @@ namespace Couchbase.Core.Configuration.Server
                     servers[i] = ReplacePlaceholder(servers[i], originHost);
                 }
             }
+
+            return config;
         }
 
         private static string ReplacePlaceholder(string? hostname, string originHost) =>

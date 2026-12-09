@@ -1,7 +1,10 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Couchbase.Compression.Snappier.Internal;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
@@ -111,26 +114,56 @@ public class ConfigParserTests
     }
 
     [Fact]
-    public void FixHostNames_HostPlaceholder_GivesTheOriginHostInNodesNodesExtAndServerList()
+    public void Parse_JsonTextWithAHostPlaceholder_GivesTheOriginHost()
     {
-        var config = ResourceHelper.ReadResource(ConfigLocalhostPath, InternalSerializationContext.Default.BucketConfig);
-        Assert.Null(config.NodesExt.Single().Hostname);
-
-        config.FixHostNames(OriginHost);
+        var config = ConfigParser.Parse(ResourceHelper.ReadResource(ConfigLocalhostPath), OriginHost);
 
         AssertHostsAreTheOriginHost(config);
     }
 
     [Fact]
-    public void FixHostNames_HostNamesWithNoPlaceholder_KeepsThem()
+    public void Parse_JsonTextWithHostNames_KeepsThem()
     {
         var expected = ResourceHelper.ReadResource(ConfigPath, InternalSerializationContext.Default.BucketConfig);
-        var config = ResourceHelper.ReadResource(ConfigPath, InternalSerializationContext.Default.BucketConfig);
 
-        config.FixHostNames(OriginHost);
+        var config = ConfigParser.Parse(ResourceHelper.ReadResource(ConfigPath), OriginHost);
 
-        Assert.Equal(expected.Nodes.Select(n => n.Hostname), config.Nodes.Select(n => n.Hostname));
-        Assert.Equal(expected.VBucketServerMap.ServerList, config.VBucketServerMap.ServerList);
+        Assert.Equal(expected, config);
+    }
+
+    [Fact]
+    public void Parse_JsonTextNull_Throws()
+    {
+        Assert.Throws<JsonException>(() => ConfigParser.Parse("null", OriginHost));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Parse_JsonTextAndNoOriginHost_Throws(string originHost)
+    {
+        Assert.Throws<ArgumentException>(() => ConfigParser.Parse(ResourceHelper.ReadResource(ConfigPath), originHost));
+    }
+
+    [Fact]
+    public async Task ParseAsync_StreamWithAHostPlaceholder_GivesTheOriginHost()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigLocalhostPath)));
+
+        var config = await ConfigParser.ParseAsync(stream, OriginHost, CancellationToken.None);
+
+        AssertHostsAreTheOriginHost(config);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task ParseAsync_NoOriginHost_Throws(string originHost)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath)));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => ConfigParser.ParseAsync(stream, originHost,
+            CancellationToken.None));
     }
 
     private static void AssertHostsAreTheOriginHost(BucketConfig config)
