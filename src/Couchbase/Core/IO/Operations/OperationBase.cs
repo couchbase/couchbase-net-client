@@ -48,6 +48,9 @@ namespace Couchbase.Core.IO.Operations
         private long _respondedAt;
         private volatile bool _dispatched;
         private volatile bool _responded;
+
+        // Set when the SDK's timeout cancels this attempt, so a late response records its latency.
+        private volatile bool _timedOut;
         private bool _isOrphaned;
         private volatile string? _lastDispatchedFrom;
         private volatile string? _lastDispatchedTo;
@@ -179,6 +182,7 @@ namespace Couchbase.Core.IO.Operations
         {
             _dispatched = false;
             _responded = false;
+            _timedOut = false;
             _dispatchClock = dispatchClock;
         }
 
@@ -209,6 +213,12 @@ namespace Couchbase.Core.IO.Operations
         /// <inheritdoc />
         public TimeSpan? DispatchLatency =>
             _dispatched && _responded ? _dispatchClock!.GetElapsedTime(_dispatchedAt, _respondedAt) : null;
+
+        /// <inheritdoc />
+        public IOrphanLatencyRecorder? OrphanLatencyRecorder { get; set; }
+
+        /// <inheritdoc />
+        public void MarkTimedOut() => _timedOut = true;
 
         /// <inheritdoc />
         public bool IsSent
@@ -796,6 +806,13 @@ namespace Couchbase.Core.IO.Operations
             if (prevCompleted == 1)
             {
                 data.Dispose();
+
+                // RFC 0084: a response after a timeout still gives the true latency of the attempt.
+                if (_timedOut && OrphanLatencyRecorder is { } recorder && DispatchLatency is { } latency)
+                {
+                    recorder.RecordOrphanLatency(this, latency);
+                }
+
                 return;
             }
 

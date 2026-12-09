@@ -32,7 +32,7 @@ using Microsoft.Extensions.ObjectPool;
 namespace Couchbase.Core
 {
     [DebuggerDisplay("{EndPoint}-{_bucketName}-Rev#{NodesAdapter?.ConfigVersion}")]
-    internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IEquatable<ClusterNode>
+    internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IOrphanLatencyRecorder, IEquatable<ClusterNode>
     {
         private readonly Guid _id = Guid.NewGuid();
         private readonly ClusterContext _context;
@@ -587,6 +587,7 @@ namespace Couchbase.Core
 
             // Only time the ops that App Telemetry records, so the others read no clock.
             op.BeginAttempt(appTelemetryRequestType is null ? null : _timeProvider);
+            op.OrphanLatencyRecorder = this;
             try
             {
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)
@@ -759,6 +760,22 @@ namespace Couchbase.Core
         }
 
         #endregion
+
+        /// <inheritdoc />
+        void IOrphanLatencyRecorder.RecordOrphanLatency(IOperation operation, TimeSpan latency)
+        {
+            var requestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(operation);
+            if (requestType.HasValue)
+            {
+                MetricTracker.AppTelemetry.TrackLatency(
+                    latency,
+                    _nodesAdapter?.CanonicalHostname ?? EndPoint.Host,
+                    _nodesAdapter?.AlternateHostname,
+                    NodeUuid,
+                    requestType.Value,
+                    operation.BucketName);
+            }
+        }
 
         private static TimeProvider TimeProviderOf(ClusterContext context) =>
             context?.ServiceProvider?.GetService<TimeProvider>() ?? TimeProvider.System;

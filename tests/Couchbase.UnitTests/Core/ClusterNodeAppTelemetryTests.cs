@@ -27,7 +27,7 @@ namespace Couchbase.UnitTests.Core
     // MetricTracker.AppTelemetry holds one static collector, so these tests must not run in parallel with tests that
     // register another one.
     [Collection(NonParallelDefinition.Name)]
-    public class ClusterNodeAppTelemetryTests : ClusterNodeTestBase
+    public class ClusterNodeAppTelemetryTests : ClusterNodeTestBase, IDisposable
     {
         public ClusterNodeAppTelemetryTests(ITestOutputHelper outputHelper) : base(outputHelper)
         {
@@ -145,6 +145,100 @@ namespace Couchbase.UnitTests.Core
             Assert.Null(Assert.Single(recorded));
         }
 
+        // NCBC-4449. RFC 0084: when the SDK's timeout ends an attempt and the response arrives later, its true latency
+        // (50 ms from the write) goes in the histogram. The timeout already counted the request.
+        [Fact]
+        public async Task SendAsync_ResponseAfterATimeout_RecordsItsLatency()
+        {
+            var (latencies, op, send, tokenPairSource, clock) = await StartAttemptAsync(CancellationToken.None);
+            using (tokenPairSource)
+            using (op)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(20));
+                tokenPairSource.Cancel();
+                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send.WaitAsync(Deadline));
+
+                clock.Advance(TimeSpan.FromMilliseconds(30));
+                DeliverLateResponse(op);
+            }
+
+            Assert.Equal(TimeSpan.FromMilliseconds(50), Assert.Single(latencies));
+        }
+
+        // The RFC records the late latency only when the operation was not canceled by the caller.
+        [Fact]
+        public async Task SendAsync_ResponseAfterACallerCancel_RecordsNoLatency()
+        {
+            using var callerCts = new CancellationTokenSource();
+            var (latencies, op, send, tokenPairSource, clock) = await StartAttemptAsync(callerCts.Token);
+            using (tokenPairSource)
+            using (op)
+            {
+                callerCts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send.WaitAsync(Deadline));
+
+                clock.Advance(TimeSpan.FromMilliseconds(50));
+                DeliverLateResponse(op);
+            }
+
+            Assert.Empty(latencies);
+        }
+
+        // Starts an attempt, registers a collector that keeps each histogram-only latency, and returns once the
+        // operation is written.
+        private async Task<(ConcurrentQueue<TimeSpan> Latencies, Get<object> Op, Task<ResponseStatus> Send,
+            CancellationTokenPairSource TokenPairSource, FakeTimeProvider Clock)> StartAttemptAsync(CancellationToken callerToken)
+        {
+            var clock = new FakeTimeProvider();
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.AddClusterService<TimeProvider>(clock);
+            var context = new ClusterContext(null, options);
+
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            MarkDispatchedOnWrite(connection);
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken ct) => op.SendAsync(connection.Object, ct));
+            var clusterNode = CreateClusterNode(context, pool.Object, hostname: TestNode);
+
+            var latencies = new ConcurrentQueue<TimeSpan>();
+            var collector = new Mock<IAppTelemetryCollector>();
+            collector.Setup(c => c.RecordLatency(It.IsAny<TimeSpan>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.IsAny<string>(), AppTelemetryRequestType.KvRetrieval, It.IsAny<string>()))
+                .Callback((TimeSpan latency, string _, string _, string _, AppTelemetryRequestType _, string _) =>
+                    latencies.Enqueue(latency));
+            MetricTracker.AppTelemetry.Register(collector.Object);
+            _cleanup = () =>
+            {
+                MetricTracker.AppTelemetry.Unregister();
+                clusterNode.Dispose();
+                context.Dispose();
+            };
+
+            var op = new Get<object>
+            {
+                Key = "key",
+                OperationBuilderPool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy())
+            };
+            var tokenPairSource = new CancellationTokenPairSource(callerToken);
+            var send = clusterNode.SendAsync(op, tokenPairSource.TokenPair);
+            Assert.True(op.IsSent);
+
+            await Task.Yield();
+            return (latencies, op, send, tokenPairSource, clock);
+        }
+
+        // What the connection does with a response whose operation already completed: stamp it, then hand it over.
+        private static void DeliverLateResponse(IOperation op)
+        {
+            op.MarkResponseReceived();
+            op.HandleOperationCompleted(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.Success));
+        }
+
+        private Action _cleanup;
+
+        public void Dispose() => _cleanup?.Invoke();
         // An operation that App Telemetry does not record, such as a NOOP, is not timed, so it reads no clock.
         [Fact]
         public async Task SendAsync_OperationAppTelemetryDoesNotRecord_IsNotTimed()
