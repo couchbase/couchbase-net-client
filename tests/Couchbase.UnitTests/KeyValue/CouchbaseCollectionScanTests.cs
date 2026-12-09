@@ -141,6 +141,28 @@ namespace Couchbase.UnitTests.KeyValue
             Assert.Equal([second], bucket.Closed);
         }
 
+        // NCBC-4447. App telemetry labels KV latency with the bucket and drops KV counters that have none, so every
+        // scan operation carries the bucket name.
+        [Fact]
+        public async Task Scan_Operations_Carry_The_Bucket_Name()
+        {
+            var (collection, bucket) = CreateCollection();
+
+            var stream = collection.ScanAsync(new RangeScan()).GetAsyncEnumerator();
+            var moved = stream.MoveNextAsync().AsTask();
+            await bucket.NextContinue();
+            bucket.CompleteContinue(ResponseStatus.RangeScanMore, "a");
+            Assert.True(await Within(moved));
+            await Within(stream.DisposeAsync().AsTask());
+            await Within(collection.ScanCleanup);
+
+            var sent = bucket.Sent.ToArray();
+            Assert.Contains(sent, s => s.Type == nameof(RangeScanCreate));
+            Assert.Contains(sent, s => s.Type == nameof(RangeScanContinue));
+            Assert.Contains(sent, s => s.Type == nameof(RangeScanCancel));
+            Assert.All(sent, s => Assert.Equal(bucket.Name, s.BucketName));
+        }
+
         [Fact]
         public async Task WithCancellation_Already_Cancelled_Throws_Before_A_Scan_Is_Created()
         {
@@ -715,8 +737,14 @@ namespace Couchbase.UnitTests.KeyValue
             /// </summary>
             public ConcurrentQueue<short> Closed { get; } = new();
 
+            /// <summary>
+            /// The type and bucket name of each scan operation sent.
+            /// </summary>
+            public ConcurrentQueue<(string Type, string BucketName)> Sent { get; } = new();
+
             public override Task<ResponseStatus> RecordAndFail(IOperation operation, CancellationTokenPair token)
             {
+                Sent.Enqueue((operation.GetType().Name, operation.BucketName));
                 switch (operation)
                 {
                     case RangeScanCreate create:
