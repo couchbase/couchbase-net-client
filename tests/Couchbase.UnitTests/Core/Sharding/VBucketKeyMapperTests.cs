@@ -168,7 +168,7 @@ namespace Couchbase.UnitTests.Core.Sharding
 
             var config = ResourceHelper.ReadResource(@"Documents\configs\config-localhost.json",
                 InternalSerializationContext.Default.BucketConfig);
-            config.ReplacePlaceholderWithBootstrapHost("127.0.0.1");
+            config.FixHostNames("127.0.0.1");
 
             var vBucketServerMap = new VBucketServerMap(config.VBucketServerMap);
 

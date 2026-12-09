@@ -427,7 +427,6 @@ namespace Couchbase.Core
                         throw status.CreateException(op, string.Empty, redactor);
                     }
 
-                    //Return back the config and swap any $HOST placeholders
                     var config = op.GetValue();
 
                     // Propagate any exception that occurred during parsing, this prevents NREs later if config is null
@@ -442,11 +441,37 @@ namespace Couchbase.Core
 
             if (config is not null)
             {
-                config.ReplacePlaceholderWithBootstrapHost(EndPoint.Host);
                 config.NetworkResolution = _context.ClusterOptions.EffectiveNetworkResolution;
             }
 
             return config;
+        }
+
+        /// <summary>
+        /// Publishes the config in the body of a not-my-vbucket reply. With no config, or with a body it cannot
+        /// read, the op retries as a plain not-my-vbucket and the config comes from a push or a poll.
+        /// </summary>
+        private void PublishNotMyVBucketConfig(IOperation op)
+        {
+            BucketConfig config;
+            try
+            {
+                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host);
+            }
+            catch (Exception e)
+            {
+                if (_logger.IsEnabled(LogLevel.Warning))
+                {
+                    LogNotMyVBucketConfigUnreadable(e, op.OpCode, _redactor.SystemData(EndPoint), op.Opaque);
+                }
+
+                return;
+            }
+
+            if (config is not null)
+            {
+                _context.PublishConfig(config);
+            }
         }
 
         private void BuildServiceUris()
@@ -628,12 +653,7 @@ namespace Couchbase.Core
 
                 if (status == ResponseStatus.VBucketBelongsToAnotherServer)
                 {
-                    // With no config body, like the Java SDK, the op retries and the config comes from a push or a poll.
-                    var config = op.ReadConfig(_context.GlobalTranscoder);
-                    if (config is not null)
-                    {
-                        _context.PublishConfig(config);
-                    }
+                    PublishNotMyVBucketConfig(op);
                 }
 
                 var code = (short)status;
@@ -1017,6 +1037,9 @@ namespace Couchbase.Core
 
         [LoggerMessage(305, LogLevel.Warning, "Failed to refill connection pool after JWT re-authentication on {endpoint}. The scale controller will retry.")]
         private partial void LogPoolRefillAfterReauthFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);
+
+        [LoggerMessage(106, LogLevel.Warning, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
+        private partial void LogNotMyVBucketConfigUnreadable(Exception ex, OpCode opCode, Redacted<HostEndpointWithPort> endpoint, uint opaque);
 
         [LoggerMessage(500, LogLevel.Warning, "The first connect to {endpoint} failed. The node keeps trying in the background.")]
         private partial void LogFirstConnectFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);

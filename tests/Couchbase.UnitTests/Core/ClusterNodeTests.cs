@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Compression.Snappier.Internal;
 using Couchbase.Core;
 using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
@@ -8,13 +12,18 @@ using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO;
+using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Connections;
+using Couchbase.Core.IO.Converters;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Core.Retry;
 using Couchbase.Test.Common.Utils;
+using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.Utils;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.ObjectPool;
 using Moq;
 using Xunit;
@@ -26,6 +35,43 @@ namespace Couchbase.UnitTests.Core
     public class ClusterNodeTests : ClusterNodeTestBase
     {
         public ClusterNodeTests(ITestOutputHelper outputHelper) : base(outputHelper) { }
+
+        private const string ConfigWithFfMapsPath = @"Documents\Configs\config-with-ffmaps.json";
+        private const string ConfigLocalhostPath = @"Documents\Configs\config-localhost.json";
+        private const string OriginHost = "10.0.0.5";
+
+        private static readonly IOperationCompressor SnappyCompressor =
+            new OperationCompressor(new SnappierCompression(), new ClusterOptions(), NullLogger<OperationCompressor>.Instance);
+
+        /// <summary>
+        /// A pool that answers every op with not-my-vbucket and the given body.
+        /// </summary>
+        private static IConnectionPool PoolThatReplies(DataType dataType, byte[] body)
+        {
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken _) =>
+                {
+                    op.HandleOperationCompleted(ResponseFrame(op.Opaque,
+                        ResponseStatus.VBucketBelongsToAnotherServer, dataType, body));
+                    return Task.CompletedTask;
+                });
+            return pool.Object;
+        }
+
+        private static SlicedMemoryOwner<byte> ResponseFrame(uint opaque, ResponseStatus status, DataType dataType,
+            byte[] body)
+        {
+            var frame = new byte[HeaderOffsets.HeaderLength + body.Length];
+            frame[HeaderOffsets.Magic] = (byte)Magic.ClientResponse;
+            frame[HeaderOffsets.Opcode] = (byte)OpCode.Get;
+            frame[HeaderOffsets.Datatype] = (byte)dataType;
+            ByteConverter.FromInt16((short)status, frame.AsSpan(HeaderOffsets.Status));
+            ByteConverter.FromInt32(body.Length, frame.AsSpan(HeaderOffsets.BodyLength));
+            ByteConverter.FromUInt32(opaque, frame.AsSpan(HeaderOffsets.Opaque));
+            body.CopyTo(frame.AsSpan(HeaderOffsets.HeaderLength));
+            return new SlicedMemoryOwner<byte>(new FakeMemoryOwner<byte>(frame));
+        }
 
         [Fact]
         public void Test_GetHashCode()
@@ -122,7 +168,7 @@ namespace Couchbase.UnitTests.Core
         [Fact]
         public async Task NotMyVBucket_WithNoConfig_FetchesNothing()
         {
-            // Like the Java SDK, the op retries and the config comes from a push or a poll.
+            // The op retries and the config comes from a push or a poll.
             using var context = CreateContextWithoutPolling();
             using var bucket = new CouchbaseBucket("default", context, new Mock<IScopeFactory>().Object,
                 new Mock<IRetryOrchestrator>().Object, new Mock<IVBucketKeyMapperFactory>().Object,
@@ -151,6 +197,106 @@ namespace Couchbase.UnitTests.Core
             pool.Verify(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()), Times.Never);
             bucketNode.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
                 Times.Never);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_WithASnappyConfigBody_PublishesTheConfig()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published);
+            var json = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            using var compressed = new SnappierCompression().Compress(json);
+            using var clusterNode = CreateClusterNode(context,
+                PoolThatReplies(DataType.Json | DataType.Snappy, compressed.Memory.ToArray()), host: OriginHost);
+
+            using var op = new Get<object> { Key = "key", OperationCompressor = SnappyCompressor };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
+
+            var config = Assert.Single(published);
+            Assert.Equal("default", config.Name);
+            Assert.Equal(ResourceHelper.ReadResource(ConfigWithFfMapsPath, InternalSerializationContext.Default.BucketConfig).Rev,
+                config.Rev);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_WithAHostPlaceholderInTheBody_PublishesTheConfigWithTheNodeHost()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published);
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigLocalhostPath));
+            using var clusterNode = CreateClusterNode(context, PoolThatReplies(DataType.Json, body), host: OriginHost);
+
+            using var op = new Get<object> { Key = "key" };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
+
+            var config = Assert.Single(published);
+            Assert.Equal(OriginHost, config.NodesExt.Single().Hostname);
+            Assert.Equal($"{OriginHost}:8091", config.Nodes.Single().Hostname);
+            Assert.Equal(new[] { $"{OriginHost}:11210" }, config.VBucketServerMap.ServerList);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_WithABodyThatIsNotJson_PublishesNothing()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published);
+            using var clusterNode = CreateClusterNode(context,
+                PoolThatReplies(DataType.Json, Encoding.UTF8.GetBytes("not a config")));
+
+            using var op = new Get<object> { Key = "key" };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
+
+            Assert.Empty(published);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_WithASnappyBodyAndNoCompressor_PublishesNothing()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published);
+            var json = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            using var compressed = new SnappierCompression().Compress(json);
+            using var clusterNode = CreateClusterNode(context,
+                PoolThatReplies(DataType.Json | DataType.Snappy, compressed.Memory.ToArray()));
+
+            using var op = new Get<object> { Key = "key" };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
+
+            Assert.Empty(published);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_WithAnEmptyBody_PublishesNothing()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published);
+            using var clusterNode = CreateClusterNode(context, PoolThatReplies(DataType.Json, []));
+
+            using var op = new Get<object> { Key = "key" };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
+
+            Assert.Empty(published);
+        }
+
+        [Fact]
+        public async Task GetClusterMap_WithAHostPlaceholderInTheBody_GivesTheConfigWithTheNodeHost()
+        {
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigLocalhostPath));
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken _) =>
+                {
+                    op.HandleOperationCompleted(ResponseFrame(op.Opaque, ResponseStatus.Success, DataType.Json, body));
+                    return Task.FromResult(true);
+                });
+            using var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
+            using var clusterNode = CreateClusterNode(context, pool.Object, host: OriginHost);
+
+            var config = await clusterNode.GetClusterMap().WaitAsync(Deadline);
+
+            Assert.Equal(OriginHost, config.NodesExt.Single().Hostname);
+            Assert.Equal($"{OriginHost}:8091", config.Nodes.Single().Hostname);
+            Assert.Equal(new[] { $"{OriginHost}:11210" }, config.VBucketServerMap.ServerList);
         }
 
         [Fact]

@@ -50,7 +50,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                 var bucketConfig = await JsonSerializer
                     .DeserializeAsync(stream, InternalSerializationContext.Default.BucketConfig, cancellationToken)
                     .ConfigureAwait(false);
-                bucketConfig!.ReplacePlaceholderWithBootstrapHost(uri.Host);
+                bucketConfig!.FixHostNames(uri.Host);
                 return bucketConfig;
             }
         }
