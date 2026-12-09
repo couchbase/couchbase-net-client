@@ -305,6 +305,19 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             Assert.Equal(["ext-a:31000", "ext-b:31001"], config.VBucketServerMap.ServerList);
         }
 
+        // Bootstrap sets the network resolution of a global config (no vBucket servers) twice: first to the value not
+        // yet chosen, then to "external". The second value must decide UseAlternateAddresses.
+        [Fact]
+        public void UseAlternateAddresses_NetworkResolutionSetAgain_UsesTheNewValue()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000));
+            config.VBucketServerMap.ServerList = [];
+
+            config.NetworkResolution = null;
+            config.NetworkResolution = NetworkResolution.External;
+            Assert.True(config.UseAlternateAddresses);
+        }
+
         private static BucketConfig AlternateAddressConfig(
             params (string Host, int Kv, string ExternalHost, int ExternalKv)[] nodes)
         {

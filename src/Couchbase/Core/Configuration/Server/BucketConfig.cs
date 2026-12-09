@@ -67,6 +67,10 @@ namespace Couchbase.Core.Configuration.Server
             {
                 _networkResolution = value;
 
+                // UseAlternateAddresses depends on the network resolution, and bootstrap sets it twice: first to the
+                // value not yet chosen, then to the chosen one. Clear the cached value so it is computed again.
+                _useAlternateAddresses = null;
+
                 //After setting the network resolution we need to update the
                 //servers used for VBucketMapping so the correct addresses are used.
                 ResolveHostName();
