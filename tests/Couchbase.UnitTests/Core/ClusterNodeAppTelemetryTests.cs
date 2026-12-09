@@ -14,6 +14,7 @@ using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Test.Common;
+using Couchbase.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Time.Testing;
@@ -29,25 +30,29 @@ namespace Couchbase.UnitTests.Core
     {
         private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
-        // NCBC-4447. RFC 0084 asks for the latency of each attempt, including the response. The pool only queues the
-        // operation, and the response arrives 50 ms later on the fake clock.
+        // NCBC-4447. RFC 0084 asks for the latency of each attempt, including the response. As in the Java SDK, it
+        // starts at the write: the 30 ms that the operation waits in the pool is left out, and the 50 ms to the
+        // response is kept.
         [Theory]
         [InlineData(ResponseStatus.Success)]
         [InlineData(ResponseStatus.KeyNotFound)]
-        public async Task SendAsync_RecordsTheLatencyUntilTheResponse(ResponseStatus responseStatus)
+        public async Task SendAsync_RecordsTheLatencyFromTheWriteToTheResponse(ResponseStatus responseStatus)
         {
             var clock = new FakeTimeProvider();
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             options.AddClusterService<TimeProvider>(clock);
             using var context = new ClusterContext(null, options);
 
-            IOperation queued = null;
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            IOperation written = null;
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
-                .Returns((IOperation op, CancellationToken _) =>
+                .Returns(async (IOperation op, CancellationToken ct) =>
                 {
-                    queued = op;
-                    return Task.CompletedTask;
+                    clock.Advance(TimeSpan.FromMilliseconds(30));
+                    await op.SendAsync(connection.Object, ct);
+                    written = op;
                 });
             using var clusterNode = CreateClusterNode(context, pool.Object);
 
@@ -62,12 +67,16 @@ namespace Couchbase.UnitTests.Core
             MetricTracker.AppTelemetry.Register(collector.Object);
             try
             {
-                using var op = new Get<object> { Key = "key" };
+                using var op = new Get<object>
+                {
+                    Key = "key",
+                    OperationBuilderPool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy())
+                };
                 var send = clusterNode.SendAsync(op);
-                Assert.Same(op, queued);
+                Assert.Same(op, written);
 
                 clock.Advance(TimeSpan.FromMilliseconds(50));
-                op.HandleOperationCompleted(AsyncState.BuildErrorResponse(op.Opaque, responseStatus));
+                new AsyncState(op).Complete(AsyncState.BuildErrorResponse(op.Opaque, responseStatus));
 
                 Assert.Equal(responseStatus, await send.WaitAsync(Deadline));
             }
@@ -77,6 +86,53 @@ namespace Couchbase.UnitTests.Core
             }
 
             Assert.Equal(TimeSpan.FromMilliseconds(50), Assert.Single(recorded));
+        }
+
+        // A connection failure completes the operation with no response from the server, so no latency is recorded.
+        [Fact]
+        public async Task SendAsync_NoResponse_RecordsNoLatency()
+        {
+            var clock = new FakeTimeProvider();
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.AddClusterService<TimeProvider>(clock);
+            using var context = new ClusterContext(null, options);
+
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken ct) => op.SendAsync(connection.Object, ct));
+            using var clusterNode = CreateClusterNode(context, pool.Object);
+
+            var recorded = new ConcurrentQueue<TimeSpan?>();
+            var collector = new Mock<IAppTelemetryCollector>();
+            collector.Setup(c => c.IncrementMetrics(It.IsAny<TimeSpan?>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.IsAny<string>(), AppTelemetryServiceType.KeyValue, AppTelemetryCounterType.Total,
+                    It.IsAny<AppTelemetryRequestType?>(), It.IsAny<string>()))
+                .Callback((TimeSpan? latency, string _, string _, string _, AppTelemetryServiceType _,
+                    AppTelemetryCounterType _, AppTelemetryRequestType? _, string _) => recorded.Enqueue(latency));
+
+            MetricTracker.AppTelemetry.Register(collector.Object);
+            try
+            {
+                using var op = new Get<object>
+                {
+                    Key = "key",
+                    OperationBuilderPool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy())
+                };
+                var send = clusterNode.SendAsync(op);
+
+                clock.Advance(TimeSpan.FromMilliseconds(50));
+                new AsyncState(op).Complete(SlicedMemoryOwner<byte>.Empty);
+
+                Assert.Equal(ResponseStatus.TransportFailure, await send.WaitAsync(Deadline));
+            }
+            finally
+            {
+                MetricTracker.AppTelemetry.Unregister();
+            }
+
+            Assert.Null(Assert.Single(recorded));
         }
 
         private static ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool)

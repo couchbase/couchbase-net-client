@@ -174,6 +174,21 @@ namespace Couchbase.Core.IO.Operations
         void HandleOperationCompleted(in SlicedMemoryOwner<byte> data);
 
         /// <summary>
+        /// The clock for <see cref="DispatchLatency"/>. The node that sends the operation sets it.
+        /// </summary>
+        TimeProvider DispatchClock { get; set; }
+
+        /// <summary>
+        /// Called by the connection when it reads the response to this attempt from the server.
+        /// </summary>
+        void MarkResponseReceived();
+
+        /// <summary>
+        /// The time from the write of this attempt to the server's response, or null if the attempt got no response.
+        /// </summary>
+        TimeSpan? DispatchLatency { get; }
+
+        /// <summary>
         /// Returns a block of memory containing the body of the operation response. May only be called once.
         /// Ownership of the block of memory is transferred to the caller, which is then responsible for disposing it.
         /// </summary>
