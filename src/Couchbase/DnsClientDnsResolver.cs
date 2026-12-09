@@ -39,10 +39,48 @@ namespace Couchbase
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
+        private static async Task<T> WaitAsync<T>(Task<T> task, CancellationToken cancellationToken)
+        {
+            if (task.IsCompleted || !cancellationToken.CanBeCanceled)
+            {
+                return await task.ConfigureAwait(false);
+            }
+
+            try
+            {
+#if NET6_0_OR_GREATER
+                return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+#else
+                var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (cancellationToken.Register(static state => ((TaskCompletionSource<bool>) state!).TrySetResult(true),
+                           canceled))
+                {
+                    if (await Task.WhenAny(task, canceled.Task).ConfigureAwait(false) != task)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+
+                return await task.ConfigureAwait(false);
+#endif
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !task.IsCompleted)
+            {
+                // Nothing waits for the lookup now, so observe a later failure.
+                _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                throw;
+            }
+        }
+
         public async Task<IPAddress?> GetIpAddressAsync(string hostName,
             CancellationToken cancellationToken = default)
         {
-            var addresses = (IEnumerable<IPAddress>) await _dotNetDnsClient.GetHostAddressesAsync(hostName).ConfigureAwait(false);
+            // The lookup itself takes no token, so stop waiting for it when the token fires: a stalled DNS server must not
+            // hold a connect attempt past its deadline (KvConnectTimeout).
+            var addresses = (IEnumerable<IPAddress>) await WaitAsync(_dotNetDnsClient.GetHostAddressesAsync(hostName),
+                cancellationToken).ConfigureAwait(false);
 
             if (IpAddressMode == IpAddressMode.ForceIpv6)
             {

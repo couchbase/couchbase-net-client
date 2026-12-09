@@ -553,15 +553,37 @@ namespace Couchbase.UnitTests.Core
             return factory.Object;
         }
 
+        // NCBC-4448. The connect deadline runs on the cluster's clock in every pool, as TCP and TLS do.
+        [Theory]
+        [InlineData(true, null, 1)]
+        [InlineData(true, "default", 1)]
+        [InlineData(false, null, 1)]
+        [InlineData(false, "default", 1)]
+        [InlineData(false, "default", 2)]
+        public void PoolFactory_ConnectDeadline_UsesTheClusterClock(bool channelPools, string bucketName, int numKv)
+        {
+            using var context = CreateContext(options =>
+            {
+                options.NumKvConnections = numKv;
+                options.MaxKvConnections = numKv;
+            });
+            var clock = new SteppableClock();
+
+            using var node = CreateNode(context, PoolFactory(context, channelPools, clock: clock), bucketName);
+
+            Assert.Same(clock, ((ConnectionPoolBase) node.ConnectionPool).ConnectClock);
+        }
+
         private static IConnectionPoolFactory PoolFactory(ClusterContext context, bool channelPools,
-            IConnectionFactory connections = null)
+            IConnectionFactory connections = null, TimeProvider clock = null)
         {
             connections ??= new ConnectionFactory();
+            clock ??= new SteppableClock();
             return channelPools
                 ? new ChannelConnectionPoolFactory(connections, context.ClusterOptions, ScaleControllers(),
-                    new Redactor(RedactionLevel.None), NullLogger<ChannelConnectionPool>.Instance, new SteppableClock())
+                    new Redactor(RedactionLevel.None), NullLogger<ChannelConnectionPool>.Instance, clock)
                 : new ConnectionPoolFactory(connections, context.ClusterOptions, ScaleControllers(),
-                    new Redactor(RedactionLevel.None), NullLogger<DataFlowConnectionPool>.Instance);
+                    new Redactor(RedactionLevel.None), NullLogger<DataFlowConnectionPool>.Instance, clock);
         }
 
         private static ClusterNode CreateNode(ClusterContext context, IConnectionPoolFactory poolFactory, string bucketName) =>
