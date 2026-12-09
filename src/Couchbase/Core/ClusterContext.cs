@@ -11,14 +11,12 @@ using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
-using Couchbase.Management.Buckets;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -47,6 +45,7 @@ namespace Couchbase.Core
         private readonly ClusterLifetime _lifetime;
         private readonly ClusterBootstrap _clusterBootstrap;
         private readonly BucketOpener _bucketOpener;
+        private readonly object _featureSupportLock = new();
 
         // Maintains a list of objects to be disposed when the context is disposed.
         private readonly List<IDisposable> _ownedObjects = new();
@@ -167,8 +166,6 @@ namespace Couchbase.Core
 
         public ICluster Cluster { get; }
 
-        public bool SupportsGlobalConfig { get; private set; }
-
         public bool SupportsPreserveTtl { get; internal set; }
 
         public bool SupportsBinaryXattr { get; internal set; }
@@ -232,17 +229,6 @@ namespace Couchbase.Core
             if (Buckets.TryAdd(bucket.Name, bucket))
             {
                 _configHandler.Subscribe(bucket);
-                RecomputeClusterFeatureSupport();
-            }
-        }
-
-        public void UnRegisterBucket(BucketBase bucket)
-        {
-            if (Buckets.TryRemove(bucket.Name, out var removedBucket))
-            {
-                _configHandler.Unsubscribe(bucket);
-                ServiceProvider.GetService<IAppTelemetryCollector>()?.OnConfigRemoved(bucket.Name);
-                removedBucket.Dispose();
                 RecomputeClusterFeatureSupport();
             }
         }
@@ -451,19 +437,15 @@ namespace Couchbase.Core
                 return new ValueTask<IBucket>(bucket);
             }
 
-            // Splitting this method into two parts avoids the expense of building an async state machine
-            // when the bucket is already created, which is the most common scenario.
-            return new ValueTask<IBucket>(GetOrCreateBucketLockedAsync(name));
+            // The method is not async, as that saves an async state machine when the bucket is already open, which
+            // is the most common case.
+            return new ValueTask<IBucket>(_bucketOpener.OpenAsync(name));
         }
-
-        public Task<IBucket> GetOrCreateBucketLockedAsync(string name) => _bucketOpener.OpenAsync(name);
 
         /// <inheritdoc cref="Couchbase.Core.Bootstrapping.Rebootstrapper.SignalConfigRefreshFailed"/>
         internal void SignalConfigRefreshFailed() => Rebootstrapper.SignalConfigRefreshFailed();
 
         internal bool IsAwaitingEveryClusterConnection() => Topology.IsAwaitingEveryClusterConnection();
-
-        private readonly object _featureSupportLock = new();
 
         public Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config) => Topology.ProcessClusterMapAsync(bucket, config);
 
@@ -490,18 +472,16 @@ namespace Couchbase.Core
                 return;
             }
 
-            // Cancel first so anything awaiting or holding the open lock of _bucketOpener (e.g. an
-            // in-flight GetOrCreateBucketLockedAsync call) unwinds promptly instead of racing the
-            // lock's disposal below.
+            // Cancel first, as this tells a bucket open that waits for or holds the open lock of _bucketOpener to
+            // stop before the lock is disposed below.
             try
             {
                 _tokenSource?.Cancel();
             }
             catch (Exception ex)
             {
-                // A throwing cancellation callback must not abandon the rest of teardown: the disposed flag
-                // is already latched above, so anything skipped here would be skipped for good on a
-                // retried Dispose().
+                // A cancel callback that throws must not stop the rest of the dispose, as the disposed flag is
+                // already set and a second Dispose() call does nothing.
                 _logger.LogWarning(ex, "Error cancelling the cluster token source during disposal.");
             }
 

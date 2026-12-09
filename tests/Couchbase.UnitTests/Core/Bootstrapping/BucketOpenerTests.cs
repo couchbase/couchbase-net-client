@@ -40,7 +40,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// replacing it with an unrelated, confusing exception.
         /// </summary>
         [Fact]
-        public async Task GetOrCreateBucketLockedAsync_DisposedWhileInFlight_ThrowsCancellationInsteadOfObjectDisposedException()
+        public async Task GetOrCreateBucketAsync_DisposedWhileInFlight_ThrowsCancellationInsteadOfObjectDisposedException()
         {
             // Completing connectGate is deliberately deferred until after Dispose() has returned
             // (see below), rather than done from this callback. RunContinuationsAsynchronously only
@@ -99,12 +99,12 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// Cancellation is cooperative, and several of the awaits inside
         /// CreateAndBootStrapBucketAsync (the node connect, GetClusterMap, BootstrapAsync) don't
         /// observe the token Dispose() cancels. So a bootstrap can still complete successfully after
-        /// Dispose() has already drained Buckets - without a guard, GetOrCreateBucketLockedAsync would
+        /// Dispose() has already drained Buckets - without a guard, GetOrCreateBucketAsync would
         /// hand back a "successfully bootstrapped" bucket owned by an already-disposed context, and
         /// nothing would ever dispose it.
         /// </summary>
         [Fact]
-        public async Task GetOrCreateBucketLockedAsync_BootstrapCompletesAfterDispose_DisposesLateBucketInsteadOfReturningIt()
+        public async Task GetOrCreateBucketAsync_BootstrapCompletesAfterDispose_DisposesLateBucketInsteadOfReturningIt()
         {
             // config-error.json has a matching Nodes + NodesExt entry for 10.143.194.101, and already
             // carries "cccp" in bucketCapabilities and a non-null vBucketServerMap.
@@ -172,7 +172,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
         // A bootstrap that fails after Dispose() throws its own error, and the open tries no other endpoint.
         [Fact]
-        public async Task GetOrCreateBucketLockedAsync_FirstBootstrapFailsAfterDispose_ThrowsItsErrorAndDisposesBucketWithoutRetryingSecondEndpoint()
+        public async Task GetOrCreateBucketAsync_FirstBootstrapFailsAfterDispose_ThrowsItsErrorAndDisposesBucketWithoutRetryingSecondEndpoint()
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\config-error.json",
                 InternalSerializationContext.Default.BucketConfig);
@@ -241,7 +241,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// meaningful cancellation with the confusing exception this whole fix exists to avoid.
         /// </summary>
         [Fact]
-        public async Task GetOrCreateBucketLockedAsync_DisposedDuringFirstEndpoint_DoesNotRetrySecondEndpoint()
+        public async Task GetOrCreateBucketAsync_DisposedDuringFirstEndpoint_DoesNotRetrySecondEndpoint()
         {
             var connectGate = new TaskCompletionSource<IClusterNode>(TaskCreationOptions.RunContinuationsAsynchronously);
             var secondEndpointCalled = false;
@@ -285,7 +285,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// the existing per-endpoint fallback - the loop should still try the next endpoint.
         /// </summary>
         [Fact]
-        public async Task GetOrCreateBucketLockedAsync_UnrelatedObjectDisposedExceptionOnFirstEndpoint_StillTriesSecondEndpoint()
+        public async Task GetOrCreateBucketAsync_UnrelatedObjectDisposedExceptionOnFirstEndpoint_StillTriesSecondEndpoint()
         {
             var nodeFactoryMock = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             SetupSeedOrBucketNode(nodeFactoryMock, new HostEndpointWithPort("node1", 11210),

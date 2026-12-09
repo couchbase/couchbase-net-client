@@ -1,9 +1,8 @@
+#nullable enable
 using System.Threading.Tasks;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Operations.Errors;
 using Couchbase.Utils;
-
-#nullable enable
 
 namespace Couchbase.Core.IO.Connections
 {

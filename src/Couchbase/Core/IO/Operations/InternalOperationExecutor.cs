@@ -10,7 +10,7 @@ namespace Couchbase.Core.IO.Operations
     internal static class InternalOperationExecutor
     {
         /// <summary>
-        /// Executes an operation internal to the ClusterNode, such as a Hello or GetManifest operation.
+        /// Executes an operation that the client sends to a node for its own use, such as Hello or GetManifest.
         /// Handles timeouts and metrics tracking, forwarding the actual execution to the provided executor.
         /// The provided projector may process the result and throw exceptions if necessary.
         /// </summary>
@@ -19,7 +19,7 @@ namespace Couchbase.Core.IO.Operations
         /// <typeparam name="TResult">Type of result.</typeparam>
         /// <param name="connection">The <see cref="IConnectionPool"/> or <see cref="IConnection"/> to use.</param>
         /// <param name="operation">The operation to execute.</param>
-        /// <param name="executor">One of the ExecuteOp or ExecuteOpImmediatelyAsync delegates.</param>
+        /// <param name="executor">One of the ExecuteOp or ExecuteOpImmediatelyAsync delegates of the node.</param>
         /// <param name="projector">
         /// Callback to perform projections on the result. The redactor comes back as a lambda
         /// parameter, like the executor's state, so the callback can stay static and keep its

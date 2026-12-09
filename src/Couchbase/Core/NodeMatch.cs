@@ -20,7 +20,7 @@ namespace Couchbase.Core
         /// Nodes on an alternate network can share a host, and nodes with no K/V service then share the endpoint.
         /// So the <see cref="NodeAdapter.NodeId"/> must also match when both sides have one.
         /// </remarks>
-        public static bool IsNodeOf(IClusterNode node, HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter) =>
+        internal static bool IsNodeOf(IClusterNode node, HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter) =>
             node.EndPoint.Equals(endPoint)
             && (node.NodesAdapter?.NodeId is not { } nodeId
                 || nodeAdapter?.NodeId is not { } mapNodeId

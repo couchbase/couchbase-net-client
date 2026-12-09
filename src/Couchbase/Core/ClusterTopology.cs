@@ -11,8 +11,8 @@ using System.Threading.Tasks;
 namespace Couchbase.Core
 {
     /// <summary>
-    /// Holds the cluster config and decides which nodes exist, for the cluster and for each bucket. It owns the config
-    /// lock, and all code that changes the nodes under it.
+    /// Holds the cluster nodes and the newest cluster configs. It applies each new config to the cluster nodes and to
+    /// the nodes of each bucket, under the config lock.
     /// </summary>
     internal sealed class ClusterTopology
     {
@@ -45,9 +45,9 @@ namespace Couchbase.Core
         /// The cluster nodes. Each has no bucket and follows <see cref="ClusterNodesConfig"/>. The nodes of a bucket
         /// live in <see cref="BucketBase.Nodes"/> only.
         /// </summary>
-        public ClusterNodeList Nodes { get; } = new();
+        internal ClusterNodeList Nodes { get; } = new();
 
-        public BucketConfig GlobalConfig { get; set; }
+        internal BucketConfig GlobalConfig { get; set; }
 
         /// <summary>
         /// The newest config from any source that carries cluster capabilities. A bucket config is often newer than
@@ -132,7 +132,7 @@ namespace Couchbase.Core
         private bool IsReconciled(BucketConfig view) =>
             ReferenceEquals(Volatile.Read(ref _reconciledClusterNodesConfig), view);
 
-        public void AddNode(IClusterNode node)
+        internal void AddNode(IClusterNode node)
         {
             _logger.LogDebug("Adding node {endPoint} to {nodes}.", _redactor.SystemData(node.EndPoint), Nodes.Count);
 
@@ -170,7 +170,7 @@ namespace Couchbase.Core
             return false;
         }
 
-        public bool RemoveNode(IClusterNode removedNode)
+        internal bool RemoveNode(IClusterNode removedNode)
         {
             _logger.LogDebug(
                 "Removing node {endPoint} from {nodes}.", _redactor.SystemData(removedNode.EndPoint), Nodes);
@@ -199,7 +199,7 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// True when the context has a live KV cluster node and none of them ever had a connection.
+        /// True when a live KV cluster node exists and none of them ever had a connection.
         /// </summary>
         internal bool IsAwaitingEveryClusterConnection()
         {
@@ -249,7 +249,7 @@ namespace Couchbase.Core
         /// </summary>
         /// <remarks>
         /// The seed is disposed when no entry has its address, as with a Private Link endpoint or an IP seed. On a
-        /// rebootstrap it is also disposed when the context already has a node for its entry that has connected, so that
+        /// rebootstrap it is also disposed when a cluster node for its entry exists and has connected, so that
         /// node keeps its connection. A KV node there that never connected is disposed, and the seed takes its place.
         /// </remarks>
         /// <param name="seed">The connected seed, or null when it was dropped.</param>
@@ -288,8 +288,8 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Gives the seed to the context when an entry has its address. Returns false when the caller keeps the seed and
-        /// must dispose it.
+        /// Adds the seed as a cluster node when an entry has its address. Returns false when the caller keeps the seed
+        /// and must dispose it.
         /// </summary>
         private bool TryAddSeed(IClusterNode seed, List<NodeAdapter> entries, List<HostEndpointWithPort> endPoints)
         {
@@ -324,7 +324,7 @@ namespace Couchbase.Core
                     _redactor.SystemData(endPoints[i]));
                 seed.NodesAdapter = entries[i];
 
-                // On false the context disposed the seed already, so the caller must not dispose it again.
+                // A false return means the seed is already disposed, and the caller must not dispose it again.
                 TryAddNodeUnlessDisposed(seed);
                 return true;
             }
@@ -353,7 +353,7 @@ namespace Couchbase.Core
         /// node at the same time then either sees the newer view after its add, or the newer config sees the node.
         /// </para>
         /// </remarks>
-        public Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config)
+        internal Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config)
         {
             _logger.LogDebug("ProcessClusterMap: {0} - {1}", bucket.Name, config.ConfigVersion);
             List<NodeAdapter> mapNodes;

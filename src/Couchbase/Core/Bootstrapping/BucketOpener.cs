@@ -34,6 +34,14 @@ namespace Couchbase.Core.Bootstrapping
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly Func<IBucketFactory> _getBucketFactory;
 
+        // When KV refuses the bucket, the open walks the seeds again after a wait that doubles from the first wait up
+        // to the max wait, until KvConnectTimeout.
+        private const int RefusedBucketFirstWaitMilliseconds = 32;
+        private const int RefusedBucketMaxWaitMilliseconds = 4096;
+
+        // The retry limit when KvConnectTimeout is infinite, which means a wrong bucket name does not wait forever.
+        private static readonly TimeSpan RefusedBucketRetryLimit = TimeSpan.FromSeconds(10);
+
         internal BucketOpener(ClusterOptions clusterOptions, ClusterLifetime lifetime,
             OpenBucketsView openBuckets, Action<BucketBase> registerBucket,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology,
@@ -54,14 +62,6 @@ namespace Couchbase.Core.Bootstrapping
             _logger = logger;
             _redactor = redactor;
         }
-
-        // When KV refuses the bucket, the open walks the seeds again after a wait that doubles from the first wait up
-        // to the max wait, until KvConnectTimeout.
-        private const int RefusedBucketFirstWaitMilliseconds = 32;
-        private const int RefusedBucketMaxWaitMilliseconds = 4096;
-
-        // The retry limit when KvConnectTimeout is infinite, which means a wrong bucket name does not wait forever.
-        private static readonly TimeSpan RefusedBucketRetryLimit = TimeSpan.FromSeconds(10);
 
         internal async Task<IBucket> OpenAsync(string name)
         {
@@ -135,10 +135,10 @@ namespace Couchbase.Core.Bootstrapping
 
                         if (_lifetime.IsDisposed)
                         {
-                            // Some awaits in CreateAndBootStrapBucketAsync do not observe cancellation, for
-                            // example the node connect and BootstrapAsync. So a bucket can bootstrap after
-                            // Dispose() emptied Buckets. DisposeAsync() removes it from Buckets and the config
-                            // handler. The check also stops the next endpoint from running on a disposed context.
+                            // Some awaits in CreateAndBootStrapBucketAsync do not observe cancellation, such as
+                            // the node connect and BootstrapAsync, which means a bucket can finish its bootstrap
+                            // after the context is disposed. DisposeAsync() removes it from the open buckets and
+                            // the config handler.
                             await bucket.DisposeAsync().ConfigureAwait(false);
                             throw new ObjectDisposedException(nameof(ClusterContext));
                         }
@@ -160,10 +160,8 @@ namespace Couchbase.Core.Bootstrapping
                         denied |= e is AuthenticationFailureException;
                         if (_lifetime.IsDisposed)
                         {
-                            // The context is disposed - whatever just failed, retrying another
-                            // endpoint against a disposed context wastes work and risks surfacing an
-                            // unrelated ObjectDisposedException (e.g. from touching the already-disposed
-                            // _tokenSource) in place of this exception, which is the meaningful one.
+                            // The next endpoint reads the token of the disposed context, which can throw an
+                            // ObjectDisposedException that hides this exception.
                             throw;
                         }
                         if (e is System.Security.Authentication.AuthenticationException authException

@@ -37,6 +37,11 @@ namespace Couchbase.Core.Bootstrapping
         private readonly object _rebootstrapLock = new();
         private long? _lastRebootstrap;
 
+        /// <summary>
+        /// The shortest time between the starts of two rebootstraps from the connection string.
+        /// </summary>
+        internal static readonly TimeSpan MinTimeBetweenRebootstraps = TimeSpan.FromSeconds(10);
+
         public Rebootstrapper(ClusterOptions clusterOptions, ClusterLifetime lifetime, OpenBucketsView openBuckets,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology, ClusterBootstrap clusterBootstrap,
             IClusterNodeFactory clusterNodeFactory, TimeProvider timeProvider, ILogger<Rebootstrapper> logger,
@@ -53,11 +58,6 @@ namespace Couchbase.Core.Bootstrapping
             _logger = logger;
             _redactor = redactor;
         }
-
-        /// <summary>
-        /// The shortest time between the starts of two rebootstraps from the connection string.
-        /// </summary>
-        internal static readonly TimeSpan MinTimeBetweenRebootstraps = TimeSpan.FromSeconds(10);
 
         /// <summary>
         /// The last rebootstrap from the connection string. It is complete when none runs.
@@ -150,7 +150,7 @@ namespace Couchbase.Core.Bootstrapping
         /// set, meaning the hosts are the alternate addresses on the external network. A DNS SRV record that the config
         /// does not list can name a host that left the cluster, and this step does not try it.
         /// </remarks>
-        public Task ReloadAsync(IEnumerable<BucketBase> buckets, BucketConfig clusterConfig,
+        internal Task ReloadAsync(IEnumerable<BucketBase> buckets, BucketConfig clusterConfig,
             HostEndpointWithPort answered)
         {
             var hosts = clusterConfig.GetBootstrapEndpoints(_clusterOptions.EnableTls).ToList();
@@ -166,7 +166,7 @@ namespace Couchbase.Core.Bootstrapping
         /// Reloads the config of each open Couchbase bucket from the hosts. A bucket that no host serves keeps its
         /// config, and the other buckets are still reloaded.
         /// </summary>
-        public async Task ReloadAsync(IEnumerable<BucketBase> buckets, IReadOnlyList<HostEndpointWithPort> hosts)
+        internal async Task ReloadAsync(IEnumerable<BucketBase> buckets, IReadOnlyList<HostEndpointWithPort> hosts)
         {
             foreach (var bucket in buckets)
             {
@@ -179,7 +179,7 @@ namespace Couchbase.Core.Bootstrapping
         /// host serves keeps its config, and the next failed refresh starts a new rebootstrap. Only a Couchbase bucket
         /// is reloaded, over KV only.
         /// </summary>
-        public async Task ReloadAsync(BucketBase bucket, IReadOnlyList<HostEndpointWithPort> hosts)
+        internal async Task ReloadAsync(BucketBase bucket, IReadOnlyList<HostEndpointWithPort> hosts)
         {
             if (bucket.BucketType != BucketType.Couchbase)
             {
@@ -272,3 +272,23 @@ namespace Couchbase.Core.Bootstrapping
         }
     }
 }
+
+
+/* ************************************************************
+ *
+ *    @author Couchbase <info@couchbase.com>
+ *    @copyright 2026 Couchbase, Inc.
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ *
+ * ************************************************************/
