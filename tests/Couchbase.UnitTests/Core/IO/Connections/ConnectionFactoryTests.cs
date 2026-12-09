@@ -43,6 +43,40 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
         private HostEndpointWithPort EndPoint => new("localhost", ((IPEndPoint)_listener.LocalEndpoint).Port);
 
+        // The pool owns the connect deadline and passes it to the factory as a token. This plays that part on the
+        // test clock.
+        private PoolDeadlineToken PoolDeadline(TimeSpan timeout) => new(_clock, timeout);
+
+        private sealed class PoolDeadlineToken : IDisposable
+        {
+            private readonly CancellationTokenSource _cts = new();
+            private readonly ITimer _timer;
+
+            public PoolDeadlineToken(TimeProvider clock, TimeSpan timeout) =>
+                _timer = clock.CreateTimer(static s => Cancel((CancellationTokenSource)s!), _cts, timeout,
+                    Timeout.InfiniteTimeSpan);
+
+            // As the pool's deadline does: a callback that throws, such as a failed socket close, is swallowed.
+            private static void Cancel(CancellationTokenSource cts)
+            {
+                try
+                {
+                    cts.Cancel();
+                }
+                catch
+                {
+                }
+            }
+
+            public CancellationToken Token => _cts.Token;
+
+            public void Dispose()
+            {
+                _timer.Dispose();
+                _cts.Dispose();
+            }
+        }
+
         [Fact]
         public void MaxKvConnectAttempts_DefaultsToFive()
         {
@@ -65,10 +99,11 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         }
 
         [Fact]
-        public async Task SilentNode_StartsFiveAttemptsThenTimesOutAtTheDeadline()
+        public async Task SilentNode_StartsFiveAttemptsThenStopsAtTheDeadline()
         {
+            using var deadline = PoolDeadline(ConnectTimeout);
             var factory = new ScriptedFactory(this);
-            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
             for (var attempt = 2; attempt <= 5; attempt++)
             {
                 await StepToAttempt(factory, attempt);
@@ -76,11 +111,11 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             _clock.Advance(ConnectTimeout - TimeSpan.FromTicks(Interval.Ticks * 4));
 
-            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
-            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            deadline.Dispose();
             Assert.Equal(5, factory.Tokens.Count);
             Assert.All(factory.Tokens, token => Assert.True(token.IsCancellationRequested));
-            // The deadline and four stagger sleeps.
+            // The pool's deadline and four stagger sleeps.
             Assert.Equal(5, _clock.TimersCreated);
             Assert.Equal(0, _clock.LiveTimers);
         }
@@ -89,14 +124,14 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         public async Task MaxKvConnectAttempts_LimitsTheAttempts()
         {
             _options.Experiments.MaxKvConnectAttempts = 2;
+            using var deadline = PoolDeadline(ConnectTimeout);
             var factory = new ScriptedFactory(this);
-            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
             await StepToAttempt(factory, 2);
 
             _clock.Advance(ConnectTimeout - Interval);
 
-            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
-            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
             Assert.Equal(2, factory.Tokens.Count);
             Assert.Equal(2, _clock.TimersCreated);
         }
@@ -105,14 +140,14 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         public async Task ConnectTimeoutOfOneSecond_MakesOneAttempt()
         {
             _options.KvConnectTimeout = Interval;
+            using var deadline = PoolDeadline(Interval);
             var factory = new ScriptedFactory(this);
-            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
             await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
 
             _clock.Advance(Interval);
 
-            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
-            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
             Assert.Single(factory.Tokens);
             Assert.Equal(1, _clock.TimersCreated);
         }
@@ -134,17 +169,17 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         }
 
         [Fact]
-        public async Task SocketCloseThrowsAtTheDeadline_TheTimerDoesNotThrowAndTheCallTimesOut()
+        public async Task SocketCloseThrowsAtTheDeadline_TheCallIsCancelled()
         {
             _options.KvConnectTimeout = Interval;
+            using var deadline = PoolDeadline(Interval);
             var factory = new ScriptedFactory(this) { CloseThrows = true };
-            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
             await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
 
             _clock.Advance(Interval);
 
-            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
-            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
         }
 
         [Fact]
@@ -201,21 +236,21 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         public async Task TlsHandshakeHangs_EndsAtTheDeadlineAndClosesTheSocket(bool authenticatorIgnoresToken)
         {
             UseTls(authenticatorIgnoresToken);
+            using var deadline = PoolDeadline(ConnectTimeout);
             var factory = Factory();
-            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
             using var accepted = await AcceptClientHello();
 
             _clock.Advance(ConnectTimeout);
 
-            var error = await Assert.ThrowsAsync<SocketException>(() => connect.WaitAsync(Deadline));
-            Assert.Equal(SocketError.TimedOut, error.SocketErrorCode);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            deadline.Dispose();
             await AssertClosedByPeer(accepted);
             if (authenticatorIgnoresToken)
             {
                 Assert.True(_tlsToken!.Value.IsCancellationRequested);
             }
-            Assert.Contains(_sslLogger.Messages,
-                m => m.StartsWith("The TLS handshake with localhost did not finish within the KV connect timeout"));
+            Assert.Contains(_sslLogger.Messages, m => m.StartsWith("The TLS handshake with localhost was cancelled"));
             Assert.Equal(0, _clock.LiveTimers);
         }
 
@@ -234,7 +269,6 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
             await AssertClosedByPeer(accepted);
-            Assert.DoesNotContain(_sslLogger.Messages, m => m.StartsWith("The TLS handshake"));
         }
 
         [Fact]
