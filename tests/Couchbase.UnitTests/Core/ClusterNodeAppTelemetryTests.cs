@@ -137,6 +137,36 @@ namespace Couchbase.UnitTests.Core
             Assert.Null(Assert.Single(recorded));
         }
 
+        // An operation that App Telemetry does not record, such as a NOOP, is not timed, so it reads no clock.
+        [Fact]
+        public async Task SendAsync_OperationAppTelemetryDoesNotRecord_IsNotTimed()
+        {
+            var clock = new FakeTimeProvider();
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.AddClusterService<TimeProvider>(clock);
+            using var context = new ClusterContext(null, options);
+
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            MarkDispatchedOnWrite(connection);
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken ct) => op.SendAsync(connection.Object, ct));
+            using var clusterNode = CreateClusterNode(context, pool.Object);
+
+            using var op = new Noop
+            {
+                OperationBuilderPool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy())
+            };
+            var send = clusterNode.SendAsync(op);
+
+            clock.Advance(TimeSpan.FromMilliseconds(50));
+            new AsyncState(op).Complete(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.Success));
+
+            Assert.Equal(ResponseStatus.Success, await send.WaitAsync(Deadline));
+            Assert.Null(op.DispatchLatency);
+        }
+
         // As MultiplexingConnection does, after any wait for capacity and immediately before the write.
         private static void MarkDispatchedOnWrite(Mock<IConnection> connection) =>
             connection.Setup(c => c.SendAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<IOperation>(),

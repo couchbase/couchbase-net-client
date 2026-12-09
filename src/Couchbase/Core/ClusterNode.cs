@@ -599,7 +599,8 @@ namespace Couchbase.Core
             TimeSpan? operationLatency;
             var appTelemetryRequestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(op);
 
-            op.BeginAttempt(_timeProvider);
+            // Only time the ops that App Telemetry records, so the others read no clock.
+            op.BeginAttempt(appTelemetryRequestType is null ? null : _timeProvider);
             try
             {
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)

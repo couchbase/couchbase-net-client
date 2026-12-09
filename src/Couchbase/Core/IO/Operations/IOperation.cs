@@ -177,7 +177,9 @@ namespace Couchbase.Core.IO.Operations
         /// Starts the timing of an attempt: clears the timestamps of any earlier attempt, and sets the clock for
         /// <see cref="DispatchLatency"/>. The node that sends the operation calls it once for each attempt.
         /// </summary>
-        void BeginAttempt(TimeProvider dispatchClock);
+        /// <param name="dispatchClock">The clock to time the attempt with, or null to not time it. An operation
+        /// that never gets this call is not timed.</param>
+        void BeginAttempt(TimeProvider? dispatchClock);
 
         /// <summary>
         /// Called by the connection immediately before it writes this attempt, after any wait for capacity.

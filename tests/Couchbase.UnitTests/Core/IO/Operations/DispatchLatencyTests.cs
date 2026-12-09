@@ -88,6 +88,33 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             Assert.Null(op.DispatchLatency);
         }
 
+        // With no clock, or with no BeginAttempt at all (HELLO, SASL), the attempt is not timed.
+        [Fact]
+        public void DispatchLatency_AttemptWithNoClock_IsNull()
+        {
+            using var op = new Get<object> { Key = "key" };
+            op.BeginAttempt(new FakeTimeProvider());
+            op.MarkDispatched();
+            op.MarkResponseReceived();
+
+            op.BeginAttempt(null);
+            op.MarkDispatched();
+            op.MarkResponseReceived();
+
+            Assert.Null(op.DispatchLatency);
+        }
+
+        [Fact]
+        public void DispatchLatency_NoBeginAttempt_IsNull()
+        {
+            using var op = new Get<object> { Key = "key" };
+
+            op.MarkDispatched();
+            op.MarkResponseReceived();
+
+            Assert.Null(op.DispatchLatency);
+        }
+
         // A closing connection completes each streamed operation with an empty response. That is not a reply.
         [Fact]
         public void DispatchLatency_StreamClosedByTheConnection_IsNull()
