@@ -3,6 +3,7 @@ using System;
 using BenchmarkDotNet.Attributes;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
@@ -58,12 +59,12 @@ namespace Couchbase.LoadTests.Core.Configuration
         [Benchmark(Baseline = true)]
         public object Parse() => Decode();
 
-        // The steps of ClusterNode.GetClusterMap after the parse.
+        // The parse and the step of ClusterNode.GetClusterMap after it.
         [Benchmark]
         public object ParseOnArrival()
         {
-            var config = Decode();
-            config.ReplacePlaceholderWithBootstrapHost(_bootstrapHost);
+            var config = ConfigParser.Parse(_json, DataType.Json, _bootstrapHost, _transcoder, null,
+                NoopRequestSpan.Instance)!;
             config.NetworkResolution = Network;
             return config;
         }

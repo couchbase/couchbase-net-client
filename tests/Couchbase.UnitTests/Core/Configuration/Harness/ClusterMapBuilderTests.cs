@@ -183,7 +183,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal("$HOST:8091", config.Nodes[0].Hostname);
             Assert.Equal("$HOST:11210", config.VBucketServerMap.ServerList[0]);
 
-            config.ReplacePlaceholderWithBootstrapHost("10.0.0.5");
+            config = ConfigParser.Parse(builder.ToJson(), "10.0.0.5");
 
             Assert.Equal("10.0.0.5", config.NodesExt[0].Hostname);
             Assert.Equal("10.0.0.5:8091", config.Nodes[0].Hostname);
