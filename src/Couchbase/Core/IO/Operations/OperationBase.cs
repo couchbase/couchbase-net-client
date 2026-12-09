@@ -226,7 +226,7 @@ namespace Couchbase.Core.IO.Operations
         #region Public Properties
 
         /// <summary>
-        /// Expiration to apply for mutation operations, and returns the expiration after the operation is completed.
+        /// Expiration to send with the request.
         /// </summary>
         public uint Expires { get; set; }
 
@@ -373,9 +373,17 @@ namespace Couchbase.Core.IO.Operations
 
             var span = buffer.Memory.Span;
             Header = OperationHeader.Read(span);
-            Cas = Header.Cas;
             _data = buffer;
 
+            if (Header.Status == ResponseStatus.VBucketBelongsToAnotherServer)
+            {
+                // The reply must not change the CAS or another value that the request holds, as the
+                // operation is sent again after it.
+                TryReadServerDuration(span);
+                return;
+            }
+
+            Cas = Header.Cas;
             ReadExtras(span);
         }
 
@@ -384,8 +392,6 @@ namespace Couchbase.Core.IO.Operations
             if (buffer.Length > Header.ExtrasOffset)
             {
                 Flags = Flags.Read(buffer.Slice(Header.ExtrasOffset));
-
-                Expires = ByteConverter.ToUInt32(buffer.Slice(25));
 
                 TryReadServerDuration(buffer);
             }
