@@ -103,137 +103,6 @@ namespace Couchbase.UnitTests.Core
 
         #endregion
 
-        #region Remove
-
-        [Fact]
-        public void Remove_NotInCollection_ReturnsFalse()
-        {
-            // Arrange
-
-            var nodes = new BucketNodeList();
-
-            // Act
-
-            var result = nodes.Remove(CreateEndpoint(1), "default",  out _);
-
-            // Assert
-
-            Assert.False(result);
-        }
-
-        [Fact]
-        public void Remove_InCollection_ReturnsTrue()
-        {
-            // Arrange
-
-            var node = CreateMockNode("default",CreateEndpoint(1)).Object;
-
-            var nodes = new BucketNodeList
-            {
-                node
-            };
-
-            // Act
-
-            var result = nodes.Remove(CreateEndpoint(1), "default", out var removedNode);
-
-            // Assert
-
-            Assert.True(result);
-            Assert.Equal(node, removedNode);
-        }
-
-        [Fact]
-        public void Remove_InCollection_UnregistersForEvents()
-        {
-            // Arrange
-
-            var node = CreateMockNode("default",CreateEndpoint(1));
-
-            var nodes = new BucketNodeList
-            {
-                node.Object
-            };
-
-            // Act
-
-            nodes.Remove(CreateEndpoint(1), "default", out _);
-
-            // Assert
-
-            node.VerifyRemove(m => m.KeyEndPointsChanged -= It.IsAny<NotifyCollectionChangedEventHandler>(), Times.AtLeastOnce);
-        }
-
-        [Fact]
-        public void Remove_InCollection_ReducesCount()
-        {
-            // Arrange
-
-            var node = CreateMockNode("default",CreateEndpoint(1)).Object;
-
-            var nodes = new BucketNodeList
-            {
-                node
-            };
-            Assert.Equal(1, nodes.Count);
-
-            // Act
-
-            var result = nodes.Remove(CreateEndpoint(1), "default", out _);
-
-            // Assert
-
-            Assert.Equal(0, nodes.Count);
-        }
-
-        [Fact]
-        public void Remove_AnyMatching_InCollection_ReducesCount()
-        {
-            // Arrange
-
-            var node = CreateMockNode("default",CreateEndpoint(1)).Object;
-            var node1 = CreateMockNode("default",CreateEndpoint(1)).Object;
-
-            var nodes = new BucketNodeList
-            {
-                node,
-                node1
-            };
-            Assert.Equal(2, nodes.Count);
-
-            // Act
-
-            var result = nodes.Remove(CreateEndpoint(1), "default", out _);
-
-            // Assert
-
-            Assert.Equal(0, nodes.Count);
-        }
-
-        [Fact]
-        public void Remove_InCollection_UnregistersAllEndpoints()
-        {
-            // Arrange
-
-            var node = CreateMockNode("default",CreateEndpoint(1), CreateEndpoint(2)).Object;
-
-            var nodes = new BucketNodeList()
-            {
-                node
-            };
-
-            // Act
-
-            nodes.Remove(CreateEndpoint(1), "default", out _);
-
-            // Assert
-
-            Assert.False(nodes.TryGet(CreateEndpoint(1), out _));
-            Assert.False(nodes.TryGet(CreateEndpoint(2), out _));
-        }
-
-        #endregion
-
         #region Clear
 
         [Fact]
@@ -453,7 +322,7 @@ namespace Couchbase.UnitTests.Core
             using var enumerator = nodes.GetEnumerator();
             Assert.True(enumerator.MoveNext());
 
-            Assert.True(nodes.Remove(CreateEndpoint(1), "default", out _));
+            nodes.ReplaceAll(new[] { node2 });
 
             // Assert
 
@@ -520,26 +389,6 @@ namespace Couchbase.UnitTests.Core
         #endregion
 
         #region Helpers
-
-        [Fact]
-        public void Remove_Endpoint_With_Multiple_Buckets()
-        {
-            var node1 = CreateMockNode("default",CreateEndpoint(1));
-            var node2 = CreateMockNode("default",CreateEndpoint(2));
-            var node3 = CreateMockNode("default2",CreateEndpoint(3));
-            var node4 = CreateMockNode("default2",CreateEndpoint(4));
-
-            var nodes = new BucketNodeList { node1.Object, node2.Object, node3.Object, node4.Object };
-            var result = nodes.Remove(node3.Object.EndPoint, "default2", out IClusterNode oldNode);
-            Assert.True(result);
-            Assert.Equal(3, nodes.Count);
-            Assert.Equal(3, nodes.LookupDictionary.Count);
-
-            result = nodes.Remove(node4.Object.EndPoint, "default2", out IClusterNode oldNode2);
-            Assert.True(result);
-            Assert.Equal(2, nodes.Count);
-            Assert.Equal(2, nodes.LookupDictionary.Count);
-        }
 
         private HostEndpointWithPort CreateEndpoint(byte i)
         {

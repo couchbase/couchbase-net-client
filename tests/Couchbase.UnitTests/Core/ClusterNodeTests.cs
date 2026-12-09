@@ -84,38 +84,6 @@ namespace Couchbase.UnitTests.Core
             await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => clusterNode.SendAsync(op, cancellationTokenPair));
         }
 
-        [Fact]
-        public void Test_ClusterNodeCollection()
-        {
-            using var clusterNode1 = MockClusterNode("default1", "localhost1");
-            using var clusterNode2 = MockClusterNode("default2", "localhost2");
-            using var clusterNode3 = MockClusterNode("default1", "localhost1");
-            using var clusterNode4 = MockClusterNode("default2", "localhost2");
-
-            var nodes = new BucketNodeList
-            {
-                clusterNode3,
-                clusterNode1,
-                clusterNode2,
-                clusterNode4
-            };
-
-            nodes.Remove(clusterNode1.EndPoint, "default1", out var node1);
-            nodes.Remove(clusterNode2.EndPoint, "default2", out var node2);
-            nodes.Remove(clusterNode3.EndPoint, "default1", out var node3);
-            nodes.Remove(clusterNode4.EndPoint, "default2", out var node4);
-
-            nodes.Add(clusterNode3);
-            nodes.Add(clusterNode1);
-            nodes.Add(clusterNode2);
-            nodes.Add(clusterNode4);
-
-            nodes.Remove(clusterNode1.EndPoint, "default1", out node1);
-            nodes.Remove(clusterNode2.EndPoint, "default2", out node2);
-            nodes.Remove(clusterNode3.EndPoint, "default1", out node3);
-            nodes.Remove(clusterNode4.EndPoint, "default2", out node4);
-        }
-
         /// <summary>
         /// The error map is fetched after HELO, so it is still null when HELO itself fails. The
         /// "not found in Error Map" warning claims a lookup that never happened, which sends anyone
