@@ -39,6 +39,10 @@ namespace Couchbase.Core.IO.Operations
         private IRetryStrategy? _retryStrategy;
         private volatile bool _isSent;
         private IRequestSpan? _dispatchSpan;
+
+        // Timestamps on DispatchClock for this attempt. Zero means not yet.
+        private long _dispatchedAt;
+        private long _respondedAt;
         private bool _isOrphaned;
         private volatile string? _lastDispatchedFrom;
         private volatile string? _lastDispatchedTo;
@@ -164,6 +168,31 @@ namespace Couchbase.Core.IO.Operations
 
         /// <inheritdoc />
         public virtual bool IsReadOnly => true;
+
+        /// <inheritdoc />
+        public TimeProvider DispatchClock { get; set; } = TimeProvider.System;
+
+        /// <inheritdoc />
+        public void MarkResponseReceived()
+        {
+            if (Volatile.Read(ref _dispatchedAt) != 0)
+            {
+                Volatile.Write(ref _respondedAt, DispatchClock.GetTimestamp());
+            }
+        }
+
+        /// <inheritdoc />
+        public TimeSpan? DispatchLatency
+        {
+            get
+            {
+                var dispatchedAt = Volatile.Read(ref _dispatchedAt);
+                var respondedAt = Volatile.Read(ref _respondedAt);
+                return dispatchedAt != 0 && respondedAt != 0
+                    ? DispatchClock.GetElapsedTime(dispatchedAt, respondedAt)
+                    : null;
+            }
+        }
 
         /// <inheritdoc />
         public bool IsSent
@@ -339,6 +368,8 @@ namespace Couchbase.Core.IO.Operations
             };
 
             _isSent = false;
+            _dispatchedAt = 0;
+            _respondedAt = 0;
             _isCompleted = 0;
         }
 
@@ -359,6 +390,8 @@ namespace Couchbase.Core.IO.Operations
             };
 
             _isSent = false;
+            _dispatchedAt = 0;
+            _respondedAt = 0;
             _valueTaskSource.Reset();
             _isCompleted = 0;
         }
@@ -697,6 +730,10 @@ namespace Couchbase.Core.IO.Operations
                 _dispatchSpan = Span.DispatchSpan(this);
 
                 connection.AddTags(_dispatchSpan);
+
+                // RFC 0084 latency starts at the write, as in the Java SDK, so queueing and encoding are left out.
+                Volatile.Write(ref _respondedAt, 0);
+                Volatile.Write(ref _dispatchedAt, DispatchClock.GetTimestamp());
 
                 await connection.SendAsync(buffer, this, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);

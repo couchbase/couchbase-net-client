@@ -585,7 +585,7 @@ namespace Couchbase.Core
             TimeSpan? operationLatency;
             var appTelemetryRequestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(op);
 
-            var startTimestamp = _timeProvider.GetTimestamp();
+            op.DispatchClock = _timeProvider;
             try
             {
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)
@@ -597,9 +597,9 @@ namespace Couchbase.Core
                     status = await op.Completed.ConfigureAwait(false);
                 }
 
-                // RFC 0084: the latency of the attempt includes the response. The send only queues the operation in
-                // some pools, so the latency is read when the operation completes.
-                operationLatency = _timeProvider.GetElapsedTime(startTimestamp);
+                // RFC 0084: the latency of the attempt, from the write to the response, as in the Java SDK. It is null
+                // when no response came, for example on a transport failure.
+                operationLatency = op.DispatchLatency;
 
                 MetricTracker.KeyValue.TrackResponseStatus(op.OpCode, status);
 
@@ -685,8 +685,7 @@ namespace Couchbase.Core
             }
             catch (OperationCanceledException ex)
             {
-                //Recording operation time if it failed
-                operationLatency = _timeProvider.GetElapsedTime(startTimestamp);
+                operationLatency = op.DispatchLatency;
 
                 // Timeout handling logic is also in RetryOrchestrator, however this method can also be reached without
                 // passing through RetryOrchestrator for cases like diagnostics or bootstrapping. Therefore, we need the logic

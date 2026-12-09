@@ -98,6 +98,7 @@ namespace Couchbase.Core.IO
             }
             else
             {
+                Operation.MarkResponseReceived();
                 SendResponse(in response);
             }
 
