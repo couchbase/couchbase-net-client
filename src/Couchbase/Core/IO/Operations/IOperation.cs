@@ -204,9 +204,14 @@ namespace Couchbase.Core.IO.Operations
         IOrphanLatencyRecorder? OrphanLatencyRecorder { get; set; }
 
         /// <summary>
-        /// Called when the SDK's own timeout, not the caller's token, cancels this attempt.
+        /// Records why this attempt was canceled, if no cause is recorded yet, and returns the recorded cause.
         /// </summary>
-        void MarkTimedOut();
+        OperationCancelCause LatchCancelCause(OperationCancelCause cause);
+
+        /// <summary>
+        /// Why this attempt was canceled, or <see cref="OperationCancelCause.None"/>.
+        /// </summary>
+        OperationCancelCause CancelCause { get; }
 
         /// <summary>
         /// Returns a block of memory containing the body of the operation response. May only be called once.

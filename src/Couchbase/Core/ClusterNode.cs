@@ -696,7 +696,16 @@ namespace Couchbase.Core
                 //log as orphan if internal criteria met
                 op.LogOrphaned();
 
-                if (!tokenPair.IsExternalCancellation)
+                // The cause the cancel recorded, so the counter agrees with the late response's latency. An attempt
+                // canceled before it was registered has none, and the token pair decides.
+                var timedOut = op.CancelCause switch
+                {
+                    OperationCancelCause.Timeout => true,
+                    OperationCancelCause.Caller => false,
+                    _ => !tokenPair.IsExternalCancellation
+                };
+
+                if (timedOut)
                 {
                     if (op.Elapsed < op.Timeout)
                     {

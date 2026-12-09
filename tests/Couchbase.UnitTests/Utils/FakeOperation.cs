@@ -51,9 +51,9 @@ namespace Couchbase.UnitTests.Utils
 
         public IOrphanLatencyRecorder OrphanLatencyRecorder { get; set; }
 
-        public void MarkTimedOut()
-        {
-        }
+        public OperationCancelCause LatchCancelCause(OperationCancelCause cause) => cause;
+
+        public OperationCancelCause CancelCause => OperationCancelCause.None;
 
         public bool TrySetCanceled(CancellationToken cancellationToken = default)
         {
