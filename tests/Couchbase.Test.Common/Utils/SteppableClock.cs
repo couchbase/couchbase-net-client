@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,6 +50,7 @@ internal sealed class SteppableClock : TimeProvider
     private long _nowTicks = Start.UtcTicks;
     private long _lastSequence;
     private long _timersCreated;
+    private long _liveTimers;
 
     public override DateTimeOffset GetUtcNow()
     {
@@ -65,6 +67,12 @@ internal sealed class SteppableClock : TimeProvider
             return _nowTicks;
         }
     }
+
+    /// <summary>
+    /// When true, each new timer records the SDK methods that created it, and <see cref="PendingTimers"/> shows them.
+    /// It costs a stack trace per timer, so only a test that reports its pending timers turns it on.
+    /// </summary>
+    public bool RecordTimerOrigins { get; set; }
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
@@ -111,11 +119,16 @@ internal sealed class SteppableClock : TimeProvider
                 return _pending
                     .OrderBy(t => t.DueTicks)
                     .ThenBy(t => t.Sequence)
-                    .Select(t => new PendingTimer(new DateTimeOffset(t.DueTicks, TimeSpan.Zero), TimeSpan.FromTicks(t.PeriodTicks)))
+                    .Select(t => new PendingTimer(new DateTimeOffset(t.DueTicks, TimeSpan.Zero), TimeSpan.FromTicks(t.PeriodTicks), t.Origin))
                     .ToList();
             }
         }
     }
+
+    /// <summary>
+    /// How many timers were created on this clock and not yet disposed.
+    /// </summary>
+    public long LiveTimers => Interlocked.Read(ref _liveTimers);
 
     /// <summary>
     /// Every sleep on this clock arrives here, whether it was taken through <c>Delay</c> or by
@@ -125,7 +138,8 @@ internal sealed class SteppableClock : TimeProvider
     {
         if (callback is null) throw new ArgumentNullException(nameof(callback));
 
-        var timer = new ClockTimer(this, callback, state);
+        var timer = new ClockTimer(this, callback, state) { Origin = RecordTimerOrigins ? DescribeCaller() : null };
+        Interlocked.Increment(ref _liveTimers);
         lock (_lock)
         {
             _timersCreated++;
@@ -281,9 +295,44 @@ internal sealed class SteppableClock : TimeProvider
     }
 
     /// <summary>
+    /// The first few Couchbase methods on the stack, innermost first. An async method shows with its own name.
+    /// </summary>
+    private static string DescribeCaller()
+    {
+        var names = new List<string>();
+        foreach (var frame in new StackTrace(2, false).GetFrames() ?? [])
+        {
+            var type = frame.GetMethod()?.DeclaringType;
+            if (type is null || type == typeof(SteppableClock) || type.Namespace?.StartsWith("Couchbase", StringComparison.Ordinal) != true)
+            {
+                continue;
+            }
+
+            // The compiler names the state machine of an async method <Method>d__N and a closure method <Method>b__N.
+            var method = frame.GetMethod()!.Name;
+            var name = type.Name.StartsWith("<", StringComparison.Ordinal) && type.DeclaringType is { } owner
+                ? $"{owner.Name}.{(SourceName(type.Name) is { Length: > 0 } source ? source : SourceName(method))}"
+                : $"{type.Name}.{(method.StartsWith("<", StringComparison.Ordinal) ? SourceName(method) : method)}";
+            if (names.Count == 0 || names[names.Count - 1] != name)
+            {
+                names.Add(name);
+            }
+
+            if (names.Count == 4)
+            {
+                break;
+            }
+        }
+
+        return names.Count == 0 ? "unknown" : string.Join(" < ", names);
+    }
+
+    private static string SourceName(string compilerName) => compilerName.Substring(1, compilerName.IndexOf('>') - 1);
+
+    /// <summary>
     /// A timer that has not fired yet.
     /// </summary>
-    internal readonly struct PendingTimer(DateTimeOffset dueTime, TimeSpan period)
+    internal readonly struct PendingTimer(DateTimeOffset dueTime, TimeSpan period, string? origin = null)
     {
         public DateTimeOffset DueTime { get; } = dueTime;
 
@@ -291,6 +340,11 @@ internal sealed class SteppableClock : TimeProvider
         /// Zero for a one shot timer.
         /// </summary>
         public TimeSpan Period { get; } = period;
+
+        /// <summary>
+        /// The methods that created the timer, or null when <see cref="RecordTimerOrigins"/> was off.
+        /// </summary>
+        public string? Origin { get; } = origin;
     }
 
     /// <summary>
@@ -309,11 +363,23 @@ internal sealed class SteppableClock : TimeProvider
 
         public bool Disposed { get; set; }
 
+        public string? Origin { get; set; }
+
+        private int _counted = 1;
+
         public bool Change(TimeSpan dueTime, TimeSpan period) => clock.Schedule(this, dueTime, period);
 
         public void Fire() => callback(state);
 
-        public void Dispose() => clock.Cancel(this);
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _counted, 0) == 1)
+            {
+                Interlocked.Decrement(ref clock._liveTimers);
+            }
+
+            clock.Cancel(this);
+        }
 
         public ValueTask DisposeAsync()
         {
