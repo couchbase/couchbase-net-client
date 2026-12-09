@@ -184,6 +184,30 @@ namespace Couchbase.UnitTests.Core
             Assert.Empty(latencies);
         }
 
+        // The timeout and a caller cancel land together. The cause the timeout latched first decides, even though the
+        // token pair then reports an external cancel: the caller gets a timeout, and the late latency is recorded, so
+        // the counter and the histogram agree.
+        [Fact]
+        public async Task SendAsync_TimeoutLatchedBeforeACallerCancel_TimesOutAndRecordsTheLatency()
+        {
+            using var callerCts = new CancellationTokenSource();
+            var (latencies, op, send, tokenPairSource, clock) = await StartAttemptAsync(callerCts.Token);
+            using (tokenPairSource)
+            using (op)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(20));
+                Assert.Equal(OperationCancelCause.Timeout, op.LatchCancelCause(OperationCancelCause.Timeout));
+                callerCts.Cancel();
+                Assert.True(tokenPairSource.TokenPair.IsExternalCancellation);
+                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send.WaitAsync(Deadline));
+
+                clock.Advance(TimeSpan.FromMilliseconds(30));
+                DeliverLateResponse(op);
+            }
+
+            Assert.Equal(TimeSpan.FromMilliseconds(50), Assert.Single(latencies));
+        }
+
         // Starts an attempt, registers a collector that keeps each histogram-only latency, and returns once the
         // operation is written.
         private async Task<(ConcurrentQueue<TimeSpan> Latencies, Get<object> Op, Task<ResponseStatus> Send,
@@ -239,6 +263,7 @@ namespace Couchbase.UnitTests.Core
         private Action _cleanup;
 
         public void Dispose() => _cleanup?.Invoke();
+
         // An operation that App Telemetry does not record, such as a NOOP, is not timed, so it reads no clock.
         [Fact]
         public async Task SendAsync_OperationAppTelemetryDoesNotRecord_IsNotTimed()

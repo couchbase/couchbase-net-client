@@ -230,7 +230,16 @@ namespace Couchbase.Core.IO.Operations
                 && DispatchLatency is { } latency
                 && Interlocked.Exchange(ref _orphanLatencyRecorded, 1) == 0)
             {
-                recorder.RecordOrphanLatency(this, latency);
+                // This can run on the connection's read loop, where a throw would close the connection and fail
+                // every operation in flight on it. A telemetry fault must not do that. The recorder logs its own.
+                try
+                {
+                    recorder.RecordOrphanLatency(this, latency);
+                }
+                catch
+                {
+                    // Ignored: losing one latency is better than losing the connection.
+                }
             }
         }
 

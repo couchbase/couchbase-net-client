@@ -773,16 +773,24 @@ namespace Couchbase.Core
         /// <inheritdoc />
         void IOrphanLatencyRecorder.RecordOrphanLatency(IOperation operation, TimeSpan latency)
         {
-            var requestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(operation);
-            if (requestType.HasValue)
+            try
             {
-                MetricTracker.AppTelemetry.TrackLatency(
-                    latency,
-                    _nodesAdapter?.CanonicalHostname ?? EndPoint.Host,
-                    _nodesAdapter?.AlternateHostname,
-                    NodeUuid,
-                    requestType.Value,
-                    operation.BucketName);
+                var requestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(operation);
+                if (requestType.HasValue)
+                {
+                    MetricTracker.AppTelemetry.TrackLatency(
+                        latency,
+                        _nodesAdapter?.CanonicalHostname ?? EndPoint.Host,
+                        _nodesAdapter?.AlternateHostname,
+                        NodeUuid,
+                        requestType.Value,
+                        operation.BucketName);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Runs on the connection's read loop. A telemetry fault must not close the connection.
+                _logger.LogDebug(ex, "Failed to record the latency of a response after a timeout.");
             }
         }
 
