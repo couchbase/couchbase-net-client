@@ -137,7 +137,7 @@ namespace Couchbase.Client.Transactions
             {
                 collections.Add(config.MetadataCollection);
             }
-            _lostTransactionsCleanup = new LostTransactionManager(_cluster, loggerFactory, config.CleanupConfig.CleanupWindow, config.KeyValueTimeout, collections: collections);
+            _lostTransactionsCleanup = new LostTransactionManager(_cluster, loggerFactory, config.CleanupConfig.CleanupWindow, config.KeyValueTimeout, collections: collections, redactor: _redactor);
 
             // TODO: whatever the equivalent of 'cluster.environment().eventBus().publish(new TransactionsStarted(config));' is.
         }

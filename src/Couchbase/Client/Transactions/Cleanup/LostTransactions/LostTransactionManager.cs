@@ -9,6 +9,7 @@ using Couchbase.KeyValue;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.Internal.Test;
 using Couchbase.Client.Transactions.Support;
+using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
@@ -42,6 +43,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             _collectionsToClean = new();
 
         private readonly ICluster _cluster;
+        private readonly Redactor? _redactor;
         private readonly TimeSpan _cleanupWindow;
         private readonly TimeSpan? _keyValueTimeout;
         private readonly CancellationTokenSource _overallCancellation = new();
@@ -71,12 +73,13 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 ks => new Lazy<PerCollectionCleaner>(() => CleanerForCollection(ks))).Value;
         }
 
-        internal LostTransactionManager(ICluster cluster, ILoggerFactory loggerFactory, TimeSpan cleanupWindow, TimeSpan? keyValueTimeout, string? clientUuid = null, List<Keyspace>? collections = null, TimeProvider? timeProvider = null)
+        internal LostTransactionManager(ICluster cluster, ILoggerFactory loggerFactory, TimeSpan cleanupWindow, TimeSpan? keyValueTimeout, string? clientUuid = null, List<Keyspace>? collections = null, TimeProvider? timeProvider = null, Redactor? redactor = null)
         {
             ClientUuid = clientUuid ?? Guid.NewGuid().ToString();
             _logger = loggerFactory.CreateLogger<LostTransactionManager>();
             _loggerFactory = loggerFactory;
             _cluster = cluster;
+            _redactor = redactor;
             _cleanupWindow = cleanupWindow;
             _keyValueTimeout = keyValueTimeout;
             _timeProvider = timeProvider ?? TimeProvider.System;
@@ -153,7 +156,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             _logger.LogDebug("New cleaner for {collection}", keyspace);
             var repository = new CleanerRepository(keyspace, _cluster, _keyValueTimeout, resolved);
             var cleaner = new Cleaner(_cluster, _keyValueTimeout, _loggerFactory, creatorName: nameof(LostTransactionManager));
-            var perCollectionCleaner = new PerCollectionCleaner(ClientUuid, cleaner, repository, _cleanupWindow, _loggerFactory, onCollectionNotFound: RemoveFromCleanupSet, timeProvider: _timeProvider) { TestHooks = TestHooks };
+            var perCollectionCleaner = new PerCollectionCleaner(ClientUuid, cleaner, repository, _cleanupWindow, _loggerFactory, onCollectionNotFound: RemoveFromCleanupSet, timeProvider: _timeProvider, redactor: _redactor) { TestHooks = TestHooks };
 
             // Started here rather than in the constructor: TestHooks is assigned by the initializer above, and
             // the first cleanup cycle reads it before doing anything else.
