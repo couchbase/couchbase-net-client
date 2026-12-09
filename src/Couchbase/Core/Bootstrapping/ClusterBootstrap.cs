@@ -27,20 +27,20 @@ namespace Couchbase.Core.Bootstrapping
         private readonly IClusterNodeFactory _clusterNodeFactory;
         private readonly ClusterTopology _topology;
         private readonly GlobalConfigRefresher _globalConfigRefresher;
-        private readonly Func<CancellationToken> _getContextToken;
+        private readonly ClusterLifetime _lifetime;
         private readonly Func<IDnsResolver> _getDnsResolver;
         private readonly Func<List<IClusterNode>> _getAllNodes;
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly Action _subscribeToConfigUpdates;
 
-        internal ClusterBootstrap(ClusterOptions clusterOptions, Func<CancellationToken> getContextToken,
+        internal ClusterBootstrap(ClusterOptions clusterOptions, ClusterLifetime lifetime,
             Func<IDnsResolver> getDnsResolver, IClusterNodeFactory clusterNodeFactory, ClusterTopology topology,
             GlobalConfigRefresher globalConfigRefresher, Func<List<IClusterNode>> getAllNodes,
             Action<BucketConfig> updateAppTelemetryConfig, Action subscribeToConfigUpdates,
             ILogger<ClusterBootstrap> logger, Redactor redactor)
         {
             _clusterOptions = clusterOptions;
-            _getContextToken = getContextToken;
+            _lifetime = lifetime;
             _getDnsResolver = getDnsResolver;
             _clusterNodeFactory = clusterNodeFactory;
             _topology = topology;
@@ -69,7 +69,7 @@ namespace Couchbase.Core.Bootstrapping
             }
 
             // Read once, because the read throws after the context is disposed and a seed would then miss its cleanup.
-            var contextToken = _getContextToken();
+            var contextToken = _lifetime.CancellationToken;
 
             // Combine the input CancellationToken with the Dispose token, we'll cancel if either is triggered
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(contextToken, cancellationToken);

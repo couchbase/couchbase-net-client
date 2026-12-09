@@ -23,20 +23,20 @@ namespace Couchbase.Core
         private BucketConfig _clusterCapsConfig;
         private BucketConfig _clusterNodesConfig;
         private BucketConfig _reconciledClusterNodesConfig;
-        private readonly Func<bool> _isDisposed;
+        private readonly ClusterLifetime _lifetime;
         private readonly Action _recomputeClusterFeatureSupport;
         private readonly Action _clusterNodesChanged;
         private readonly SemaphoreSlim _configMutex = new(1, 1);
 
         internal ClusterTopology(ClusterOptions clusterOptions, IClusterNodeFactory clusterNodeFactory,
-            ILogger<ClusterTopology> logger, Redactor redactor, Func<bool> isDisposed,
+            ILogger<ClusterTopology> logger, Redactor redactor, ClusterLifetime lifetime,
             Action recomputeClusterFeatureSupport, Action clusterNodesChanged)
         {
             _clusterOptions = clusterOptions;
             _clusterNodeFactory = clusterNodeFactory;
             _logger = logger;
             _redactor = redactor;
-            _isDisposed = isDisposed;
+            _lifetime = lifetime;
             _recomputeClusterFeatureSupport = recomputeClusterFeatureSupport;
             _clusterNodesChanged = clusterNodesChanged;
         }
@@ -153,14 +153,14 @@ namespace Couchbase.Core
         /// </remarks>
         private bool TryAddNodeUnlessDisposed(IClusterNode node)
         {
-            if (_isDisposed())
+            if (_lifetime.IsDisposed)
             {
                 node.Dispose();
                 return false;
             }
 
             AddNode(node);
-            if (!_isDisposed())
+            if (!_lifetime.IsDisposed)
             {
                 return true;
             }
@@ -293,7 +293,7 @@ namespace Couchbase.Core
         /// </summary>
         private bool TryAddSeed(IClusterNode seed, List<NodeAdapter> entries, List<HostEndpointWithPort> endPoints)
         {
-            if (_isDisposed())
+            if (_lifetime.IsDisposed)
             {
                 return false;
             }
@@ -467,7 +467,7 @@ namespace Couchbase.Core
         private void ReconcileBucketNodes(BucketBase bucket, BucketConfig config,
             List<NodeAdapter> mapNodes, List<HostEndpointWithPort> endPoints)
         {
-            if (bucket.Disposed || _isDisposed())
+            if (bucket.Disposed || _lifetime.IsDisposed)
             {
                 return;
             }
@@ -514,7 +514,7 @@ namespace Couchbase.Core
 
             // Dispose does not take the config lock. It sets its flag before it clears the nodes, so a clear that ran
             // before the replace is caught here.
-            if (bucket.Disposed || _isDisposed())
+            if (bucket.Disposed || _lifetime.IsDisposed)
             {
                 foreach (var node in bucket.Nodes.Clear())
                 {
@@ -598,7 +598,7 @@ namespace Couchbase.Core
             var changed = false;
             while (true)
             {
-                if (_isDisposed())
+                if (_lifetime.IsDisposed)
                 {
                     return;
                 }

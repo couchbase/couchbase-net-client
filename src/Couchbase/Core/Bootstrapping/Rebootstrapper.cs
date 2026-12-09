@@ -25,8 +25,7 @@ namespace Couchbase.Core.Bootstrapping
     internal sealed class Rebootstrapper
     {
         private readonly ClusterOptions _clusterOptions;
-        private readonly Func<CancellationToken> _getContextToken;
-        private readonly Func<bool> _isDisposed;
+        private readonly ClusterLifetime _lifetime;
         private readonly Func<bool> _hasOpenBuckets;
         private readonly Func<ICollection<BucketBase>> _getOpenBuckets;
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
@@ -39,15 +38,14 @@ namespace Couchbase.Core.Bootstrapping
         private readonly object _rebootstrapLock = new();
         private long? _lastRebootstrap;
 
-        public Rebootstrapper(ClusterOptions clusterOptions, Func<CancellationToken> getContextToken,
-            Func<bool> isDisposed, Func<bool> hasOpenBuckets, Func<ICollection<BucketBase>> getOpenBuckets,
+        public Rebootstrapper(ClusterOptions clusterOptions, ClusterLifetime lifetime,
+            Func<bool> hasOpenBuckets, Func<ICollection<BucketBase>> getOpenBuckets,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology, ClusterBootstrap clusterBootstrap,
             IClusterNodeFactory clusterNodeFactory, TimeProvider timeProvider, ILogger<Rebootstrapper> logger,
             Redactor redactor)
         {
             _clusterOptions = clusterOptions;
-            _getContextToken = getContextToken;
-            _isDisposed = isDisposed;
+            _lifetime = lifetime;
             _hasOpenBuckets = hasOpenBuckets;
             _getOpenBuckets = getOpenBuckets;
             _updateAppTelemetryConfig = updateAppTelemetryConfig;
@@ -133,7 +131,7 @@ namespace Couchbase.Core.Bootstrapping
                 var hosts = _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions.EnableTls).ToList();
                 await ReloadAsync(_getOpenBuckets(), hosts).ConfigureAwait(false);
             }
-            catch (Exception) when (_isDisposed())
+            catch (Exception) when (_lifetime.IsDisposed)
             {
                 // Dispose cancels the bootstrap, which is not a failure.
             }
@@ -194,10 +192,10 @@ namespace Couchbase.Core.Bootstrapping
             }
 
             // Read once, because the read throws after the context is disposed.
-            var token = _getContextToken();
+            var token = _lifetime.CancellationToken;
             foreach (var host in hosts)
             {
-                if (_isDisposed() || bucket.Disposed)
+                if (_lifetime.IsDisposed || bucket.Disposed)
                 {
                     return;
                 }
@@ -208,7 +206,7 @@ namespace Couchbase.Core.Bootstrapping
                 }
             }
 
-            if (!_isDisposed() && !bucket.Disposed)
+            if (!_lifetime.IsDisposed && !bucket.Disposed)
             {
                 _logger.LogWarning("Bootstrapping: no host returned the config of bucket {name}. The bucket keeps its " +
                                    "config until the next rebootstrap.", _redactor.MetaData(bucket.Name));

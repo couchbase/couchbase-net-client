@@ -64,12 +64,9 @@ namespace Couchbase.UnitTests.Core
         #region Dispose
 
         /// <summary>
-        /// Dispose() used to check-then-set the `_disposed` flag as a plain, unsynchronized bool, so
-        /// concurrent callers could all observe "not yet disposed" before any of them recorded that
-        /// they had disposed it, and each would run the full disposal body. The window is between the
-        /// read and the write of the flag, before anything injectable runs, so this can only assert
-        /// that repeated calls are idempotent - not exercise the actual race, which isn't reliably
-        /// reproducible in a unit test. That's what the comment on the Interlocked guard is for.
+        /// A second Dispose() call does nothing, as ClusterLifetime.TryMarkDisposed returns true for the first call
+        /// only. The test makes the calls one after the other. It does not run them in parallel, as a unit test
+        /// cannot reproduce that race reliably. ClusterLifetimeTests checks the parallel calls.
         /// </summary>
         [Fact]
         public void Dispose_CalledMultipleTimes_DisposesConfigHandlerOnce()
@@ -87,11 +84,9 @@ namespace Couchbase.UnitTests.Core
         }
 
         /// <summary>
-        /// _disposed is latched atomically before any teardown runs, so if Cancel() itself throws
-        /// (e.g. a callback registered on this token by unrelated code throws), the rest of Dispose()
-        /// - configHandler, semaphore, tokenSource, owned objects, buckets, nodes - must still run.
-        /// Without a guard around Cancel(), that throw would propagate out of Dispose() and skip
-        /// everything after it permanently, since a retried Dispose() call just returns immediately.
+        /// Dispose() sets the disposed flag before any teardown runs, meaning a second Dispose() call returns at
+        /// once. When Cancel() throws, for example from a callback that other code registered on the token, the
+        /// rest of Dispose() must still run, as a later call cannot make up for the steps that were skipped.
         /// </summary>
         [Fact]
         public void Dispose_TokenCancellationCallbackThrows_StillDisposesTheRestOfTeardown()

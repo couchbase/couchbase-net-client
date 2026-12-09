@@ -44,7 +44,7 @@ namespace Couchbase.Core
         private readonly TimeProvider _timeProvider;
         private readonly CancellationTokenSource _tokenSource;
         protected readonly ConcurrentDictionary<string, BucketBase> Buckets = new();
-        private int _disposed;
+        private readonly ClusterLifetime _lifetime;
         private readonly ClusterBootstrap _clusterBootstrap;
         private readonly BucketOpener _bucketOpener;
 
@@ -66,6 +66,7 @@ namespace Couchbase.Core
             Cluster = cluster;
             ClusterOptions = options;
             _tokenSource = tokenSource;
+            _lifetime = new ClusterLifetime(tokenSource);
             _clusterOptions = options;
 
             // Register this instance of ClusterContext
@@ -82,20 +83,20 @@ namespace Couchbase.Core
 
             // The refresher does not exist yet, so the topology reads it when the nodes change.
             Topology = new ClusterTopology(options, _clusterNodeFactory,
-                ServiceProvider.GetRequiredService<ILogger<ClusterTopology>>(), _redactor, () => IsDisposed,
+                ServiceProvider.GetRequiredService<ILogger<ClusterTopology>>(), _redactor, _lifetime,
                 RecomputeClusterFeatureSupport, () => GlobalConfigRefresher.NodesChanged());
             GlobalConfigRefresher = ServiceProvider.GetRequiredService<IConfigRefresherFactory>().CreateGlobalRefresher(this);
-            _clusterBootstrap = new ClusterBootstrap(options, () => CancellationToken,
+            _clusterBootstrap = new ClusterBootstrap(options, _lifetime,
                 () => ServiceProvider.GetRequiredService<IDnsResolver>(), _clusterNodeFactory, Topology,
                 GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
                 ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
             _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             var httpClusterMap = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>().Create(this);
-            _bucketOpener = new BucketOpener(options, () => CancellationToken, () => _disposed != 0, Buckets.TryGetValue,
+            _bucketOpener = new BucketOpener(options, _lifetime, Buckets.TryGetValue,
                 RegisterBucket, UpdateAppTelemetryConfig, Topology, _clusterNodeFactory,
                 () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, _timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
-            Rebootstrapper = new Rebootstrapper(options, () => CancellationToken, () => IsDisposed,
+            Rebootstrapper = new Rebootstrapper(options, _lifetime,
                 () => !Buckets.IsEmpty, () => Buckets.Values, UpdateAppTelemetryConfig, Topology, _clusterBootstrap,
                 _clusterNodeFactory, _timeProvider, ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(),
                 _redactor);
@@ -172,12 +173,12 @@ namespace Couchbase.Core
 
         public bool SupportsBinaryXattr { get; internal set; }
 
-        public CancellationToken CancellationToken => _tokenSource.Token;
+        public CancellationToken CancellationToken => _lifetime.CancellationToken;
 
         /// <summary>
         /// True once <see cref="Dispose"/> started. <see cref="CancellationToken"/> throws from then on.
         /// </summary>
-        internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+        internal bool IsDisposed => _lifetime.IsDisposed;
 
         internal bool? HasClusterCap(string clusterCap) => Topology.HasClusterCap(clusterCap);
 
@@ -484,9 +485,7 @@ namespace Couchbase.Core
 
         public void Dispose()
         {
-            // Interlocked, not a check-then-set on a bool: concurrent callers could otherwise all
-            // observe "not disposed" before any of them records it, and each would run the full body.
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            if (!_lifetime.TryMarkDisposed())
             {
                 return;
             }
@@ -500,7 +499,7 @@ namespace Couchbase.Core
             }
             catch (Exception ex)
             {
-                // A throwing cancellation callback must not abandon the rest of teardown: _disposed
+                // A throwing cancellation callback must not abandon the rest of teardown: the disposed flag
                 // is already latched above, so anything skipped here would be skipped for good on a
                 // retried Dispose().
                 _logger.LogWarning(ex, "Error cancelling the cluster token source during disposal.");

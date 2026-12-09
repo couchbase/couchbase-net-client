@@ -28,23 +28,21 @@ namespace Couchbase.Core.Bootstrapping
         private readonly SemaphoreSlim _semaphore = new(1);
         private readonly HttpClusterMapBase _httpClusterMap;
         private readonly ClusterTopology _topology;
-        private readonly Func<CancellationToken> _getContextToken;
-        private readonly Func<bool> _isDisposed;
+        private readonly ClusterLifetime _lifetime;
         private readonly TryGetBucket _tryGetBucket;
         private readonly Action<BucketBase> _registerBucket;
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly Func<IBucketFactory> _getBucketFactory;
 
-        internal BucketOpener(ClusterOptions clusterOptions, Func<CancellationToken> getContextToken,
-            Func<bool> isDisposed, TryGetBucket tryGetBucket, Action<BucketBase> registerBucket,
+        internal BucketOpener(ClusterOptions clusterOptions, ClusterLifetime lifetime,
+            TryGetBucket tryGetBucket, Action<BucketBase> registerBucket,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology,
             IClusterNodeFactory clusterNodeFactory, Func<IBucketFactory> getBucketFactory,
             HttpClusterMapBase httpClusterMap, TimeProvider timeProvider, ILogger<BucketOpener> logger,
             Redactor redactor)
         {
             _clusterOptions = clusterOptions;
-            _getContextToken = getContextToken;
-            _isDisposed = isDisposed;
+            _lifetime = lifetime;
             _tryGetBucket = tryGetBucket;
             _registerBucket = registerBucket;
             _updateAppTelemetryConfig = updateAppTelemetryConfig;
@@ -73,7 +71,7 @@ namespace Couchbase.Core.Bootstrapping
         internal async Task<IBucket> OpenAsync(string name)
         {
             // Read once, because the read throws after the context is disposed.
-            var token = _getContextToken();
+            var token = _lifetime.CancellationToken;
             var started = _timeProvider.GetTimestamp();
             var limit = _clusterOptions.KvConnectTimeout == Timeout.InfiniteTimeSpan
                 ? RefusedBucketRetryLimit
@@ -140,7 +138,7 @@ namespace Couchbase.Core.Bootstrapping
                         bucket = await CreateAndBootStrapBucketAsync(name, server, mapWait)
                             .ConfigureAwait(false);
 
-                        if (_isDisposed())
+                        if (_lifetime.IsDisposed)
                         {
                             // Some awaits in CreateAndBootStrapBucketAsync do not observe cancellation, for
                             // example the node connect and BootstrapAsync. So a bucket can bootstrap after
@@ -165,7 +163,7 @@ namespace Couchbase.Core.Bootstrapping
                         // as for a bucket that was just created.
                         refused |= e is BucketNotFoundException { InnerException: DocumentNotFoundException };
                         denied |= e is AuthenticationFailureException;
-                        if (_isDisposed())
+                        if (_lifetime.IsDisposed)
                         {
                             // The context is disposed - whatever just failed, retrying another
                             // endpoint against a disposed context wastes work and risks surfacing an
@@ -258,7 +256,7 @@ namespace Couchbase.Core.Bootstrapping
             MapWaitBudget mapWait)
         {
             // Read once, because the read throws after the context is disposed.
-            var token = _getContextToken();
+            var token = _lifetime.CancellationToken;
             var node = await _clusterNodeFactory.CreateAndConnectAsync(endpoint, null, name, token)
                 .ConfigureAwait(false);
 
