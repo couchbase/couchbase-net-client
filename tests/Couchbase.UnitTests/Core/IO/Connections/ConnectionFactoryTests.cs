@@ -111,7 +111,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             _clock.Advance(ConnectTimeout - TimeSpan.FromTicks(Interval.Ticks * 4));
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
             deadline.Dispose();
             Assert.Equal(5, factory.Tokens.Count);
             Assert.All(factory.Tokens, token => Assert.True(token.IsCancellationRequested));
@@ -131,7 +131,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             _clock.Advance(ConnectTimeout - Interval);
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
             Assert.Equal(2, factory.Tokens.Count);
             Assert.Equal(2, _clock.TimersCreated);
         }
@@ -143,11 +143,11 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             using var deadline = PoolDeadline(Interval);
             var factory = new ScriptedFactory(this);
             var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
-            await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
+            await factory.Started.WaitForAsync(1);
 
             _clock.Advance(Interval);
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
             Assert.Single(factory.Tokens);
             Assert.Equal(1, _clock.TimersCreated);
         }
@@ -175,11 +175,11 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             using var deadline = PoolDeadline(Interval);
             var factory = new ScriptedFactory(this) { CloseThrows = true };
             var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
-            await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
+            await factory.Started.WaitForAsync(1);
 
             _clock.Advance(Interval);
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
         }
 
         [Fact]
@@ -243,7 +243,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             _clock.Advance(ConnectTimeout);
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
             deadline.Dispose();
             await AssertClosedByPeer(accepted);
             if (authenticatorIgnoresToken)

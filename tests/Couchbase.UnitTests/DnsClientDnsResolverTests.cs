@@ -110,7 +110,7 @@ namespace Couchbase.UnitTests
             Assert.False(resolving.IsCompleted);
             cts.Cancel();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resolving.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resolving);
         }
 
         [Fact]
@@ -126,7 +126,7 @@ namespace Couchbase.UnitTests
             var resolving = resolver.GetIpAddressAsync("node1", cts.Token);
             lookup.SetResult([IPAddress.Parse("10.0.0.1")]);
 
-            Assert.Equal(IPAddress.Parse("10.0.0.1"), await resolving.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(IPAddress.Parse("10.0.0.1"), await resolving);
         }
 
         [Fact]

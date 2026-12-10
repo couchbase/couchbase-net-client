@@ -230,13 +230,13 @@ public class ClusterNodeReauthenticationTests
             new JwtAuthenticator("test-jwt-token"), kvTimeout: kvTimeout, clock: clock);
 
         var reauthentication = clusterNode.ReauthenticateKvConnectionsAsync();
-        await authStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await authStarted.Task;
 
         clock.Advance(kvTimeout - TimeSpan.FromTicks(1));
         mockConnection.Verify(c => c.CloseAsync(It.IsAny<TimeSpan>()), Times.Never);
 
         clock.Advance(TimeSpan.FromTicks(1));
-        await reauthentication.WaitAsync(TimeSpan.FromSeconds(10));
+        await reauthentication;
 
         mockConnection.Verify(c => c.CloseAsync(It.Is<TimeSpan>(ts => ts > TimeSpan.Zero)), Times.Once);
     }

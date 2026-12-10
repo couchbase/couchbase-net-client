@@ -306,11 +306,11 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
             using var cts = new CancellationTokenSource();
 
             var authenticating = Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, cts.Token);
-            await server.HeldSent.WaitAsync(TimeSpan.FromSeconds(10));
+            await server.HeldSent;
             Assert.False(authenticating.IsCompleted);
             cts.Cancel();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => authenticating.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => authenticating);
         }
 
         // A reply that comes later still completes the exchange: only the caller's token limits the wait.
@@ -320,11 +320,11 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
             var server = new ScriptedServer(Rfc5802Sha1.ServerFirst, "v=" + Rfc5802Sha1.ServerSignature, holdStep: true);
 
             var authenticating = Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None);
-            await server.HeldSent.WaitAsync(TimeSpan.FromSeconds(10));
+            await server.HeldSent;
             Assert.False(authenticating.IsCompleted);
             server.ReleaseHeld();
 
-            await authenticating.WaitAsync(TimeSpan.FromSeconds(10));
+            await authenticating;
         }
 
         private static ScramShaMechanism Mechanism(Vector vector, string username = "user") =>

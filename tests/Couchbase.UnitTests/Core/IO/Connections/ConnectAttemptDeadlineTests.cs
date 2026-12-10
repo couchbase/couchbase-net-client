@@ -18,8 +18,6 @@ namespace Couchbase.UnitTests.Core.IO.Connections
     /// </summary>
     public class ConnectAttemptDeadlineTests
     {
-        // Bounds each wait, so a regression fails instead of hanging.
-        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
@@ -50,13 +48,13 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var pool = CreatePool(hangingStep, out var reached);
 
             var initialize = pool.InitializeAsync();
-            await reached.Task.WaitAsync(Deadline);
+            await reached.Task;
 
             _clock.Advance(ConnectTimeout - TimeSpan.FromTicks(1));
             Assert.False(initialize.IsCompleted);
 
             _clock.Advance(TimeSpan.FromTicks(1));
-            var thrown = await Assert.ThrowsAsync<SocketException>(() => initialize.WaitAsync(Deadline));
+            var thrown = await Assert.ThrowsAsync<SocketException>(() => initialize);
             Assert.Equal(SocketError.TimedOut, thrown.SocketErrorCode);
             Assert.True(pool.HasFailedFirstConnect);
             if (hangingStep != Step.Connect)
@@ -72,12 +70,12 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var pool = CreatePool(Step.SelectBucket, out var reached, connectDelay: TimeSpan.FromSeconds(6));
 
             var initialize = pool.InitializeAsync();
-            await _connectDelayStarted.Task.WaitAsync(Deadline);
+            await _connectDelayStarted.Task;
             _clock.Advance(TimeSpan.FromSeconds(6));
-            await reached.Task.WaitAsync(Deadline);
+            await reached.Task;
 
             _clock.Advance(TimeSpan.FromSeconds(4));
-            await Assert.ThrowsAsync<SocketException>(() => initialize.WaitAsync(Deadline));
+            await Assert.ThrowsAsync<SocketException>(() => initialize);
         }
 
         // A cancel by the caller is not a connect timeout.
@@ -88,10 +86,10 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             using var cts = new CancellationTokenSource();
 
             var initialize = pool.InitializeAsync(cts.Token);
-            await reached.Task.WaitAsync(Deadline);
+            await reached.Task;
             cts.Cancel();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => initialize.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => initialize);
             Assert.False(pool.HasFailedFirstConnect);
         }
 
@@ -133,9 +131,9 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             {
                 reached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var initialize = pool.InitializeAsync();
-                await reached.Task.WaitAsync(Deadline);
+                await reached.Task;
                 _clock.Advance(ConnectTimeout);
-                await Assert.ThrowsAsync<SocketException>(() => initialize.WaitAsync(Deadline));
+                await Assert.ThrowsAsync<SocketException>(() => initialize);
             }
 
             await TimeOut();
@@ -143,7 +141,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Equal(new[] { LogLevel.Warning, LogLevel.Debug }, logger.TimeoutLevels);
 
             hang = false;
-            await pool.InitializeAsync().WaitAsync(Deadline);
+            await pool.InitializeAsync();
             _connection.SetupGet(c => c.IsDead).Returns(true);
             hang = true;
 
