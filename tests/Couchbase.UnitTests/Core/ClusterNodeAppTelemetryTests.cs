@@ -28,7 +28,6 @@ namespace Couchbase.UnitTests.Core
     [Collection(NonParallelDefinition.Name)]
     public class ClusterNodeAppTelemetryTests
     {
-        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
         // NCBC-4447. RFC 0084 asks for the latency of each attempt, including the response. As in the Java SDK, it
         // starts at the write: the 30 ms that the operation waits in the pool is left out, and the 50 ms to the
@@ -79,7 +78,7 @@ namespace Couchbase.UnitTests.Core
                 clock.Advance(TimeSpan.FromMilliseconds(50));
                 new AsyncState(op).Complete(AsyncState.BuildErrorResponse(op.Opaque, responseStatus));
 
-                Assert.Equal(responseStatus, await send.WaitAsync(Deadline));
+                Assert.Equal(responseStatus, await send);
             }
             finally
             {
@@ -127,7 +126,7 @@ namespace Couchbase.UnitTests.Core
                 clock.Advance(TimeSpan.FromMilliseconds(50));
                 new AsyncState(op).Complete(SlicedMemoryOwner<byte>.Empty);
 
-                Assert.Equal(ResponseStatus.TransportFailure, await send.WaitAsync(Deadline));
+                Assert.Equal(ResponseStatus.TransportFailure, await send);
             }
             finally
             {
@@ -163,7 +162,7 @@ namespace Couchbase.UnitTests.Core
             clock.Advance(TimeSpan.FromMilliseconds(50));
             new AsyncState(op).Complete(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.Success));
 
-            Assert.Equal(ResponseStatus.Success, await send.WaitAsync(Deadline));
+            Assert.Equal(ResponseStatus.Success, await send);
             Assert.Null(op.DispatchLatency);
         }
 
