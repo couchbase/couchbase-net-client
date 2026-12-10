@@ -125,8 +125,15 @@ namespace Couchbase.Core.IO.Operations
         /// <inheritdoc />
         public uint Opaque { get; set; }
 
-        /// <inheritdoc />
-        public ulong Cas { get; set; }
+        /// <summary>
+        /// The CAS that the caller sent with the request. No reply changes it.
+        /// </summary>
+        public ulong Cas { get; init; }
+
+        /// <summary>
+        /// The CAS of the last reply that the operation read, which the server sets only when the operation succeeded.
+        /// </summary>
+        public ulong ReplyCas => Header.Cas;
 
         /// <inheritdoc />
         public short? VBucketId { get; set; }
@@ -377,13 +384,11 @@ namespace Couchbase.Core.IO.Operations
 
             if (Header.Status == ResponseStatus.VBucketBelongsToAnotherServer)
             {
-                // The reply must not change the CAS or another value that the request holds, as the
-                // operation is sent again after it.
+                // The body of this reply holds a config or nothing, meaning there are no extras to read.
                 TryReadServerDuration(span);
                 return;
             }
 
-            Cas = Header.Cas;
             ReadExtras(span);
         }
 

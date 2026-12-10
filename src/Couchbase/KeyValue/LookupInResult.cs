@@ -45,7 +45,7 @@ namespace Couchbase.KeyValue
 
             _flags = lookup.Flags;
             _specs = lookup.LookupCommands.OrderBy(spec => spec.OriginalIndex).ToList();
-            Cas = lookup.Cas;
+            Cas = lookup.ReplyCas;
             Expiry = expiry;
             _transcoder = lookup.Transcoder;
             Serializer = _transcoder.Serializer;

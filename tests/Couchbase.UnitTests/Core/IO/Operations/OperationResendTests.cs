@@ -77,8 +77,7 @@ namespace Couchbase.UnitTests.Core.IO.Operations
         [InlineData(OpCode.Unlock, true, 0ul)]
         public async Task Resend_AfterNotMyVBucket_KeepsTheCallerCas(OpCode opCode, bool withConfig, ulong replyCas)
         {
-            using var op = CreateOp(opCode);
-            op.Cas = CallerCas;
+            using var op = CreateOp(opCode, CallerCas);
 
             op.Read(Owner(Reply(opCode, ResponseStatus.VBucketBelongsToAnotherServer, replyCas,
                 body: withConfig ? ConfigBody : null)));
@@ -86,6 +85,32 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             var request = await SendAndCaptureAsync(op);
 
             Assert.Equal(CallerCas, ByteConverter.ToUInt64(request.AsSpan(HeaderOffsets.Cas)));
+        }
+
+        [Theory]
+        [InlineData(ResponseStatus.TemporaryFailure)]
+        [InlineData(ResponseStatus.Locked)]
+        [InlineData(ResponseStatus.SyncWriteInProgress)]
+        [InlineData(ResponseStatus.SyncWriteReCommitInProgress)]
+        [InlineData(ResponseStatus.OutOfMemory)]
+        [InlineData(ResponseStatus.Busy)]
+        [InlineData(ResponseStatus.NotInitialized)]
+        [InlineData(ResponseStatus.EConfigOnly)]
+        [InlineData(ResponseStatus.BucketNotConnected)]
+        [InlineData(ResponseStatus.UnknownCollection)]
+        [InlineData(ResponseStatus.UnknownScope)]
+        public async Task Resend_AfterRetriedErrorReply_KeepsTheCallerCasAndExpiry(ResponseStatus status)
+        {
+            using var op = CreateOp(OpCode.Replace, CallerCas);
+
+            op.Expires = 600;
+
+            op.HandleOperationCompleted(Owner(Reply(OpCode.Replace, status, 0)));
+            op.Reset();
+            var request = await SendAndCaptureAsync(op);
+
+            Assert.Equal(CallerCas, ByteConverter.ToUInt64(request.AsSpan(HeaderOffsets.Cas)));
+            Assert.Equal(600u, RequestExpiry(request));
         }
 
         [Fact]
@@ -115,15 +140,35 @@ namespace Couchbase.UnitTests.Core.IO.Operations
         [Fact]
         public void Read_SetSuccess_GivesTheReplyCasAndMutationToken()
         {
-            using var op = CreateOp(OpCode.Set);
-            op.Cas = CallerCas;
+            using var op = CreateOp(OpCode.Set, CallerCas);
 
             op.Read(Owner(Reply(OpCode.Set, ResponseStatus.Success, ReplyCas, extras: MutationTokenExtras())));
 
-            Assert.Equal(ReplyCas, op.Cas);
+            Assert.Equal(ReplyCas, op.ReplyCas);
+            Assert.Equal(CallerCas, op.Cas);
             Assert.NotNull(op.MutationToken);
             Assert.Equal(0x0102030405060708, op.MutationToken.VBucketUuid);
             Assert.Equal(42, op.MutationToken.SequenceNumber);
+        }
+
+        [Theory]
+        [InlineData(OpCode.Replace)]
+        [InlineData(OpCode.Delete)]
+        [InlineData(OpCode.SubMultiMutation)]
+        [InlineData(OpCode.MultiLookup)]
+        [InlineData(OpCode.Get)]
+        [InlineData(OpCode.Unlock)]
+        public void Read_Success_GivesTheReplyCasAndKeepsTheCallerCas(OpCode opCode)
+        {
+            using var op = CreateOp(opCode, CallerCas);
+            var extras = opCode is OpCode.Replace or OpCode.Delete or OpCode.SubMultiMutation
+                ? MutationTokenExtras()
+                : null;
+
+            op.Read(Owner(Reply(opCode, ResponseStatus.Success, ReplyCas, extras: extras)));
+
+            Assert.Equal(ReplyCas, op.ReplyCas);
+            Assert.Equal(CallerCas, op.Cas);
         }
 
         [Fact]
@@ -144,11 +189,14 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             Assert.Equal("hello", op.GetValue());
         }
 
-        [Fact]
-        public async Task RetryAsync_AfterNotMyVBucket_ResendsTheSameCasAndExpiry()
+        [Theory]
+        [InlineData(ResponseStatus.VBucketBelongsToAnotherServer, ReplyCas)]
+        [InlineData(ResponseStatus.TemporaryFailure, 0ul)]
+        [InlineData(ResponseStatus.Locked, 0ul)]
+        public async Task RetryAsync_AfterRetriedReply_ResendsTheSameCasAndExpiry(ResponseStatus firstStatus,
+            ulong firstReplyCas)
         {
-            using var op = CreateOp(OpCode.Replace);
-            op.Cas = CallerCas;
+            using var op = CreateOp(OpCode.Replace, CallerCas);
             op.Expires = 600;
 
             var requests = new List<byte[]>();
@@ -161,7 +209,8 @@ namespace Couchbase.UnitTests.Core.IO.Operations
                     // The builder buffer goes back to a pool after the send, so keep a copy.
                     requests.Add(buffer.ToArray());
                     var reply = requests.Count == 1
-                        ? Reply(OpCode.Replace, ResponseStatus.VBucketBelongsToAnotherServer, ReplyCas, body: ConfigBody)
+                        ? Reply(OpCode.Replace, firstStatus, firstReplyCas,
+                            body: firstStatus == ResponseStatus.VBucketBelongsToAnotherServer ? ConfigBody : null)
                         : Reply(OpCode.Replace, ResponseStatus.Success, ReplyCas, extras: MutationTokenExtras());
                     sent.HandleOperationCompleted(Owner(reply));
                     return default;
@@ -195,19 +244,22 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             Assert.Equal(600u, RequestExpiry(requests[1]));
         }
 
-        private static OperationBase CreateOp(OpCode opCode)
+        private static OperationBase CreateOp(OpCode opCode, ulong cas = 0)
         {
             OperationBase op = opCode switch
             {
-                OpCode.Set => new Set<string>("default", "key") { Content = "value" },
-                OpCode.Add => new Add<string>("default", "key") { Content = "value" },
-                OpCode.Replace => new Replace<string>("default", "key") { Content = "value" },
-                OpCode.Increment => new Increment("default", "key") { Initial = 1 },
-                OpCode.Decrement => new Decrement("default", "key") { Initial = 1 },
-                OpCode.Delete => new Delete { Key = "key" },
-                OpCode.Unlock => new Unlock { Key = "key" },
+                OpCode.Set => new Set<string>("default", "key") { Content = "value", Cas = cas },
+                OpCode.Add => new Add<string>("default", "key") { Content = "value", Cas = cas },
+                OpCode.Replace => new Replace<string>("default", "key") { Content = "value", Cas = cas },
+                OpCode.Increment => new Increment("default", "key") { Initial = 1, Cas = cas },
+                OpCode.Decrement => new Decrement("default", "key") { Initial = 1, Cas = cas },
+                OpCode.Delete => new Delete { Key = "key", Cas = cas },
+                OpCode.Unlock => new Unlock { Key = "key", Cas = cas },
+                OpCode.Get => new Get<string> { Key = "key", Cas = cas },
+                OpCode.MultiLookup => new MultiLookup<byte[]>("key",
+                    new LookupInSpecBuilder().Get("path").Specs) { Cas = cas },
                 OpCode.SubMultiMutation => new MultiMutation<object>("key",
-                    new MutateInSpecBuilder().Upsert("path", 1).Specs),
+                    new MutateInSpecBuilder().Upsert("path", 1).Specs) { Cas = cas },
                 _ => throw new ArgumentOutOfRangeException(nameof(opCode))
             };
             op.VBucketId = 5;
