@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -55,9 +54,9 @@ namespace Couchbase
         private readonly object _currentConfigLock = new();
 
         internal CouchbaseBucket(string name, ClusterContext context, IScopeFactory scopeFactory, IRetryOrchestrator retryOrchestrator,
-            IVBucketKeyMapperFactory vBucketKeyMapperFactory, ILogger<CouchbaseBucket> logger, Redactor redactor, IBootstrapperFactory bootstrapperFactory,
+            IVBucketKeyMapperFactory vBucketKeyMapperFactory, ILogger<CouchbaseBucket> logger, Redactor redactor,
             IRequestTracer tracer, IOperationConfigurator operationConfigurator, IRetryStrategy retryStrategy, BucketConfig config, IConfigRefresherFactory configRefresherFactory)
-            : base(name, context, scopeFactory, retryOrchestrator, logger, redactor, bootstrapperFactory, tracer, operationConfigurator, retryStrategy, config)
+            : base(name, context, scopeFactory, retryOrchestrator, logger, redactor, tracer, operationConfigurator, retryStrategy, config)
         {
             _vBucketKeyMapperFactory = vBucketKeyMapperFactory ?? throw new ArgumentNullException(nameof(vBucketKeyMapperFactory));
 
@@ -76,6 +75,9 @@ namespace Couchbase
         /// Keeps <see cref="BucketBase.CurrentConfig"/> up to date over KV.
         /// </summary>
         internal BucketConfigRefresher ConfigRefresher { get; }
+
+        /// <inheritdoc />
+        internal override ConfigRefresher? Refresher => ConfigRefresher;
 
         [Obsolete("The View service has been deprecated use the Query service instead.")]
         public override IViewIndexManager ViewIndexes =>
@@ -209,8 +211,6 @@ namespace Couchbase
         [Obsolete("The View service has been deprecated use the Query service instead.")]
         public override async Task<IViewResult<TKey, TValue>> ViewQueryAsync<TKey, TValue>(string designDocument, string viewName, ViewOptions? options = null)
         {
-            ThrowIfBootStrapFailed();
-
             options ??= new ViewOptions();
             // create old style query
             var query = new ViewQuery(GetViewUri().ToString())
@@ -455,7 +455,6 @@ namespace Couchbase
                 throw new NotSupportedException();
             }
 
-            Bootstrapper.Start(this);
             ConfigRefresher.Start();
         }
 

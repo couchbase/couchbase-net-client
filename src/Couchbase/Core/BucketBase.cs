@@ -17,7 +17,6 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Logging;
@@ -28,7 +27,7 @@ using Couchbase.Utils;
 namespace Couchbase.Core
 {
     [DebuggerDisplay("Name = {Name}, BucketType = {BucketType}")]
-    internal abstract partial class BucketBase : IBucket, IConfigUpdateEventSink, IBootstrappable
+    internal abstract partial class BucketBase : IBucket, IConfigUpdateEventSink
     {
         private ClusterState _clusterState;
         protected readonly IScopeFactory _scopeFactory;
@@ -49,7 +48,6 @@ namespace Couchbase.Core
             IRetryOrchestrator retryOrchestrator,
             ILogger logger,
             Redactor redactor,
-            IBootstrapperFactory bootstrapperFactory,
             IRequestTracer tracer,
             IOperationConfigurator operationConfigurator,
             IRetryStrategy retryStrategy,
@@ -64,18 +62,20 @@ namespace Couchbase.Core
             Redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             Tracer = tracer;
             RetryStrategy = retryStrategy ?? throw new ArgumentNullException(nameof(retryStrategy));
-            BootstrapperFactory = bootstrapperFactory ?? throw new ArgumentNullException(nameof(bootstrapperFactory));
-            Bootstrapper = bootstrapperFactory.Create(Context.ClusterOptions.BootstrapPollInterval);
         }
 
         protected IRetryStrategy RetryStrategy { get; }
-        public IBootstrapper Bootstrapper { get; }
-        public IBootstrapperFactory BootstrapperFactory { get; }
         protected Redactor Redactor { get; }
         protected IRequestTracer Tracer { get; }
         public ILogger Logger => _logger;
         public ClusterContext Context { get; }
         public IRetryOrchestrator RetryOrchestrator { get; }
+
+        /// <summary>
+        /// Keeps <see cref="CurrentConfig"/> up to date over KV, or null when the bucket gets its config another way.
+        /// </summary>
+        internal virtual ConfigRefresher? Refresher => null;
+
         /// <summary>
         /// The current config and its key mapper. Read it once when one decision needs both.
         /// </summary>
@@ -91,9 +91,6 @@ namespace Couchbase.Core
         public IKeyMapper? KeyMapper => _configSnapshot.KeyMapper;
 
         internal bool Disposed => _disposed > 0;
-
-        //for propagating errors during bootstrapping
-        private readonly List<Exception> _deferredExceptions = new();
 
         public BucketType BucketType { get; protected set; }
 
@@ -203,7 +200,6 @@ namespace Couchbase.Core
 
         public async Task<IPingReport> PingAsync(PingOptions? options = null)
         {
-            ThrowIfBootStrapFailed();
             options ??= new PingOptions();
             return await DiagnosticsReportProvider.CreatePingReportAsync(Context, CurrentConfig, options)
                 .ConfigureAwait(false);
@@ -257,23 +253,9 @@ namespace Couchbase.Core
 
         #endregion
 
-        #region Bootstrap Error Handling and Propagation
+        #region Bootstrap and Capabilities
 
         internal abstract Task BootstrapAsync(IClusterNode node);
-
-        async Task IBootstrappable.BootStrapAsync(CancellationToken cancellationToken)
-        {
-            await Context.RebootStrapAsync(Name).ConfigureAwait(false);
-        }
-
-        /// <summary>
-        /// Private implementation of <see cref="IBootstrappable.IsBootstrapped"/> which supports
-        /// inlining. The IBootstrappable implementation of IsBootstrapped cannot be inlined.
-        /// </summary>
-        private bool IsBootstrapped => _deferredExceptions.Count == 0;
-        bool IBootstrappable.IsBootstrapped => IsBootstrapped;
-
-        List<Exception> IBootstrappable.DeferredExceptions => _deferredExceptions;
 
         public bool SupportsCollections => HasCap(BucketCapabilities.COLLECTIONS);
 
@@ -282,29 +264,6 @@ namespace Couchbase.Core
         internal void AssertCap(string capability, string? message = null) =>
             CurrentConfig?.AssertBucketCap(capability, message);
 
-        /// <summary>
-        /// Throw an exception if the bucket is not bootstrapped successfully.
-        /// </summary>
-        internal void ThrowIfBootStrapFailed()
-        {
-            if (!IsBootstrapped)
-            {
-                ThrowBootStrapFailed();
-            }
-        }
-
-        /// <summary>
-        /// Throw am AggregateException with deferred bootstrap exceptions.
-        /// </summary>
-        /// <remarks>
-        /// This is a separate method from <see cref="ThrowIfBootStrapFailed"/> to allow that method to
-        /// be inlined for the fast, common path where there the bucket is bootstrapped.
-        /// </remarks>
-        private void ThrowBootStrapFailed()
-        {
-            throw new AggregateException($"Bootstrapping for bucket {Name} as failed.", _deferredExceptions);
-        }
-
         #endregion
 
         public virtual void Dispose()
@@ -312,7 +271,6 @@ namespace Couchbase.Core
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
                 LogDispose(Redactor.UserData(Name));
-                Bootstrapper?.Dispose();
                 foreach (var node in Nodes.Clear())
                 {
                     node.Dispose();

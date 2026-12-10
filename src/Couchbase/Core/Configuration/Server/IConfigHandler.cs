@@ -34,18 +34,6 @@ namespace Couchbase.Core.Configuration.Server
         /// </summary>
         /// <param name="configSubscriber"></param>
         void Unsubscribe(IConfigUpdateEventSink configSubscriber);
-
-        /// <summary>
-        /// Fetch a <see cref="BucketConfig"/> from the listener if they are a subscriber.
-        /// </summary>
-        /// <param name="bucketName">The name of the bucket.</param>
-        /// <returns>A <see cref="BucketConfig"/> for a <see cref="IBucket"/> subscriber.</returns>
-        BucketConfig Get(string bucketName);
-
-        /// <summary>
-        /// Clears the subscribers.
-        /// </summary>
-        void Clear();
     }
 }
 

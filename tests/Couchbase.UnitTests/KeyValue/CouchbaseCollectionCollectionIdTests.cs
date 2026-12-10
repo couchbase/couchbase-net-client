@@ -7,7 +7,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -455,7 +454,6 @@ namespace Couchbase.UnitTests.KeyValue
                     CreateRetryOrchestrator(),
                     new Mock<ILogger>().Object,
                     new Redactor(RedactionLevel.None),
-                    new Mock<IBootstrapperFactory>().Object,
                     NoopRequestTracer.Instance,
                     new Mock<IOperationConfigurator>().Object,
                     new BestEffortRetryStrategy(), null)

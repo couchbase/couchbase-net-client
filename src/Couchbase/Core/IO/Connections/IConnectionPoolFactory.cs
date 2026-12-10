@@ -10,8 +10,9 @@ namespace Couchbase.Core.IO.Connections
         /// <summary>
         /// Creates a new <see cref="IConnectionPool"/>.
         /// </summary>
-        /// <param name="clusterNode"><see cref="ClusterNode"/> which will own this <see cref="IConnectionPool"/>.</param>
-        IConnectionPool Create(ClusterNode clusterNode);
+        /// <param name="connectionInitializer">Prepares each new connection of the pool.</param>
+        /// <param name="bucketName">The bucket each connection selects, or null for a cluster node.</param>
+        IConnectionPool Create(IConnectionInitializer connectionInitializer, string? bucketName);
     }
 }
 

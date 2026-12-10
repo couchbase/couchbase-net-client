@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Net;
-using Couchbase.Core.Configuration.Server;
 
 #nullable enable
 
@@ -84,23 +83,6 @@ internal class ClusterNodeList : IEnumerable<IClusterNode>
             return removed;
         }
     }
-
-    /// <summary>
-    /// Returns true when <paramref name="node"/> is the node of a cluster map entry.
-    /// </summary>
-    /// <param name="node">The node to check.</param>
-    /// <param name="endPoint">The K/V endpoint of the map entry.</param>
-    /// <param name="nodeAdapter">The map entry, if known.</param>
-    /// <remarks>
-    /// The endpoint must match, as a node keeps its endpoint and connections for life.
-    /// Nodes on an alternate network can share a host, and nodes with no K/V service then share the endpoint.
-    /// So the <see cref="NodeAdapter.NodeId"/> must also match when both sides have one.
-    /// </remarks>
-    public static bool IsNodeOf(IClusterNode node, HostEndpointWithPort endPoint, NodeAdapter? nodeAdapter) =>
-        node.EndPoint.Equals(endPoint)
-        && (node.NodesAdapter?.NodeId is not { } nodeId
-            || nodeAdapter?.NodeId is not { } mapNodeId
-            || nodeId.Equals(mapNodeId));
 
     /// <inheritdoc />
     /// <remarks>

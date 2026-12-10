@@ -3,7 +3,6 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
@@ -129,7 +128,6 @@ namespace Couchbase.UnitTests
                 new Mock<IKetamaKeyMapperFactory>().Object,
                 new Mock<ILogger<MemcachedBucket>>().Object,
                 new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object,
                 NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),

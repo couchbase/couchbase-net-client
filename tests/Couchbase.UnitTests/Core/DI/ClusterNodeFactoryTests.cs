@@ -86,10 +86,10 @@ namespace Couchbase.UnitTests.Core.DI
                     return new TaskCompletionSource<bool>().Task;
                 });
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
-            connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>()))
-                .Returns((ClusterNode node) =>
+            connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
+                .Returns((IConnectionInitializer initializer, string _) =>
                 {
-                    created = node;
+                    created = NodeOf(initializer);
                     return pool.Object;
                 });
             var factory = CreateFactory(context, connectionPoolFactory.Object);
@@ -131,6 +131,15 @@ namespace Couchbase.UnitTests.Core.DI
             pool.Verify(p => p.Dispose(), Times.Once);
         }
 
+        // The test reads the node out of the initializer, as the initializer is all that the pool factory gets.
+        private static ClusterNode NodeOf(IConnectionInitializer initializer)
+        {
+            var field = typeof(KvConnectionInitializer).GetField("_node",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            Assert.NotNull(field);
+            return Assert.IsType<ClusterNode>(field.GetValue(initializer));
+        }
+
         private static IBucket Owner(string name) => Mock.Of<IBucket>(b => b.Name == name);
 
         private static NodeAdapter KvAdapter()
@@ -162,14 +171,16 @@ namespace Couchbase.UnitTests.Core.DI
         private ClusterNodeFactory CreateFactory(ClusterContext context, Mock<IConnectionPool> pool)
         {
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
-            connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+            connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
             return CreateFactory(context, connectionPoolFactory.Object);
         }
 
         private ClusterNodeFactory CreateFactory(ClusterContext context, IConnectionPoolFactory connectionPoolFactory)
         {
+            var loggerFactory = new TestOutputLoggerFactory(_outputHelper);
             return new ClusterNodeFactory(context, connectionPoolFactory,
-                new Logger<ClusterNode>(new TestOutputLoggerFactory(_outputHelper)),
+                new Logger<ClusterNode>(loggerFactory),
+                new Logger<KvConnectionInitializer>(loggerFactory),
                 new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None),
                 NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object);

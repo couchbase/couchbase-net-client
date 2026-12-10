@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
@@ -1107,11 +1106,12 @@ public class BucketConfigExtensionTests
             .Callback(() => Interlocked.Increment(ref connects))
             .Returns(new TaskCompletionSource<bool>().Task);
         var poolFactory = new Mock<IConnectionPoolFactory>();
-        poolFactory.Setup(x => x.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+        poolFactory.Setup(x => x.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
         var nodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
         var keyMapperFactory = new VBucketKeyMapperFactory(new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
         var bucket = CreateBucket(CreateConfig(rev: 1, activeNode: 0), keyMapperFactory, nodeFactory);
         var realFactory = new ClusterNodeFactory(bucket.Context, poolFactory.Object, new Mock<ILogger<ClusterNode>>().Object,
+            new Mock<ILogger<KvConnectionInitializer>>().Object,
             new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()), new Mock<ISaslMechanismFactory>().Object,
             new Redactor(RedactionLevel.None), NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object);
         nodeFactory.Setup(x => x.CreateClusterNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>()))
@@ -1236,7 +1236,7 @@ public class BucketConfigExtensionTests
         var context = new ClusterContext(new CancellationTokenSource(), options);
 
         var oldNode = CreateNode(context, NodeA, ClusterQueryConfig(rev: 100, queryPort: 9093).GetNodes()[0]);
-        context.AddNode(oldNode);
+        context.Topology.AddNode(oldNode);
         return (context, oldNode, nodeFactory);
     }
 
@@ -1400,7 +1400,6 @@ public class BucketConfigExtensionTests
             keyMapperFactory ?? new Mock<IVBucketKeyMapperFactory>().Object,
             new Mock<ILogger<CouchbaseBucket>>().Object,
             new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object,
             NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object,
             new BestEffortRetryStrategy(),
@@ -1423,7 +1422,7 @@ public class BucketConfigExtensionTests
 
         foreach (var nodeAdapter in bootstrapConfig.GetClusterNodes())
         {
-            clusterCtx.AddNode(CreateNode(clusterCtx, HostEndpointWithPort.Create(nodeAdapter, options), nodeAdapter));
+            clusterCtx.Topology.AddNode(CreateNode(clusterCtx, HostEndpointWithPort.Create(nodeAdapter, options), nodeAdapter));
         }
 
         return bucket;
@@ -1446,7 +1445,7 @@ public class BucketConfigExtensionTests
     private static ClusterNode CreateNode(ClusterContext context, HostEndpointWithPort endPoint, NodeAdapter nodeAdapter)
     {
         var poolFactory = new Mock<IConnectionPoolFactory>();
-        poolFactory.Setup(x => x.Create(It.IsAny<ClusterNode>())).Returns(new Mock<IConnectionPool>().Object);
+        poolFactory.Setup(x => x.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(new Mock<IConnectionPool>().Object);
 
         return new ClusterNode(context, poolFactory.Object,
             new Mock<ILogger<ClusterNode>>().Object,
@@ -1457,7 +1456,8 @@ public class BucketConfigExtensionTests
             endPoint,
             nodeAdapter,
             NoopRequestTracer.Instance,
-            new Mock<IOperationConfigurator>().Object);
+            new Mock<IOperationConfigurator>().Object,
+            new Mock<ILogger<KvConnectionInitializer>>().Object);
     }
 
     /// <summary>

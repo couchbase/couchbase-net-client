@@ -348,7 +348,8 @@ namespace Couchbase.UnitTests.Utils
                     Views = 8091
                 },
                 NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object);
+                new Mock<IOperationConfigurator>().Object,
+                new Mock<ILogger<KvConnectionInitializer>>().Object);
         }
 
         #endregion

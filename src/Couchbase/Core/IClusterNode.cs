@@ -49,7 +49,6 @@ namespace Couchbase.Core
         ErrorMap ErrorMap { get; set; }
         ServerFeatureSet ServerFeatures { get; }
         IConnectionPool ConnectionPool { get; }
-        List<Exception> Exceptions { get; set; } //TODO catch and hold until first operation per RFC
 
         bool HasViews { get; }
         bool HasAnalytics { get; }
@@ -62,7 +61,6 @@ namespace Couchbase.Core
         DateTime? LastQueryActivity { get; }
         DateTime? LastSearchActivity { get; }
         DateTime? LastAnalyticsActivity { get; }
-        DateTime? LastKvActivity { get; }
         DateTime? LastEventingActivity { get; }
         Task<Manifest> GetManifest();
 

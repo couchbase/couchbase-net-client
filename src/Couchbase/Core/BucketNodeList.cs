@@ -14,7 +14,7 @@ namespace Couchbase.Core
 {
     /// <summary>
     /// Thread-safe collection of <see cref="IClusterNode"/> instances. Optimized to be low-lock
-    /// for the common operation <see cref="TryGet"/>, but uses locks for Add and Remove operations.
+    /// for the common operation <see cref="TryGet"/>, but uses a lock for the operations that change it.
     /// Also monitors <see cref="IClusterNode.KeyEndPointsChanged"/> to update the lookup dictionary.
     /// </summary>
     internal class BucketNodeList : IEnumerable<IClusterNode>
@@ -98,38 +98,6 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Removes a node from the collection, if any.
-        /// </summary>
-        /// <param name="endPoint"><see cref="IPEndPoint"/> of the node to remove.</param>
-        /// <param name="bucketName">The name of the owner of the <see cref="IClusterNode"/>."></param>
-        /// <param name="removedNode">Node which was removed, if any.</param>
-        /// <returns>True if the node was removed.</returns>
-        public bool Remove(HostEndpointWithPort endPoint, string bucketName, [NotNullWhen(true)] out IClusterNode? removedNode)
-        {
-            lock (_syncObj)
-            {
-                if (_lookupDictionary.TryRemove(endPoint, out removedNode))
-                {
-                    //remove all nodes for the endpoint as multiple buckets may exist
-                    var numberRemoved = _nodes.RemoveWhere(x => x.EndPoint.Equals(endPoint) && x.Owner.Name == bucketName);
-
-                    removedNode.KeyEndPointsChanged -= OnKeyEndPointsChanged;
-
-                    foreach (var additionalEndPoint in removedNode.KeyEndPoints)
-                    {
-                        // Also remove other keys referencing this endpoint
-                        _lookupDictionary.TryRemove(additionalEndPoint, out _);
-                    }
-
-                    return true;
-                }
-
-                removedNode = null;
-                return false;
-            }
-        }
-
-        /// <summary>
         /// Makes the collection hold the nodes given, and only those.
         /// </summary>
         /// <param name="nodes">The new set of nodes.</param>
@@ -193,27 +161,6 @@ namespace Couchbase.Core
                         }
                     }
                 }
-            }
-        }
-
-        public IList<IClusterNode> Clear(IBucket bucket)
-        {
-            lock (_syncObj)
-            {
-                var removed = new List<IClusterNode>(_nodes.Where(x=>x.Owner == bucket));
-
-                _nodes.RemoveWhere(x => x.Owner == bucket);
-                foreach (var clusterNode in removed.Where(clusterNode => _lookupDictionary.TryRemove(clusterNode.EndPoint, out _)))
-                {
-                    clusterNode.Dispose();
-                }
-
-                foreach (var removedNode in removed)
-                {
-                    removedNode.KeyEndPointsChanged -= OnKeyEndPointsChanged;
-                }
-
-                return removed;
             }
         }
 

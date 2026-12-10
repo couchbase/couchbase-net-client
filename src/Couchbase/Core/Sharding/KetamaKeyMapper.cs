@@ -53,30 +53,6 @@ namespace Couchbase.Core.Sharding
         }
 
         /// <summary>
-        /// Not Supported: This overload is only supported by Couchbase buckets.
-        /// </summary>
-        /// <param name="key"></param>
-        /// <param name="notMyVBucket"></param>
-        /// <returns></returns>
-        public IMappedNode MapKey(string key, bool notMyVBucket)
-        {
-            ThrowHelper.ThrowNotSupportedException("This overload is only supported by Couchbase buckets.");
-            return null!; // unreachable
-        }
-
-        /// <summary>
-        /// Not Supported: This overload is only supported by Couchbase buckets.
-        /// </summary>
-        /// <param name="key"></param>
-        /// <param name="notMyVBucket"></param>
-        /// <returns></returns>
-        public IMappedNode MapKey(byte[] key, bool notMyVBucket)
-        {
-            ThrowHelper.ThrowNotSupportedException("This overload is only supported by Couchbase buckets.");
-            return null!; // unreachable
-        }
-
-        /// <summary>
         /// Finds the index of a node for a given key.
         /// </summary>
         /// <param name="key">The Key that the index belongs to.</param>

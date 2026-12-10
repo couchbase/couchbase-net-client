@@ -295,14 +295,6 @@ namespace Couchbase.Core.Configuration.Server
         public bool IsKvNode { get; private set; } = true;
 
         /// <summary>
-        /// Gets a value indicating whether this instance is index node.
-        /// </summary>
-        /// <value>
-        /// 	<c>true</c> if this instance is index node; otherwise, <c>false</c>.
-        /// </value>
-        public bool IsIndexNode => IndexHttp > 0;
-
-        /// <summary>
         /// Gets a value indicating whether this instance is query node.
         /// </summary>
         /// <value>

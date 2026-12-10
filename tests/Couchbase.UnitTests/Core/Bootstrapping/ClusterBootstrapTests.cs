@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using Couchbase.Core;
+using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.DI;
+using Couchbase.Core.Exceptions.KeyValue;
+using Couchbase.Core.IO.Connections;
+using Couchbase.Core.IO.Operations;
+using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.Utils;
+using Moq;
+using Xunit;
+using Xunit.Abstractions;
+using static Couchbase.UnitTests.Core.ClusterContextTestHelpers;
+
+namespace Couchbase.UnitTests.Core.Bootstrapping
+{
+    [Collection("ClusterContext")]
+    public class ClusterBootstrapTests
+    {
+        private readonly ITestOutputHelper _output;
+
+        public ClusterBootstrapTests(ITestOutputHelper output)
+        {
+            _output = output;
+        }
+
+        [Fact]
+        public async Task Bootstrap_Uses_Random_Seed_Nodes()
+        {
+            // set up a mock that records which node was chosen, then immediately faults
+            ConcurrentDictionary<string, int> chosenNodes = new();
+            var nodeFactoryMock = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            nodeFactoryMock.Setup(f =>
+                    f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort host, CancellationToken token) =>
+                {
+                    chosenNodes.AddOrUpdate(host.Host,
+                        addValueFactory: s => 0,
+                        updateValueFactory: (s, count) => count + 1);
+                    throw new CouchbaseException(new KeyValueErrorContext()
+                    {
+                        Status = ResponseStatus.BucketNotConnected
+                    }, "break early");
+                    // return Task.FromResult(CreateMockedNode(host.Host, host.Port));
+                });
+            var options = new ClusterOptions().WithConnectionString("couchbase://node1,node2,node3?random_seed_nodes=true").WithPasswordAuthentication("username", "password");
+            options.EnableDnsSrvResolution = false;
+            options.AddClusterService<IClusterNodeFactory>(nodeFactoryMock.Object);
+            using var cts = new CancellationTokenSource();
+            var context = new ClusterContext(cts, options);
+
+            // call bootstrap enough times for random behavior to become apparent.
+            for (int i = 0; i < 100; i++)
+            {
+                try
+                {
+                    await context.BootstrapGlobalAsync();
+                }
+                catch
+                { }
+            }
+
+            foreach (var kvp in chosenNodes)
+            {
+                _output.WriteLine($"{kvp.Key} = {kvp.Value}");
+            }
+
+            // if nodes are being chosen randomly, there should be more than one entry in the "chosenNodes" list.
+            // before fixing the issue, only "node1" was chosen.
+            Assert.NotEmpty(chosenNodes);
+            Assert.InRange(chosenNodes.Count, 2, 3);
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_Shared_Host_Creates_A_Node_Per_Map_Node()
+        {
+            var config = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true), DockerNode(3, search: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), config);
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, seed.Object)));
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            AssertNodePerMapNode(context, config);
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            Assert.Equal(DockerHost(0), seed.Object.NodesAdapter.CanonicalHostname);
+            Assert.Equal(3, created.Count);
+        }
+
+        // On Capella Private Link every node has the external host of the endpoint. The seed port 11207
+        // leads to any node, and each node has its own K/V port from 11208.
+        [Fact]
+        public async Task BootstrapGlobal_Seed_That_Matches_No_Map_Node_Is_Removed()
+        {
+            const string privateEndpoint = "private-endpoint.ui0cn1dkh45zmrb.cloud.couchbase.com";
+            var config = ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
+                InternalSerializationContext.Default.BucketConfig);
+            var seed = SeedNode(new HostEndpointWithPort(privateEndpoint, 11207), config);
+            var created = new List<IClusterNode>();
+            var options = new ClusterOptions().WithConnectionString($"couchbases://{privateEndpoint}")
+                .WithPasswordAuthentication("username", "password");
+            options.EnableDnsSrvResolution = false;
+            options.AddClusterService(NodeFactory(created, seed.Object));
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            AssertNodePerMapNode(context, config);
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Once);
+            Assert.Equal(3, created.Count);
+        }
+
+        // The seed is the second map node. The first map node joins with no wait, and no second node is created on the
+        // seed's host.
+        [Fact]
+        public async Task BootstrapGlobal_Seed_Of_A_Later_Map_Node_Is_Kept_And_Gets_No_Second_Node()
+        {
+            var config = DockerConfig(1, DockerNode(1, kv: true), DockerNode(0, kv: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), config);
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, seed.Object)));
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            AssertNodePerMapNode(context, config);
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Never);
+            Assert.Equal(DockerKvPort(1), Assert.Single(created).EndPoint.Port);
+        }
+
+        // The pool of a seed keeps reconnecting until it is disposed, so a seed whose config fetch fails is disposed
+        // before the bootstrap tries the next one. A server before 6.5 keeps its seed, see
+        // BootstrapGlobal_With_No_Cluster_Config_Does_Not_Start_The_Cluster_Config_Refresher.
+        [Fact]
+        public async Task BootstrapGlobal_Seed_Whose_Fetch_Fails_Is_Disposed()
+        {
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort("localhost", DockerKvPort(0)));
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new SocketException((int)SocketError.ConnectionReset));
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory([], seed.Object)));
+
+            var error = await Assert.ThrowsAsync<AggregateException>(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            Assert.IsType<SocketException>(Assert.Single(error.InnerExceptions));
+            seed.Verify(node => node.Dispose(), Times.Once);
+            Assert.Empty(context.Nodes);
+        }
+
+        // A DNS SRV rebootstrap runs the bootstrap again while the context holds the cluster nodes. A node that the new
+        // config lists stays, so it keeps its connection, and the new seed on its host is closed.
+        [Fact]
+        public async Task BootstrapGlobal_Again_Keeps_The_Nodes_Of_The_Map_And_Closes_The_New_Seed()
+        {
+            var config = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), config);
+            var created = new List<IClusterNode>();
+            var factory = NodeFactory(created, seed.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(factory));
+            await AssertCompleted(context.BootstrapGlobalAsync());
+            var nodes = context.Nodes.ToList();
+            var newer = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            var secondSeed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), newer);
+            Mock.Get(factory).Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(secondSeed.Object);
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            AssertNodePerMapNode(context, newer);
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            Assert.All(context.Nodes, node => Assert.Contains(node, nodes));
+            secondSeed.Verify(node => node.Dispose(), Times.Once);
+            seed.Verify(node => node.Dispose(), Times.Never);
+            Assert.Equal(2, created.Count);
+        }
+
+        // NCBC-4423. A rebootstrap runs while the node at the seed's entry still awaits its first connection. That node
+        // has no connection to keep, so the connected seed takes its place.
+        [Fact]
+        public async Task BootstrapGlobal_Again_Replaces_A_Node_That_Never_Connected_With_The_Seed()
+        {
+            var config = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), DockerConfig(2,
+                DockerNode(0, kv: true), DockerNode(1, kv: true)));
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, seed.Object)));
+            var awaiting = new Mock<IConnectionPool>();
+            awaiting.SetupGet(p => p.IsAwaitingFirstConnection).Returns(true);
+            awaiting.SetupGet(p => p.HasFailedFirstConnect).Returns(true);
+            var nodes = AddGlobalNodes(context, config, endPoint => endPoint.Port == DockerKvPort(0) ? awaiting.Object : null);
+            var neverConnected = nodes.Single(node => node.EndPoint.Port == DockerKvPort(0));
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, neverConnected));
+            Assert.True(neverConnected.IsDead);
+            seed.Verify(node => node.Dispose(), Times.Never);
+            Assert.Equal(DockerHost(0), seed.Object.NodesAdapter.CanonicalHostname);
+            Assert.Contains(context.Nodes, node => ReferenceEquals(node, nodes.Single(n => n.EndPoint.Port == DockerKvPort(1))));
+            Assert.Empty(created);
+        }
+
+        // The DNS SRV record gives the external address of node 0, so the seed has the endpoint of its entry. With
+        // alternate addresses the bootstrap still closes the seed after the first config and creates every node.
+        [Fact]
+        public async Task BootstrapGlobal_DnsSrv_With_Alternate_Addresses_Closes_The_Seed_And_Creates_Every_Node()
+        {
+            var config = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), config);
+            var created = new List<IClusterNode>();
+            var dnsResolver = new Mock<IDnsResolver>();
+            dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new HostEndpoint("localhost", DockerKvPort(0))]);
+            var options = new ClusterOptions().WithConnectionString("couchbase://example.com")
+                .WithPasswordAuthentication("username", "password");
+            options.NetworkResolution = NetworkResolution.External;
+            options.AddClusterService(NodeFactory(created, seed.Object));
+            options.AddClusterService(dnsResolver.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.True(context.ClusterOptions.ConnectionStringValue.IsDnsSrv);
+            Assert.True(context.GlobalConfig.UseAlternateAddresses);
+            AssertNodePerMapNode(context, config);
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, seed.Object));
+            seed.Verify(node => node.Dispose(), Times.Once);
+            Assert.Equal(2, created.Count);
+        }
+
+        // Dispose can run while the seed fetches the config. The seed is connected, so the bootstrap closes it.
+        [Fact]
+        public async Task BootstrapGlobal_ContextDisposedDuringTheSeedFetch_ClosesTheSeed()
+        {
+            var config = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
+            ClusterContext context = null;
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort(PlainHost(0), 11210));
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Returns(() =>
+                {
+                    context.Dispose();
+                    return Task.FromResult(config);
+                });
+            var created = new List<IClusterNode>();
+            var options = PlainOptions(NodeFactory(created, seed.Object));
+            options.EnableDnsSrvResolution = false;
+            context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            seed.Verify(node => node.Dispose(), Times.Once);
+            Assert.Empty(context.Nodes);
+            Assert.Empty(created);
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_Starts_The_Cluster_Config_Refresher()
+        {
+            var config = DockerConfig(1, DockerNode(0, kv: true));
+            var seed = SeedNode(new HostEndpointWithPort("localhost", DockerKvPort(0)), config);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(new List<IClusterNode>(), seed.Object)));
+            context.Start();
+            Assert.False(context.GlobalConfigRefresher.IsStarted);
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.True(context.GlobalConfigRefresher.IsStarted);
+        }
+
+        // A server before 6.5 has no cluster config.
+        [Fact]
+        public async Task BootstrapGlobal_With_No_Cluster_Config_Does_Not_Start_The_Cluster_Config_Refresher()
+        {
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort("localhost", DockerKvPort(0)));
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new CouchbaseException(new KeyValueErrorContext { Status = ResponseStatus.BucketNotConnected }));
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(new List<IClusterNode>(), seed.Object)));
+            context.Start();
+
+            await AssertCompleted(context.BootstrapGlobalAsync());
+
+            Assert.Null(context.GlobalConfig);
+            Assert.Contains(seed.Object, context.Nodes);
+            Assert.False(context.GlobalConfigRefresher.IsStarted);
+        }
+
+        // A DNS SRV move can reach a cluster with lower revisions. The bootstrap replaces the cluster view.
+        [Fact]
+        public async Task BootstrapGlobal_To_Lower_Revisions_Lets_Bucket_Configs_Remove_Nodes_Again()
+        {
+            var clusterConfig = DockerConfig(100, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                DockerNode(2, query: true));
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort("localhost", DockerKvPort(0)));
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => clusterConfig);
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(created, seed.Object)));
+            await AssertCompleted(context.BootstrapGlobalAsync());
+            context.RemoveAllNodes();
+
+            clusterConfig = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true));
+            await AssertCompleted(context.BootstrapGlobalAsync());
+            var query = Assert.Single(context.Nodes, node => node.HasQuery);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket,
+                BucketDockerConfig(3, DockerNode(0, kv: true), DockerNode(1, kv: true))));
+
+            Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, query));
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_Should_Not_Swallow_AuthenticationFailure()
+        {
+            var options = new ClusterOptions().WithConnectionString("couchbases://localhost1,localhost2").WithPasswordAuthentication("username", "password");
+            var mockNodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            mockNodeFactory.Setup(cnf => cnf.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .Throws(new AuthenticationFailureException());
+            options.AddClusterService(mockNodeFactory.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+            var ex = await Assert.ThrowsAsync<AuthenticationFailureException>(() => context.BootstrapGlobalAsync());
+        }
+
+        [Fact]
+        public async Task BootstrapGlobal_Should_Continue_After_AuthenticationFailureException()
+        {
+            var options = new ClusterOptions().WithConnectionString("couchbase://localhost1,localhost2?random_seed_nodes=false").WithPasswordAuthentication("username", "password");
+
+            var mockNodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Loose);
+
+            mockNodeFactory.Setup(cnf => cnf.CreateAndConnectAsync(new HostEndpointWithPort("localhost1", 11210), It.IsAny<CancellationToken>()))
+                .Throws(new AuthenticationFailureException());
+
+            var config = ResourceHelper.ReadResource(@"Documents\Configs\cluster-level-config-rev69.json",
+                InternalSerializationContext.Default.BucketConfig);
+
+            config.VBucketServerMap = new Couchbase.Core.Sharding.VBucketServerMapDto();
+
+            var mockClusterNode = new Mock<IClusterNode>();
+            mockClusterNode.Setup(cn => cn.GetClusterMap(null, null, It.IsAny<CancellationToken>())).Returns(Task.FromResult(config));
+
+            mockNodeFactory.Setup(cnf => cnf.CreateAndConnectAsync(new HostEndpointWithPort("localhost2", 11210), It.IsAny<CancellationToken>()))
+               .Returns(Task.FromResult(mockClusterNode.Object));
+
+            options.AddClusterService(mockNodeFactory.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+            await context.BootstrapGlobalAsync();
+        }
+    }
+}

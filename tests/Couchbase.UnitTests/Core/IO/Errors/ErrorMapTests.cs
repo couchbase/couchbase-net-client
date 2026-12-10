@@ -42,7 +42,7 @@ namespace Couchbase.UnitTests.Core.IO.Errors
 
             var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
             mockConnectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
                 .Returns(mockConnectionPool.Object);
 
             var node = new ClusterNode(new ClusterContext(new CancellationTokenSource(),
@@ -58,7 +58,8 @@ namespace Couchbase.UnitTests.Core.IO.Errors
                     Hostname = "127.0.0.1"
                 },
                 NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object)
+                new Mock<IOperationConfigurator>().Object,
+                new Mock<ILogger<KvConnectionInitializer>>().Object)
             {
                 ErrorMap = errorMap
             };
@@ -105,7 +106,7 @@ namespace Couchbase.UnitTests.Core.IO.Errors
 
             var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
             mockConnectionPoolFactory
-                .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+                .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
                 .Returns(mockConnectionPool.Object);
 
             var node = new ClusterNode(new ClusterContext(new CancellationTokenSource(),
@@ -121,7 +122,8 @@ namespace Couchbase.UnitTests.Core.IO.Errors
                     Hostname = "127.0.0.1"
                 },
                 NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object)
+                new Mock<IOperationConfigurator>().Object,
+                new Mock<ILogger<KvConnectionInitializer>>().Object)
             {
                 ErrorMap = errorMap
             };

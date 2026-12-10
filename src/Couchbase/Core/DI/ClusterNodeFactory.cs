@@ -22,6 +22,7 @@ namespace Couchbase.Core.DI
         private readonly ClusterContext _clusterContext;
         private readonly IConnectionPoolFactory _connectionPoolFactory;
         private readonly ILogger<ClusterNode> _logger;
+        private readonly ILogger<KvConnectionInitializer> _connectionInitializerLogger;
         private readonly ObjectPool<OperationBuilder> _operationBuilderPool;
         private readonly ISaslMechanismFactory _saslMechanismFactory;
         private readonly Redactor _redactor;
@@ -29,12 +30,13 @@ namespace Couchbase.Core.DI
         private readonly IOperationConfigurator _operationConfigurator;
 
         public ClusterNodeFactory(ClusterContext clusterContext, IConnectionPoolFactory connectionPoolFactory, ILogger<ClusterNode> logger,
-            ObjectPool<OperationBuilder> operationBuilderPool, ISaslMechanismFactory saslMechanismFactory,
+            ILogger<KvConnectionInitializer> connectionInitializerLogger, ObjectPool<OperationBuilder> operationBuilderPool, ISaslMechanismFactory saslMechanismFactory,
             Redactor redactor, IRequestTracer tracer, IOperationConfigurator operationConfigurator)
         {
             _clusterContext = clusterContext ?? throw new ArgumentNullException(nameof(clusterContext));
             _connectionPoolFactory = connectionPoolFactory ?? throw new ArgumentNullException(nameof(connectionPoolFactory));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _connectionInitializerLogger = connectionInitializerLogger ?? throw new ArgumentNullException(nameof(connectionInitializerLogger));
             _operationBuilderPool = operationBuilderPool ?? throw new ArgumentNullException(nameof(operationBuilderPool));
             _saslMechanismFactory = saslMechanismFactory ?? throw new ArgumentNullException(nameof(saslMechanismFactory));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
@@ -90,7 +92,7 @@ namespace Couchbase.Core.DI
 
             return new ClusterNode(_clusterContext, _connectionPoolFactory, _logger,
                 _operationBuilderPool, circuitBreaker, _saslMechanismFactory, _redactor, endPoint,
-                nodeAdapter, _tracer, _operationConfigurator, bucketName);
+                nodeAdapter, _tracer, _operationConfigurator, _connectionInitializerLogger, bucketName);
         }
 
         // A connection reads the owner when the server pushes a config, so the owner is set before the first connect.

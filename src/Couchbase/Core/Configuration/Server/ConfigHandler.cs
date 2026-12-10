@@ -203,16 +203,6 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        public BucketConfig Get(string bucketName)
-        {
-            throw new NotImplementedException();
-        }
-
-        public void Clear()
-        {
-            throw new NotImplementedException();
-        }
-
         public void Dispose()
         {
             _logger.LogDebug("Disposing ConfigHandler!");

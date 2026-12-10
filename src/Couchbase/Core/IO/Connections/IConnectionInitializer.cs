@@ -11,7 +11,7 @@ namespace Couchbase.Core.IO.Connections
     /// Primarily used by <see cref="IConnectionPool"/> implementations to support
     /// creating new connections as needed.
     /// </summary>
-    /// <seealso cref="ClusterNode"/>.
+    /// <seealso cref="KvConnectionInitializer"/>.
     internal interface IConnectionInitializer
     {
         /// <summary>

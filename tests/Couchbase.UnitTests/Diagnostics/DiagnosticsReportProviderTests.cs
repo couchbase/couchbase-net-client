@@ -160,7 +160,7 @@ namespace Couchbase.UnitTests.Diagnostics
             node.SetupGet(x => x.HasQuery).Returns(true);
             node.SetupGet(x => x.QueryUri).Returns(new Uri("http://node1:8093/query/service"));
             node.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node1", 8093));
-            context.AddNode(node.Object);
+            context.Topology.AddNode(node.Object);
 
             //act
 
@@ -195,7 +195,7 @@ namespace Couchbase.UnitTests.Diagnostics
                 node.SetupGet(x => x.QueryUri).Returns(new Uri("http://node1:8093/query/service"));
                 node.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node1", 11210));
                 node.SetupGet(x => x.BucketName).Returns(bucketName);
-                context.AddNode(node.Object);
+                context.Topology.AddNode(node.Object);
             }
 
             //act

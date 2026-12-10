@@ -140,9 +140,6 @@ namespace Couchbase.KeyValue
                     "This Cluster version does not support the scan operation (Only supported with Couchbase Server 7.6 and later).");
             }
 
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             var mutationTokens = options.ConsistencyTokens;
 
             // Either the options token or the token passed to the enumerator, such as by
@@ -348,9 +345,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IGetResult> GetAsync(string id, GetOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= GetOptions.Default;
 
             // TODO: Since we're actually using LookupIn for Get requests, which operation name should we use?
@@ -440,9 +434,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IExistsResult> ExistsAsync(string id, ExistsOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= ExistsOptions.Default;
 
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.GetMetaExists, options.RequestSpanValue);
@@ -471,9 +462,6 @@ namespace Couchbase.KeyValue
         {
             if (content is null) throw new InvalidArgumentException($"Parameter {nameof(content)} cannot be null.");
 
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= InsertOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.AddInsert, options.RequestSpanValue);
             using var insertOp = new Add<T>(_bucket.Name, id)
@@ -496,9 +484,6 @@ namespace Couchbase.KeyValue
         public async Task<IMutationResult> ReplaceAsync<T>(string id, T content, ReplaceOptions? options = null)
         {
             if (content is null) throw new InvalidArgumentException($"Parameter {nameof(content)} cannot be null.");
-
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
 
             options ??= ReplaceOptions.Default;
 
@@ -531,9 +516,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task RemoveAsync(string id, RemoveOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= RemoveOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.DeleteRemove, options.RequestSpanValue);
             using var removeOp = new Delete
@@ -558,9 +540,6 @@ namespace Couchbase.KeyValue
         [Obsolete("Use overload that does not have a Type parameter T.")]
         public async Task UnlockAsync<T>(string id, ulong cas, UnlockOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= UnlockOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.Unlock, options.RequestSpanValue);
             using var unlockOp = new Unlock
@@ -577,9 +556,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task UnlockAsync(string id, ulong cas, UnlockOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= UnlockOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.Unlock);
             using var unlockOp = new Unlock
@@ -607,9 +583,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IMutationResult?> TouchWithCasAsync(string id, TimeSpan expiry, TouchOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= TouchOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.Touch, options.RequestSpanValue);
             using var touchOp = new Touch
@@ -635,9 +608,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IGetResult> GetAndTouchAsync(string id, TimeSpan expiry, GetAndTouchOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= GetAndTouchOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.GetAndTouch, options.RequestSpanValue);
             using var getAndTouchOp = new GetT<byte[]>(_bucket.Name, id)
@@ -665,9 +635,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IGetResult> GetAndLockAsync(string id, TimeSpan lockTime, GetAndLockOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= GetAndLockOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.GetAndLock, options.RequestSpanValue);
             using var getAndLockOp = new GetL<byte[]>
@@ -697,9 +664,6 @@ namespace Couchbase.KeyValue
         public async Task<IMutationResult> UpsertAsync<T>(string id, T content, UpsertOptions? options = null)
         {
             if (content is null) throw new InvalidArgumentException($"Parameter {nameof(content)} cannot be null.");
-
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
 
             options ??= UpsertOptions.Default;
 
@@ -733,8 +697,6 @@ namespace Couchbase.KeyValue
         public async Task<ILookupInResult> LookupInAsync(string id, IEnumerable<LookupInSpec> specs,
             LookupInOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
             var opts = options?.AsReadOnly() ?? LookupInOptions.DefaultReadOnly;
 
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.LookupIn, opts.RequestSpan);
@@ -752,8 +714,6 @@ namespace Couchbase.KeyValue
             LookupInAnyReplicaOptions? options = null)
         {
             _bucket.AssertCap(BucketCapabilities.SUBDOC_REPLICA_READ);
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
             var opts = options?.AsReadOnly() ?? LookupInAnyReplicaOptions.DefaultReadOnly;
 
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.LookupInAnyReplica, opts.RequestSpan);
@@ -788,9 +748,6 @@ namespace Couchbase.KeyValue
             // The stream below only runs once enumerated, so anything that must fail at the call site
             // like LookupInAnyReplica does is resolved here. The key is mapped once and handed over.
             _bucket.AssertCap(BucketCapabilities.SUBDOC_REPLICA_READ);
-
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
 
             var opts = options?.AsReadOnly() ?? LookupInAllReplicasOptions.DefaultReadOnly;
             var snapshot = _bucket.ConfigSnapshot;
@@ -894,9 +851,6 @@ namespace Couchbase.KeyValue
         private async Task<MultiLookup<byte[]>> ExecuteLookupIn(string id, IEnumerable<LookupInSpec> specs,
             LookupInOptions.ReadOnly options, IRequestSpan span)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             //add the virtual xattr attribute to get the doc expiration time
             if (options.Expiry)
             {
@@ -956,9 +910,6 @@ namespace Couchbase.KeyValue
         public async Task<IMutateInResult> MutateInAsync(string id, IEnumerable<MutateInSpec> specs,
             MutateInOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= MutateInOptions.Default;
 
             //Reality check for preserveTtl server support
@@ -1055,9 +1006,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IMutationResult> AppendAsync(string id, byte[] value, AppendOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= AppendOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.Append, options.RequestSpanValue);
             using var op = new Append<byte[]>(_bucket.Name, id)
@@ -1079,9 +1027,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IMutationResult> PrependAsync(string id, byte[] value, PrependOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= PrependOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.Prepend, options.RequestSpanValue);
             using var op = new Prepend<byte[]>(_bucket.Name, id)
@@ -1103,9 +1048,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<ICounterResult> IncrementAsync(string id, IncrementOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= IncrementOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.Increment, options.RequestSpanValue);
             using var op = new Increment(_bucket.Name, id)
@@ -1128,9 +1070,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<ICounterResult> DecrementAsync(string id, DecrementOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= DecrementOptions.Default;
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.Decrement, options.RequestSpanValue);
             using var op = new Decrement(_bucket.Name, id)
@@ -1153,9 +1092,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IGetReplicaResult> GetAnyReplicaAsync(string id, GetAnyReplicaOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= GetAnyReplicaOptions.Default;
 
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.GetAnyReplica, options.RequestSpanValue);
@@ -1183,8 +1119,6 @@ namespace Couchbase.KeyValue
         /// <inheritdoc />
         public async Task<IGetReplicaResult> GetReplicaAsync(string id, GetReplicaStrategy strategy, GetReplicaOptions? options = null)
         {
-            _bucket.ThrowIfBootStrapFailed();
-
             if (strategy is null) throw new InvalidArgumentException($"Parameter {nameof(strategy)} cannot be null.");
 
             options ??= GetReplicaOptions.Default;
@@ -1286,9 +1220,6 @@ namespace Couchbase.KeyValue
         public IEnumerable<Task<IGetReplicaResult>> GetAllReplicasAsync(string id,
             GetAllReplicasOptions? options = null)
         {
-            //sanity check for deferred bootstrapping errors
-            _bucket.ThrowIfBootStrapFailed();
-
             options ??= GetAllReplicasOptions.Default;
 
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.Kv.GetAllReplicas, options.RequestSpanValue);
@@ -1307,8 +1238,6 @@ namespace Couchbase.KeyValue
         {
             // The stream below only runs once enumerated, so anything that must fail at the call site
             // is resolved here, as LookupInAllReplicasAsync does.
-            _bucket.ThrowIfBootStrapFailed();
-
             var opts = options?.AsReadOnly() ?? GetAllReplicasOptions.DefaultReadOnly;
             var snapshot = _bucket.ConfigSnapshot;
             var vBucket = VBucketForReplicas(snapshot, id);

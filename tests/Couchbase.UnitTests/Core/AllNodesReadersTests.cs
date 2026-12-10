@@ -6,7 +6,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -539,13 +538,11 @@ public class AllNodesReadersTests
     {
         var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
         OneBucketClient.Configure(options);
-        var context = new ClusterContext(new CancellationTokenSource(), options)
+        var context = new ClusterContext(new CancellationTokenSource(), options);
+        context.Topology.GlobalConfig = new BucketConfig
         {
-            GlobalConfig = new BucketConfig
-            {
-                Name = BucketConfig.GlobalBucketName,
-                NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210, Capi = 8092 } }]
-            }
+            Name = BucketConfig.GlobalBucketName,
+            NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210, Capi = 8092 } }]
         };
 
         node = new Mock<IClusterNode>();
@@ -553,7 +550,7 @@ public class AllNodesReadersTests
         node.SetupGet(x => x.HasKv).Returns(true);
         node.SetupGet(x => x.HasViews).Returns(true);
         node.SetupGet(x => x.ConnectionPool).Returns(new Mock<IConnectionPool>().Object);
-        context.AddNode(node.Object);
+        context.Topology.AddNode(node.Object);
         return context;
     }
 
@@ -576,7 +573,7 @@ public class AllNodesReadersTests
         internal OneBucketClient(ClusterContext context, string? hostWithoutFeatures)
         {
             Context = context;
-            context.GlobalConfig = Config(BucketConfig.GlobalBucketName, withQueryHost: true);
+            context.Topology.GlobalConfig = Config(BucketConfig.GlobalBucketName, withQueryHost: true);
 
             Bucket = new CouchbaseBucket(BucketName,
                 context,
@@ -585,7 +582,6 @@ public class AllNodesReadersTests
                 new Mock<IVBucketKeyMapperFactory>().Object,
                 new Mock<ILogger<CouchbaseBucket>>().Object,
                 new Redactor(RedactionLevel.None),
-                new Mock<IBootstrapperFactory>().Object,
                 NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
@@ -598,7 +594,7 @@ public class AllNodesReadersTests
             }
 
             QueryNode = CreateNode(QueryHost, hasKv: false, connectionAddress: null, AllFeatures);
-            context.AddNode(QueryNode.Object);
+            context.Topology.AddNode(QueryNode.Object);
 
             context.RegisterBucket(Bucket);
             BucketRemotes = Remotes(BucketNodes.Values);
@@ -672,7 +668,7 @@ public class AllNodesReadersTests
         public Mock<IClusterNode> AddClusterNode(string host, bool hasKv)
         {
             var node = CreateNode(host, hasKv, connectionAddress: null, AllFeatures);
-            Context.AddNode(node.Object);
+            Context.Topology.AddNode(node.Object);
             return node;
         }
 
@@ -683,7 +679,7 @@ public class AllNodesReadersTests
         {
             var address = new IPEndPoint(IPAddress.Parse($"10.0.0.{index + 1}"), 11210);
             var clusterNode = CreateNode(host, hasKv: true, address, features);
-            Context.AddNode(clusterNode.Object);
+            Context.Topology.AddNode(clusterNode.Object);
             KvNodes.Add(clusterNode);
             ClusterNodes[host] = clusterNode;
 

@@ -462,7 +462,7 @@ public class ClusterNodeReauthenticationTests
 
         var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
         mockConnectionPoolFactory
-            .Setup(m => m.Create(It.IsAny<ClusterNode>()))
+            .Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>()))
             .Returns(connectionPool);
 
         var node = new ClusterNode(
@@ -476,7 +476,8 @@ public class ClusterNodeReauthenticationTests
             endPoint: new HostEndpointWithPort("localhost", 11210),
             nodeAdapter: new NodeAdapter { Hostname = "localhost" },
             tracer: new NoopRequestTracer(),
-            operationConfigurator: new Mock<IOperationConfigurator>().Object);
+            operationConfigurator: new Mock<IOperationConfigurator>().Object,
+            connectionInitializerLogger: new Logger<KvConnectionInitializer>(loggerFactory));
 
         return node;
     }

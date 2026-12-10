@@ -58,6 +58,22 @@ namespace Couchbase.Core.Diagnostics.Tracing
             return span;
         }
 
+        /// <summary>
+        /// Starts the root span of a KV operation that the SDK sends on its own, such as a Hello or GetManifest.
+        /// </summary>
+        internal static IRequestSpan KvRootSpan(this IRequestTracer tracer, string operation)
+        {
+            var span = tracer.RequestSpan(operation);
+            if (span.CanWrite)
+            {
+                span.SetAttribute(OuterRequestSpans.Attributes.System.Key, OuterRequestSpans.Attributes.System.Value);
+                span.SetAttribute(OuterRequestSpans.Attributes.Service, OuterRequestSpans.ServiceSpan.Kv.Name);
+                span.SetAttribute(OuterRequestSpans.Attributes.Operation, operation);
+            }
+
+            return span;
+        }
+
         internal static IRequestSpan WithOperationId(this IRequestSpan span, IOperation operation)
         {
             if (span.CanWrite)

@@ -227,7 +227,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
         clock.Advance(pollInterval);
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(expectedLookups, dnsLookups.Count);
     }
@@ -264,7 +264,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         clock.Advance(pollInterval);
         await fetches.WaitForAsync(1).WaitAsync(Deadline);
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(0, dnsLookups.Count);
     }
@@ -296,7 +296,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
             .Returns(() => Task.FromResult(served));
         nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(node.Object);
-        context.GlobalConfig = Version(99);
+        context.Topology.GlobalConfig = Version(99);
         var refresher = context.GlobalConfigRefresher;
         refresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -373,7 +373,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(ConfigRefresher.InitialNullConfigRetryDelay).WaitAsync(Deadline);
         clock.Advance(ConfigRefresher.InitialNullConfigRetryDelay);
         await clock.WaitForSleepAsync(ConfigRefresher.GetNullConfigRetryDelay(1)).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         foreach (var node in nodes)
         {
@@ -409,7 +409,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
         clock.Advance(pollInterval);
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         failing.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Once);
@@ -504,7 +504,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         clock.Advance(ConfigRefresher.InitialNullConfigRetryDelay);
         // Reaching the next retry sleep means the second pass ran to completion.
         await clock.WaitForSleepAsync(ConfigRefresher.GetNullConfigRetryDelay(1)).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         foreach (var node in nodes)
         {
@@ -536,7 +536,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         refresher.RequestRefresh(new ConfigVersion(1, 3));
         // The pass ran to its end, since it waits to ask again for the pushed version.
         await clock.WaitForSleepAsync(ConfigRefresher.InitialNullConfigRetryDelay).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         behind.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Once);
@@ -560,12 +560,12 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         for (var pass = 1; pass <= 3; pass++)
         {
             await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
             clock.Advance(pollInterval);
             await dnsLookups.WaitForAsync(pass).WaitAsync(Deadline);
         }
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(3, dnsLookups.Count);
         VerifyNotAsked(nodes);
@@ -594,7 +594,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         clock.Advance(interval);
         await dnsLookups.WaitForAsync(1).WaitAsync(Deadline);
         await clock.WaitForSleepAsync(interval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(1, dnsLookups.Count);
         VerifyNotAsked(nodes);
@@ -621,7 +621,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         // A wake up with nothing due goes back to sleep with no due time.
         refresher.Reschedule();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(2, clock.TimersCreated);
         Assert.Equal(0, dnsLookups.Count);
@@ -650,7 +650,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         clock.Advance(pollInterval);
         await dnsLookups.WaitForAsync(1).WaitAsync(Deadline);
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         connected = true;
         clock.Advance(pollInterval);
@@ -685,7 +685,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         }
         // Reaching the next sleep means the third pass ran to completion.
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(0, dnsLookups.Count);
         VerifyNotAsked(nodes);
@@ -729,12 +729,12 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         var config = Version(1);
         config.NodesExt = [new NodesExt { Hostname = "host1", Services = new Services { Kv = 11210 } }];
         config.SetEffectiveNetworkResolution(context.ClusterOptions);
-        context.UpdateClusterNodesConfig(config, replace: true);
-        await context.AddBootstrapNodesAsync(null!, CancellationToken.None).WaitAsync(Deadline);
+        context.Topology.UpdateClusterNodesConfig(config, replace: true);
+        await context.Topology.AddBootstrapNodesAsync(null!, CancellationToken.None).WaitAsync(Deadline);
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
         clock.Advance(pollInterval);
         await dnsLookups.WaitForAsync(1).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Single(created);
         VerifyNotAsked(created);
@@ -759,12 +759,12 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         for (var pass = 1; pass <= 2; pass++)
         {
             await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
             clock.Advance(pollInterval);
             await dnsLookups.WaitForAsync(pass).WaitAsync(Deadline);
         }
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         // One loop sleep before each pass and one after the last.
         Assert.Equal(3, clock.TimersCreated);
@@ -869,7 +869,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         clock.Advance(pollInterval);
         // Reaching the next sleep means the pass ran to completion.
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
         return (context, dnsLookups, fetches);
     }
 
@@ -919,7 +919,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         node.SetupGet(x => x.ServerFeatures)
             .Returns(new ServerFeatureSet([ServerFeatures.ClustermapChangeNotificationBrief]));
         node.SetupProperty(x => x.Owner, owner);
-        context.AddNode(node.Object);
+        context.Topology.AddNode(node.Object);
         return node;
     }
 

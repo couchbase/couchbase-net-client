@@ -79,20 +79,6 @@ namespace Couchbase.Core.Sharding
             return _vBuckets[GetIndex(key)];
         }
 
-        public IMappedNode MapKey(string key, bool notMyVBucket)
-        {
-            //its a retry
-            if (notMyVBucket && HasForwardMap())
-            {
-                //use the fast-forward map
-                var index = GetIndex(key);
-                return _vForwardBuckets[index];
-            }
-
-            //use the vbucket map
-            return MapKey(key);
-        }
-
         /// <summary>
         /// Maps a given Key to it's node in a Couchbase Cluster.
         /// </summary>
@@ -101,25 +87,6 @@ namespace Couchbase.Core.Sharding
         public IMappedNode MapKey(byte[] key)
         {
             return _vBuckets[GetIndex(key)];
-        }
-
-        public IMappedNode MapKey(byte[] key, bool notMyVBucket)
-        {
-            //its a retry
-            if (notMyVBucket && HasForwardMap())
-            {
-                //use the fast-forward map
-                var index = GetIndex(key);
-                return _vForwardBuckets[index];
-            }
-
-            //use the vbucket map
-            return MapKey(key);
-        }
-
-        bool HasForwardMap()
-        {
-            return _vForwardBuckets.Count > 0;
         }
 
         public short GetIndex(string key) => VBucketMapper.GetVBucketId(key, _mask);

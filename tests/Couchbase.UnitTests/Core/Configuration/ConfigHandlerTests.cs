@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
@@ -223,24 +222,6 @@ namespace Couchbase.UnitTests.Core.Configuration
             });
         }
 
-        [Fact]
-        public void Get_When_Bucket_Not_Subscribed_Throw_BucketMissingException()
-        {
-            //arrange
-            var mutex = new SemaphoreSlim(0, 1);
-            var bucket = new FakeBucket(_output, mutex);
-
-            var httpStreamingConfigListenerFactory = CreateHttpStreamingConfigListenerFactoryMock(bucket, out ClusterContext context);
-            using var handler = new ConfigHandler(context, httpStreamingConfigListenerFactory.Object,
-                new Mock<ILogger<ConfigHandler>>().Object);
-
-            handler.Start();
-            handler.Subscribe(bucket);
-
-            //act/assert
-            Assert.Throws<NotImplementedException>(() => handler.Get("default"));
-        }
-
         // Bounds each wait, so a regression fails instead of hanging.
         private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
@@ -378,7 +359,6 @@ namespace Couchbase.UnitTests.Core.Configuration
             public FakeBucket(ITestOutputHelper output, SemaphoreSlim eventSlim)
                 : base("default", new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")), new Mock<IScopeFactory>().Object,
                     new Mock<IRetryOrchestrator>().Object, new Mock<ILogger>().Object, new Redactor(RedactionLevel.None),
-                    new Mock<IBootstrapperFactory>().Object,
                     NoopRequestTracer.Instance,
                     new Mock<IOperationConfigurator>().Object,
                     new BestEffortRetryStrategy(),

@@ -286,7 +286,7 @@ namespace Couchbase.UnitTests.Core
             using var context = CreateContext();
             var pool = new Mock<IConnectionPool>();
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
             var factory = CreateFactory(context, poolFactory.Object, new CapturingLogger());
 
             using var node = factory.CreateClusterNode(new HostEndpointWithPort("query", 0),
@@ -307,7 +307,7 @@ namespace Couchbase.UnitTests.Core
             pool.Setup(p => p.InitializeAsync(It.IsAny<CancellationToken>()))
                 .Returns(() => Task.Run(() => seen.TrySetResult(callerValue.Value)));
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool.Object);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool.Object);
             var factory = CreateFactory(context, poolFactory.Object, new CapturingLogger());
 
             callerValue.Value = "caller";
@@ -399,9 +399,9 @@ namespace Couchbase.UnitTests.Core
         {
             using var context = CreateContext();
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(new Mock<IConnectionPool>().Object);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(new Mock<IConnectionPool>().Object);
             using var node = CreateNode(context, poolFactory.Object, bucketName: null);
-            context.AddNode(node);
+            context.Topology.AddNode(node);
             Assert.False(context.SupportsPreserveTtl);
 
             var connection = new Mock<IConnection>();
@@ -419,7 +419,7 @@ namespace Couchbase.UnitTests.Core
                 });
 
             await Assert.ThrowsAnyAsync<Exception>(() =>
-                ((IConnectionInitializer)node).InitializeConnectionAsync(connection.Object, default).WaitAsync(Deadline));
+                node.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default).WaitAsync(Deadline));
 
             Assert.True(context.SupportsPreserveTtl);
             Assert.True(context.SupportsBinaryXattr);
@@ -508,7 +508,7 @@ namespace Couchbase.UnitTests.Core
             pool.MinimumSize = 1;
             pool.MaximumSize = 1;
             var poolFactory = new Mock<IConnectionPoolFactory>();
-            poolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(pool);
+            poolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(pool);
             var factory = CreateFactory(context, poolFactory.Object, new CapturingLogger());
 
             using var node = factory.CreateClusterNode(EndPoint, KvAdapter());
@@ -570,11 +570,12 @@ namespace Couchbase.UnitTests.Core
                 new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 new CircuitBreaker(TimeProvider.System, new CircuitBreakerConfiguration { Enabled = false }),
                 new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None), EndPoint, KvAdapter(),
-                NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object, bucketName);
+                NoopRequestTracer.Instance, new Mock<IOperationConfigurator>().Object,
+                NullLogger<KvConnectionInitializer>.Instance, bucketName);
 
         private static ClusterNodeFactory CreateFactory(ClusterContext context, IConnectionPoolFactory poolFactory,
-            ILogger<ClusterNode> logger) =>
-            new(context, poolFactory, logger, new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
+            CapturingLogger logger) =>
+            new(context, poolFactory, logger, logger, new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 new Mock<ISaslMechanismFactory>().Object, new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object);
 
@@ -694,9 +695,9 @@ namespace Couchbase.UnitTests.Core
         }
 
         /// <summary>
-        /// Captures the logs of a node, and of its channel pool when a test passes it there too.
+        /// Captures the logs of a node and of its connection initializer, and of its channel pool when a test passes it there too.
         /// </summary>
-        private sealed class CapturingLogger : ILogger<ClusterNode>, ILogger<ChannelConnectionPool>
+        private sealed class CapturingLogger : ILogger<ClusterNode>, ILogger<KvConnectionInitializer>, ILogger<ChannelConnectionPool>
         {
             private readonly ConcurrentQueue<(LogLevel Level, string Message, TaskCompletionSource<bool> Signal)> _waiters = new();
 

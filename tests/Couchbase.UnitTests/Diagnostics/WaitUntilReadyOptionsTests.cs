@@ -78,10 +78,8 @@ namespace Couchbase.UnitTests.Diagnostics
             //arrange
 
             var options = new WaitUntilReadyOptions();
-            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"))
-            {
-                GlobalConfig = new BucketConfig()
-            };
+            var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
+            clusterContext.Topology.GlobalConfig = new BucketConfig();
 
             //act
             var serviceTypes = options.EffectiveServiceTypes(clusterContext).ToList();
@@ -99,9 +97,9 @@ namespace Couchbase.UnitTests.Diagnostics
 
             var options = new WaitUntilReadyOptions();
             var clusterContext = new ClusterContext(null, new  ClusterOptions().WithPasswordAuthentication("username", "password"));
-            clusterContext.AddNode(new MockClusterNode() { HasKv = true });
-            clusterContext.AddNode(new MockClusterNode() { HasKv = true, HasQuery = true });
-            clusterContext.AddNode(new MockClusterNode() { HasAnalytics = true });
+            clusterContext.Topology.AddNode(new MockClusterNode() { HasKv = true });
+            clusterContext.Topology.AddNode(new MockClusterNode() { HasKv = true, HasQuery = true });
+            clusterContext.Topology.AddNode(new MockClusterNode() { HasAnalytics = true });
 
             //act
             var serviceTypes = options.EffectiveServiceTypes(clusterContext).ToList();
@@ -148,7 +146,6 @@ namespace Couchbase.UnitTests.Diagnostics
             public ErrorMap ErrorMap { get; set; }
             public ServerFeatureSet ServerFeatures { get; }
             public IConnectionPool ConnectionPool { get; }
-            public List<Exception> Exceptions { get; set; }
             public Task HelloHello()
             {
                 throw new NotImplementedException();
@@ -158,7 +155,6 @@ namespace Couchbase.UnitTests.Diagnostics
             public DateTime? LastQueryActivity { get; }
             public DateTime? LastSearchActivity { get; }
             public DateTime? LastAnalyticsActivity { get; }
-            public DateTime? LastKvActivity { get; }
             public DateTime? LastEventingActivity { get; }
             public Task<Manifest> GetManifest()
             {

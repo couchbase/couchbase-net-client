@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -690,7 +691,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
 
             // Each rebootstrap ends before the next pass, so only the time since the last one can skip a pass.
-            await context.LastRebootstrap.WaitAsync(Deadline);
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
         }
     }
 
@@ -712,7 +713,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
 
         clock.Advance(PollInterval);
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(1, dnsLookups.Count);
     }
@@ -829,7 +830,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var bucket = new CouchbaseBucket("default", context, new Mock<IScopeFactory>().Object,
             new Mock<IRetryOrchestrator>().Object, new Mock<IVBucketKeyMapperFactory> { DefaultValue = DefaultValue.Mock }.Object,
             new Mock<ILogger<CouchbaseBucket>>().Object, new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+            NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object, new BestEffortRetryStrategy(), ServerMap(2, forward: false),
             refresherFactory.Object);
         var node = AddNode(bucket, "node-0", push: true);
@@ -845,7 +846,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var clusterNode = new Mock<IClusterNode>();
         clusterNode.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node-0", 11210));
         clusterNode.SetupProperty(x => x.NodesAdapter);
-        context.AddNode(clusterNode.Object);
+        context.Topology.AddNode(clusterNode.Object);
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
 
@@ -973,7 +974,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
         clock.Advance(PollInterval);
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
         Assert.Equal(1, dnsLookups.Count);
 
         // The bucket now exists on node-0, and the next poll fetches its config over KV.
@@ -1007,7 +1008,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         clusterNode.SetupGet(x => x.HasKv).Returns(true);
         clusterNode.SetupGet(x => x.IsAwaitingFirstConnection).Returns(true);
         clusterNode.SetupGet(x => x.HasFailedFirstConnect).Returns(true);
-        context.AddNode(clusterNode.Object);
+        context.Topology.AddNode(clusterNode.Object);
         var nodes = new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) };
         foreach (var node in nodes)
         {
@@ -1022,7 +1023,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         // A wake up with nothing due goes back to sleep with no due time.
         refresher.Reschedule();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
-        await context.LastRebootstrap.WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.True(context.IsAwaitingEveryClusterConnection());
         Assert.Equal(2, clock.TimersCreated);
@@ -1117,7 +1118,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
 
         served = NodeMap(5);
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         Assert.Equal(served.ConfigVersion, bucket.CurrentConfig!.ConfigVersion);
 
         served = Version(6);
@@ -1162,7 +1163,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
 
         served = NodeMap(5);
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         Assert.True(pushed);
         await publishes.WaitForAsync(2).WaitAsync(Deadline);
 
@@ -1182,7 +1183,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
 
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         bucket.ConfigRefresher.RequestRefresh(new ConfigVersion(1, pushedRev));
 
         // Reaching the next sleep means a pass ran after the push.
@@ -1213,7 +1214,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var retryDelay = ConfigRefresher.GetNullConfigRetryDelay(0);
         await clock.WaitForSleepAsync(retryDelay).WaitAsync(Deadline);
 
-        await context.RebootStrapAsync(bucket.Name).WaitAsync(Deadline);
+        await ReloadAsync(bucket).WaitAsync(Deadline);
         served = NodeMap(7);
         clock.Advance(retryDelay);
 
@@ -1331,6 +1332,17 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     }
 
     /// <summary>
+    /// Reloads the bucket from the hosts of the connection string, as a rebootstrap does when it has no cluster config.
+    /// </summary>
+    private static Task ReloadAsync(CouchbaseBucket bucket)
+    {
+        var context = bucket.Context;
+        var hosts = context.ClusterOptions.ConnectionStringValue!.GetBootstrapEndpoints(context.ClusterOptions.EnableTls)
+            .ToList();
+        return context.Rebootstrapper.ReloadAsync(bucket, hosts);
+    }
+
+    /// <summary>
     /// A registered Couchbase bucket with its own refresher, on the one node of <see cref="NodeMap"/>. Polling is off.
     /// </summary>
     private CouchbaseBucket CreateCouchbaseBucket(BucketConfig initialConfig, TimeProvider clock,
@@ -1359,7 +1371,6 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             new Mock<IVBucketKeyMapperFactory>().Object,
             bucketLogger ?? context.ServiceProvider.GetRequiredService<ILogger<CouchbaseBucket>>(),
             new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object,
             NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object,
             new BestEffortRetryStrategy(),
@@ -1374,7 +1385,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var clusterNode = new Mock<IClusterNode>();
         clusterNode.SetupGet(x => x.EndPoint).Returns(new HostEndpointWithPort("node-0", 11210));
         clusterNode.SetupProperty(x => x.NodesAdapter);
-        context.AddNode(clusterNode.Object);
+        context.Topology.AddNode(clusterNode.Object);
         return bucket;
     }
 
@@ -1477,7 +1488,6 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             new Mock<IRetryOrchestrator>().Object,
             new TestOutputLogger(outputHelper, nameof(BucketConfigRefresherTests)),
             new Redactor(RedactionLevel.None),
-            new Mock<IBootstrapperFactory>().Object,
             NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object,
             new BestEffortRetryStrategy(),

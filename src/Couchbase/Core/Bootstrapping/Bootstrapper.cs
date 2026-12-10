@@ -9,6 +9,10 @@ using Microsoft.Extensions.Logging;
 namespace Couchbase.Core.Bootstrapping
 {
     /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="Cluster"/> starts this loop, which asks the cluster to bootstrap again at each interval while it is
+    /// not bootstrapped. <see cref="ClusterBootstrap"/> does the bootstrap itself.
+    /// </remarks>
     internal class Bootstrapper : IBootstrapper
     {
         private readonly CancellationTokenSource _tokenSource;
