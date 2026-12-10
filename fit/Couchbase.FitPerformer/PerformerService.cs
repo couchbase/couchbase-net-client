@@ -761,51 +761,45 @@ namespace Couchbase.FitPerformer
                 }
 
                 var runId = Guid.NewGuid().ToString();
-                var cts = new CancellationTokenSource();
-                var channel = System.Threading.Channels.Channel.CreateUnbounded<Couchbase.Grpc.Protocol.Run.Result>();
+                using var metricsCts = new CancellationTokenSource();
+                var channel = System.Threading.Channels.Channel.CreateUnbounded<Couchbase.Grpc.Protocol.Run.Result>(
+                    new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
                 var config = request.Config;
                 var connection = GetClusterConnection(request.Workloads.ClusterConnectionId);
 
-                long itemsProduced = 0;
-                long itemsConsumed = 0;
-
                 // These two should not be awaited here, as we do not want them to be running on the same thread as
                 // WorkloadRunExecutor.RunWorkloads() awaited below.
-                var resultStreamingTask = Task.Run(async () => {
-                    await WorkloadStreamingThread.ConsumeResultsAsync(responseStream,
-                        config,
-                        cts.Token,
-                        channel,
-                        () => Interlocked.Increment(ref itemsConsumed));
-                }, cts.Token);
+                var resultStreamingTask = Task.Run(() => WorkloadStreamingThread.ConsumeResultsAsync(responseStream,
+                    config,
+                    context.CancellationToken,
+                    channel.Reader));
 
-                _ = Task.Run(async () => {
-                    await SystemMetricsReporter.StartReportingAsync(channel, config, cts.Token);
-                }, cts.Token);
+                _ = Task.Run(() => SystemMetricsReporter.StartReportingAsync(channel, config, metricsCts.Token));
 
-                await WorkloadRunExecutor.RunWorkloadsAsync(
-                    request.Workloads,
-                    async (x) =>
-                    {
-                        await channel.Writer.WriteAsync(x, CancellationToken.None).ConfigureAwait(false);
-                        Interlocked.Increment(ref itemsProduced);
-                    },
-                    _counters,
-                    connection,
-                    runId,
-                    _streamOwner,
-                    _spans).ConfigureAwait(false);
-
-                var breakLimit = 0; // Break condition to avoid infinite loop
-                // We don't want to cancel the Token as soon as the producer finishes since the consumer might still need to read and send the last items.
-                while (itemsConsumed < itemsProduced)
+                try
                 {
-                    if (breakLimit % 10 == 0) Serilog.Log.Debug("Items produced: {ItemsProduced}, Items consumed: {ItemsConsumed}", itemsProduced, itemsConsumed);
-                    await Task.Delay(1).ConfigureAwait(false);
-                    breakLimit++;
-                    if (breakLimit > 1000) break;
+                    // The channel is unbounded, so a write always completes at once. Nothing per result is counted or
+                    // awaited, as these run once for each operation of every workload thread.
+                    await WorkloadRunExecutor.RunWorkloadsAsync(
+                        request.Workloads,
+                        x =>
+                        {
+                            channel.Writer.TryWrite(x);
+                            return Task.CompletedTask;
+                        },
+                        _counters,
+                        connection,
+                        runId,
+                        _streamOwner,
+                        _spans).ConfigureAwait(false);
                 }
-                cts.Cancel();
+                finally
+                {
+                    // The streaming task sends what is left, then ends: no result is dropped.
+                    metricsCts.Cancel();
+                    channel.Writer.TryComplete();
+                }
+
                 await resultStreamingTask.ConfigureAwait(false);
             }
             catch (System.Exception err) {
