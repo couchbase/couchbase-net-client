@@ -9,6 +9,11 @@ namespace Couchbase.Query
     /// Interface for the results of a N1QL query.
     /// </summary>
     /// <typeparam name="T">Type of row returned by the N1QL query.</typeparam>
+    /// <remarks>
+    /// With a couchbase2:// connection, the operation's tracing span ends only when the rows have been read
+    /// to the end or this result is disposed. Dispose the result, for example with <c>using</c>, if you do
+    /// not read all the rows. With couchbase:// the span ends when the query returns.
+    /// </remarks>
     public interface IQueryResult<out T> : IDisposable, IAsyncEnumerable<T>, IServiceResult
     {
         /// <summary>

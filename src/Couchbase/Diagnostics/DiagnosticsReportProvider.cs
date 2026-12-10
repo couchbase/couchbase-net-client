@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
@@ -302,11 +301,12 @@ namespace Couchbase.Diagnostics
             response.EnsureSuccessStatusCode();
         }
 
-        private static EndpointDiagnostics CreateEndpointHealth(string? bucketName, DateTime createdAt, IConnection connection, bool ping)
+        internal static EndpointDiagnostics CreateEndpointHealth(string? bucketName, DateTime createdAt, IConnection connection, bool ping)
         {
             return new EndpointDiagnostics
             {
-                Id = connection.ConnectionId.ToString(CultureInfo.InvariantCulture),
+                // The ID sent to the server in HELLO and used in the logs, so a report entry matches both.
+                Id = connection.ContextId,
                 Type = ServiceType.KeyValue,
                 LastActivity = ping ? null : CalculateLastActivity(createdAt, DateTime.UtcNow - connection.IdleTime),
                 Remote = connection.EndPoint.ToString() ?? UnknownEndpointValue,

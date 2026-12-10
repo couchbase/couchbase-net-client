@@ -190,6 +190,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
   #region Enums
+  /// <summary>
+  /// LinkStatus describes the health state of an analytics link.
+  /// </summary>
   public enum LinkStatus {
     [pbr::OriginalName("LINK_STATUS_UNKNOWN")] Unknown = 0,
     [pbr::OriginalName("LINK_STATUS_HEALTHY")] Healthy = 1,
@@ -198,15 +201,32 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
     [pbr::OriginalName("LINK_STATUS_SUSPENDED")] Suspended = 4,
   }
 
+  /// <summary>
+  /// CouchbaseEncryptionMode controls the encryption level for
+  /// remote Couchbase cluster links.
+  /// </summary>
   public enum CouchbaseEncryptionMode {
+    /// <summary>
+    /// No encryption.
+    /// </summary>
     [pbr::OriginalName("COUCHBASE_ENCRYPTION_MODE_NONE")] None = 0,
+    /// <summary>
+    /// Encrypt password only.
+    /// </summary>
     [pbr::OriginalName("COUCHBASE_ENCRYPTION_MODE_HALF")] Half = 1,
+    /// <summary>
+    /// Full TLS encryption.
+    /// </summary>
     [pbr::OriginalName("COUCHBASE_ENCRYPTION_MODE_FULL")] Full = 2,
   }
 
   #endregion
 
   #region Messages
+  /// <summary>
+  /// CreateLinkRequest creates a new analytics link. Exactly one link type
+  /// must be specified via the oneof.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateLinkRequest : pb::IMessage<CreateLinkRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -271,6 +291,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
     /// <summary>Field number for the "analytics_scope_name" field.</summary>
     public const int AnalyticsScopeNameFieldNumber = 1;
     private string analyticsScopeName_ = "";
+    /// <summary>
+    /// The analytics scope this link belongs to.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string AnalyticsScopeName {
@@ -283,6 +306,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
     /// <summary>Field number for the "link_name" field.</summary>
     public const int LinkNameFieldNumber = 2;
     private string linkName_ = "";
+    /// <summary>
+    /// The name of the link.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string LinkName {
@@ -684,6 +710,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// CouchbaseLink connects to a remote Couchbase cluster.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class CouchbaseLink : pb::IMessage<CouchbaseLink>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1174,6 +1203,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
       }
 
+      /// <summary>
+      /// S3Link connects to an Amazon S3 data source.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class S3Link : pb::IMessage<S3Link>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1548,6 +1580,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
       }
 
+      /// <summary>
+      /// AzureBlobLink connects to an Azure Blob Storage data source.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class AzureBlobLink : pb::IMessage<AzureBlobLink>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2168,6 +2203,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
       }
 
+      /// <summary>
+      /// GcsLink connects to a Google Cloud Storage data source.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class GcsLink : pb::IMessage<GcsLink>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2385,6 +2423,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// CreateLinkResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class CreateLinkResponse : pb::IMessage<CreateLinkResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2546,6 +2587,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// GetLinkRequest retrieves a link by scope and name.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetLinkRequest : pb::IMessage<GetLinkRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2781,6 +2825,10 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// GetLinkResponse returns the link configuration with sensitive fields
+  /// (passwords, secret keys, SAS tokens) omitted for security.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetLinkResponse : pb::IMessage<GetLinkResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3184,6 +3232,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// CouchbaseLink — sensitive fields (password, client_key) are omitted.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class CouchbaseLink : pb::IMessage<CouchbaseLink>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3313,9 +3364,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
         public const int EncryptionModeFieldNumber = 6;
         private global::Couchbase.Protostellar.Admin.Analytics.V1.CouchbaseEncryptionMode encryptionMode_ = global::Couchbase.Protostellar.Admin.Analytics.V1.CouchbaseEncryptionMode.None;
         /// <summary>
-        /// client_certificate
-        /// client_key
-        /// cluster_compatibility
+        /// client_certificate — omitted
+        /// client_key — omitted
+        /// cluster_compatibility — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -3330,7 +3381,7 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
         public const int UsernameFieldNumber = 7;
         private string username_ = "";
         /// <summary>
-        /// nodes
+        /// nodes — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -3626,6 +3677,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
       }
 
+      /// <summary>
+      /// S3Link — secret_access_key and session_token are omitted.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class S3Link : pb::IMessage<S3Link>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3703,8 +3757,8 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
         private string serviceEndpoint_;
         /// <summary>
-        /// secret_access_key
-        /// session_token
+        /// secret_access_key — omitted
+        /// session_token — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -3916,6 +3970,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
       }
 
+      /// <summary>
+      /// AzureBlobLink — sensitive credential fields are omitted.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class AzureBlobLink : pb::IMessage<AzureBlobLink>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3971,7 +4028,7 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
         private string accountName_;
         /// <summary>
-        /// account_key
+        /// account_key — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -4000,8 +4057,8 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
         private string clientId_;
         /// <summary>
-        /// client_certificate
-        /// client_certificate_password
+        /// client_certificate — omitted
+        /// client_certificate_password — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -4028,7 +4085,7 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
         public const int EndpointFieldNumber = 3;
         private string endpoint_ = "";
         /// <summary>
-        /// client_secret
+        /// client_secret — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -4071,7 +4128,7 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
         private string tenantId_;
         /// <summary>
-        /// shared_access_signature
+        /// shared_access_signature — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -4331,6 +4388,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
       }
 
+      /// <summary>
+      /// GcsLink — json_credentials are omitted.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class GcsLink : pb::IMessage<GcsLink>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4393,7 +4453,7 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
         public const int EndpointFieldNumber = 2;
         private string endpoint_ = "";
         /// <summary>
-        /// json_credentials
+        /// json_credentials — omitted
         /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -4574,6 +4634,10 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// UpdateLinkRequest updates an existing link. Same structure as
+  /// CreateLinkRequest.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpdateLinkRequest : pb::IMessage<UpdateLinkRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5051,6 +5115,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// CouchbaseLink — same fields as CreateLinkRequest.CouchbaseLink.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class CouchbaseLink : pb::IMessage<CouchbaseLink>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6752,6 +6819,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// UpdateLinkResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpdateLinkResponse : pb::IMessage<UpdateLinkResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6913,6 +6983,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteLinkRequest removes an analytics link.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteLinkRequest : pb::IMessage<DeleteLinkRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7148,6 +7221,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// DeleteLinkResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DeleteLinkResponse : pb::IMessage<DeleteLinkResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7309,6 +7385,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// GetIngestionStatusRequest retrieves ingestion status for all links.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetIngestionStatusRequest : pb::IMessage<GetIngestionStatusRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7470,6 +7549,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
 
   }
 
+  /// <summary>
+  /// GetIngestionStatusResponse contains the ingestion status of all links.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetIngestionStatusResponse : pb::IMessage<GetIngestionStatusResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7660,6 +7742,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Link contains the status and ingestion state for a single link.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Link : pb::IMessage<Link>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7749,6 +7834,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
         private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State> _repeated_states_codec
             = pb::FieldCodec.ForMessage(34, global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State.Parser);
         private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State> states_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State>();
+        /// <summary>
+        /// Historical and current ingestion states.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pbc::RepeatedField<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State> States {
@@ -7961,6 +8049,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public static partial class Types {
+          /// <summary>
+          /// State represents the ingestion state at a point in time.
+          /// </summary>
           [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
           public sealed partial class State : pb::IMessage<State>
           #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -8016,6 +8107,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
             /// <summary>Field number for the "timestamp" field.</summary>
             public const int TimestampFieldNumber = 1;
             private global::Google.Protobuf.WellKnownTypes.Timestamp timestamp_;
+            /// <summary>
+            /// When this state snapshot was captured.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public global::Google.Protobuf.WellKnownTypes.Timestamp Timestamp {
@@ -8028,6 +8122,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
             /// <summary>Field number for the "progress" field.</summary>
             public const int ProgressFieldNumber = 2;
             private double progress_;
+            /// <summary>
+            /// Ingestion progress as a fraction (0.0 to 1.0).
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public double Progress {
@@ -8042,6 +8139,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
             private readonly static long TimeLagMsDefaultValue = 0L;
 
             private long timeLagMs_;
+            /// <summary>
+            /// Time lag in milliseconds behind the source.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public long TimeLagMs {
@@ -8069,6 +8169,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
             private readonly static long ItemsProcessedDefaultValue = 0L;
 
             private long itemsProcessed_;
+            /// <summary>
+            /// Number of items processed so far.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public long ItemsProcessed {
@@ -8096,6 +8199,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
             private readonly static long SeqnoAdvancesDefaultValue = 0L;
 
             private long seqnoAdvances_;
+            /// <summary>
+            /// Number of sequence number advances.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public long SeqnoAdvances {
@@ -8123,6 +8229,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
             private static readonly pb::FieldCodec<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State.Types.Scope> _repeated_scopes_codec
                 = pb::FieldCodec.ForMessage(50, global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State.Types.Scope.Parser);
             private readonly pbc::RepeatedField<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State.Types.Scope> scopes_ = new pbc::RepeatedField<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State.Types.Scope>();
+            /// <summary>
+            /// Scopes being ingested.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public pbc::RepeatedField<global::Couchbase.Protostellar.Admin.Analytics.V1.GetIngestionStatusResponse.Types.Link.Types.State.Types.Scope> Scopes {
@@ -8392,6 +8501,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public static partial class Types {
+              /// <summary>
+              /// Scope identifies a scope being ingested.
+              /// </summary>
               [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
               public sealed partial class Scope : pb::IMessage<Scope>
               #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -8619,6 +8731,9 @@ namespace Couchbase.Protostellar.Admin.Analytics.V1 {
                 [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
                 [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
                 public static partial class Types {
+                  /// <summary>
+                  /// Collection identifies a collection being ingested.
+                  /// </summary>
                   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
                   public sealed partial class Collection : pb::IMessage<Collection>
                   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE

@@ -16,7 +16,8 @@ namespace Couchbase.Diagnostics
         ServiceType Type { get; }
 
         /// <summary>
-        /// Gets the report ID.
+        /// Gets the ID of the connection, in the form the SDK sends to the server in HELLO, so that it can be
+        /// matched with the server logs.
         /// </summary>
         [JsonPropertyName("id")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

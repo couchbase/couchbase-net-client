@@ -11,6 +11,7 @@ using Couchbase.Core.IO.HTTP;
 using Couchbase.Diagnostics;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
+using Couchbase.Utils;
 using Moq;
 using Xunit;
 
@@ -281,6 +282,20 @@ namespace Couchbase.UnitTests.Diagnostics
             node.SetupGet(x => x.NodesAdapter).Returns(new NodeAdapter { ConfigVersion = new ConfigVersion(0, revision), NodeId = nodeId });
             node.SetupGet(x => x.LastQueryActivity).Returns(lastQueryActivity);
             return node.Object;
+        }
+
+        // NCBC-3616. A KV endpoint's id is the connection ID sent to the server in HELLO, as the logs show it.
+        [Fact]
+        public void CreateEndpointHealth_KvConnection_IdIsTheHelloConnectionId()
+        {
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ConnectionId).Returns(0xa1b2c3d4UL);
+            connection.SetupGet(c => c.ContextId).Returns(ClientIdentifier.FormatConnectionString(0xa1b2c3d4UL));
+            connection.SetupGet(c => c.EndPoint).Returns(new IPEndPoint(IPAddress.Loopback, 11210));
+
+            var health = DiagnosticsReportProvider.CreateEndpointHealth("default", DateTime.UtcNow, connection.Object, ping: true);
+
+            Assert.Equal($"{ClientIdentifier.InstanceId:x16}/00000000a1b2c3d4", health.Id);
         }
 
         private static MockHttpClientFactory CreateFactory(Func<HttpRequestMessage, HttpResponseMessage> handler) =>

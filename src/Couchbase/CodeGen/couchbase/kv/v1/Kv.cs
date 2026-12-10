@@ -48,191 +48,192 @@ namespace Couchbase.Protostellar.KV.V1 {
             "cHJlc3NlZBgBIAEoDEgAEhwKEmNvbnRlbnRfY29tcHJlc3NlZBgHIAEoDEgA",
             "EhUKDWNvbnRlbnRfZmxhZ3MYBiABKA0SCwoDY2FzGAMgASgEEioKBmV4cGly",
             "eRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCCQoHY29udGVu",
-            "dEoECAIQA0oECAUQBiLEAQoRR2V0QW5kTG9ja1JlcXVlc3QSEwoLYnVja2V0",
+            "dEoECAIQA0oECAUQBiLJAQoRR2V0QW5kTG9ja1JlcXVlc3QSEwoLYnVja2V0",
             "X25hbWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9u",
-            "X25hbWUYAyABKAkSCwoDa2V5GAQgASgJEhEKCWxvY2tfdGltZRgFIAEoDRI9",
-            "Cgtjb21wcmVzc2lvbhgGIAEoDjIjLmNvdWNoYmFzZS5rdi52MS5Db21wcmVz",
-            "c2lvbkVuYWJsZWRIAIgBAUIOCgxfY29tcHJlc3Npb24iuQEKEkdldEFuZExv",
-            "Y2tSZXNwb25zZRIeChRjb250ZW50X3VuY29tcHJlc3NlZBgBIAEoDEgAEhwK",
-            "EmNvbnRlbnRfY29tcHJlc3NlZBgHIAEoDEgAEhUKDWNvbnRlbnRfZmxhZ3MY",
-            "BiABKA0SCwoDY2FzGAMgASgEEioKBmV4cGlyeRgEIAEoCzIaLmdvb2dsZS5w",
-            "cm90b2J1Zi5UaW1lc3RhbXBCCQoHY29udGVudEoECAIQA0oECAUQBiJrCg1V",
-            "bmxvY2tSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIKCnNjb3BlX25h",
-            "bWUYAiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMgASgJEgsKA2tleRgEIAEo",
-            "CRILCgNjYXMYBSABKAQiEAoOVW5sb2NrUmVzcG9uc2UisQEKDFRvdWNoUmVx",
-            "dWVzdBITCgtidWNrZXRfbmFtZRgBIAEoCRISCgpzY29wZV9uYW1lGAIgASgJ",
-            "EhcKD2NvbGxlY3Rpb25fbmFtZRgDIAEoCRILCgNrZXkYBCABKAkSMQoLZXhw",
-            "aXJ5X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAAS",
-            "FQoLZXhwaXJ5X3NlY3MYBiABKA1IAEIICgZleHBpcnkiVAoNVG91Y2hSZXNw",
-            "b25zZRILCgNjYXMYASABKAQSNgoObXV0YXRpb25fdG9rZW4YAiABKAsyHi5j",
-            "b3VjaGJhc2Uua3YudjEuTXV0YXRpb25Ub2tlbiJeCg1FeGlzdHNSZXF1ZXN0",
-            "EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIKCnNjb3BlX25hbWUYAiABKAkSFwoP",
-            "Y29sbGVjdGlvbl9uYW1lGAMgASgJEgsKA2tleRgEIAEoCSItCg5FeGlzdHNS",
-            "ZXNwb25zZRIOCgZyZXN1bHQYASABKAgSCwoDY2FzGAIgASgEIu4CCg1JbnNl",
-            "cnRSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIKCnNjb3BlX25hbWUY",
-            "AiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMgASgJEgsKA2tleRgEIAEoCRIe",
-            "ChRjb250ZW50X3VuY29tcHJlc3NlZBgFIAEoDEgAEhwKEmNvbnRlbnRfY29t",
-            "cHJlc3NlZBgMIAEoDEgAEhUKDWNvbnRlbnRfZmxhZ3MYCyABKA0SMQoLZXhw",
-            "aXJ5X3RpbWUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAES",
-            "FQoLZXhwaXJ5X3NlY3MYCiABKA1IARI/ChBkdXJhYmlsaXR5X2xldmVsGAkg",
-            "ASgOMiAuY291Y2hiYXNlLmt2LnYxLkR1cmFiaWxpdHlMZXZlbEgCiAEBQgkK",
-            "B2NvbnRlbnRCCAoGZXhwaXJ5QhMKEV9kdXJhYmlsaXR5X2xldmVsSgQIBhAH",
-            "IlUKDkluc2VydFJlc3BvbnNlEgsKA2NhcxgBIAEoBBI2Cg5tdXRhdGlvbl90",
-            "b2tlbhgCIAEoCzIeLmNvdWNoYmFzZS5rdi52MS5NdXRhdGlvblRva2VuIrgD",
-            "Cg1VcHNlcnRSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIKCnNjb3Bl",
-            "X25hbWUYAiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMgASgJEgsKA2tleRgE",
-            "IAEoCRIeChRjb250ZW50X3VuY29tcHJlc3NlZBgFIAEoDEgAEhwKEmNvbnRl",
-            "bnRfY29tcHJlc3NlZBgNIAEoDEgAEhUKDWNvbnRlbnRfZmxhZ3MYCyABKA0S",
-            "MQoLZXhwaXJ5X3RpbWUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0",
-            "YW1wSAESFQoLZXhwaXJ5X3NlY3MYCiABKA1IARIoChtwcmVzZXJ2ZV9leHBp",
-            "cnlfb25fZXhpc3RpbmcYDCABKAhIAogBARI/ChBkdXJhYmlsaXR5X2xldmVs",
-            "GAkgASgOMiAuY291Y2hiYXNlLmt2LnYxLkR1cmFiaWxpdHlMZXZlbEgDiAEB",
-            "QgkKB2NvbnRlbnRCCAoGZXhwaXJ5Qh4KHF9wcmVzZXJ2ZV9leHBpcnlfb25f",
-            "ZXhpc3RpbmdCEwoRX2R1cmFiaWxpdHlfbGV2ZWxKBAgGEAciVQoOVXBzZXJ0",
-            "UmVzcG9uc2USCwoDY2FzGAEgASgEEjYKDm11dGF0aW9uX3Rva2VuGAIgASgL",
-            "Mh4uY291Y2hiYXNlLmt2LnYxLk11dGF0aW9uVG9rZW4iiQMKDlJlcGxhY2VS",
-            "ZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIKCnNjb3BlX25hbWUYAiAB",
-            "KAkSFwoPY29sbGVjdGlvbl9uYW1lGAMgASgJEgsKA2tleRgEIAEoCRIeChRj",
-            "b250ZW50X3VuY29tcHJlc3NlZBgFIAEoDEgAEhwKEmNvbnRlbnRfY29tcHJl",
-            "c3NlZBgNIAEoDEgAEhUKDWNvbnRlbnRfZmxhZ3MYDCABKA0SEAoDY2FzGAcg",
-            "ASgESAKIAQESMQoLZXhwaXJ5X3RpbWUYCCABKAsyGi5nb29nbGUucHJvdG9i",
-            "dWYuVGltZXN0YW1wSAESFQoLZXhwaXJ5X3NlY3MYCyABKA1IARI/ChBkdXJh",
-            "YmlsaXR5X2xldmVsGAogASgOMiAuY291Y2hiYXNlLmt2LnYxLkR1cmFiaWxp",
-            "dHlMZXZlbEgDiAEBQgkKB2NvbnRlbnRCCAoGZXhwaXJ5QgYKBF9jYXNCEwoR",
-            "X2R1cmFiaWxpdHlfbGV2ZWxKBAgGEAciVgoPUmVwbGFjZVJlc3BvbnNlEgsK",
-            "A2NhcxgBIAEoBBI2Cg5tdXRhdGlvbl90b2tlbhgCIAEoCzIeLmNvdWNoYmFz",
-            "ZS5rdi52MS5NdXRhdGlvblRva2VuIs4BCg1SZW1vdmVSZXF1ZXN0EhMKC2J1",
-            "Y2tldF9uYW1lGAEgASgJEhIKCnNjb3BlX25hbWUYAiABKAkSFwoPY29sbGVj",
-            "dGlvbl9uYW1lGAMgASgJEgsKA2tleRgEIAEoCRIQCgNjYXMYBSABKARIAIgB",
-            "ARI/ChBkdXJhYmlsaXR5X2xldmVsGAcgASgOMiAuY291Y2hiYXNlLmt2LnYx",
-            "LkR1cmFiaWxpdHlMZXZlbEgBiAEBQgYKBF9jYXNCEwoRX2R1cmFiaWxpdHlf",
-            "bGV2ZWwiVQoOUmVtb3ZlUmVzcG9uc2USCwoDY2FzGAEgASgEEjYKDm11dGF0",
+            "X25hbWUYAyABKAkSCwoDa2V5GAQgASgJEhYKDmxvY2tfdGltZV9zZWNzGAUg",
+            "ASgNEj0KC2NvbXByZXNzaW9uGAYgASgOMiMuY291Y2hiYXNlLmt2LnYxLkNv",
+            "bXByZXNzaW9uRW5hYmxlZEgAiAEBQg4KDF9jb21wcmVzc2lvbiK5AQoSR2V0",
+            "QW5kTG9ja1Jlc3BvbnNlEh4KFGNvbnRlbnRfdW5jb21wcmVzc2VkGAEgASgM",
+            "SAASHAoSY29udGVudF9jb21wcmVzc2VkGAcgASgMSAASFQoNY29udGVudF9m",
+            "bGFncxgGIAEoDRILCgNjYXMYAyABKAQSKgoGZXhwaXJ5GAQgASgLMhouZ29v",
+            "Z2xlLnByb3RvYnVmLlRpbWVzdGFtcEIJCgdjb250ZW50SgQIAhADSgQIBRAG",
+            "ImsKDVVubG9ja1JlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoKc2Nv",
+            "cGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5",
+            "GAQgASgJEgsKA2NhcxgFIAEoBCIQCg5VbmxvY2tSZXNwb25zZSKxAQoMVG91",
+            "Y2hSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIKCnNjb3BlX25hbWUY",
+            "AiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMgASgJEgsKA2tleRgEIAEoCRIx",
+            "CgtleHBpcnlfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3Rh",
+            "bXBIABIVCgtleHBpcnlfc2VjcxgGIAEoDUgAQggKBmV4cGlyeSJUCg1Ub3Vj",
+            "aFJlc3BvbnNlEgsKA2NhcxgBIAEoBBI2Cg5tdXRhdGlvbl90b2tlbhgCIAEo",
+            "CzIeLmNvdWNoYmFzZS5rdi52MS5NdXRhdGlvblRva2VuIl4KDUV4aXN0c1Jl",
+            "cXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEo",
+            "CRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5GAQgASgJIi0KDkV4",
+            "aXN0c1Jlc3BvbnNlEg4KBnJlc3VsdBgBIAEoCBILCgNjYXMYAiABKAQi7gIK",
+            "DUluc2VydFJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoKc2NvcGVf",
+            "bmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5GAQg",
+            "ASgJEh4KFGNvbnRlbnRfdW5jb21wcmVzc2VkGAUgASgMSAASHAoSY29udGVu",
+            "dF9jb21wcmVzc2VkGAwgASgMSAASFQoNY29udGVudF9mbGFncxgLIAEoDRIx",
+            "CgtleHBpcnlfdGltZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3Rh",
+            "bXBIARIVCgtleHBpcnlfc2VjcxgKIAEoDUgBEj8KEGR1cmFiaWxpdHlfbGV2",
+            "ZWwYCSABKA4yIC5jb3VjaGJhc2Uua3YudjEuRHVyYWJpbGl0eUxldmVsSAKI",
+            "AQFCCQoHY29udGVudEIICgZleHBpcnlCEwoRX2R1cmFiaWxpdHlfbGV2ZWxK",
+            "BAgGEAciVQoOSW5zZXJ0UmVzcG9uc2USCwoDY2FzGAEgASgEEjYKDm11dGF0",
             "aW9uX3Rva2VuGAIgASgLMh4uY291Y2hiYXNlLmt2LnYxLk11dGF0aW9uVG9r",
-            "ZW4ivAIKEEluY3JlbWVudFJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkS",
-            "EgoKc2NvcGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkS",
-            "CwoDa2V5GAQgASgJEg0KBWRlbHRhGAUgASgEEjEKC2V4cGlyeV90aW1lGAYg",
-            "ASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAEhUKC2V4cGlyeV9z",
-            "ZWNzGAogASgNSAASFAoHaW5pdGlhbBgHIAEoA0gBiAEBEj8KEGR1cmFiaWxp",
-            "dHlfbGV2ZWwYCSABKA4yIC5jb3VjaGJhc2Uua3YudjEuRHVyYWJpbGl0eUxl",
-            "dmVsSAKIAQFCCAoGZXhwaXJ5QgoKCF9pbml0aWFsQhMKEV9kdXJhYmlsaXR5",
-            "X2xldmVsImkKEUluY3JlbWVudFJlc3BvbnNlEgsKA2NhcxgBIAEoBBIPCgdj",
-            "b250ZW50GAIgASgDEjYKDm11dGF0aW9uX3Rva2VuGAMgASgLMh4uY291Y2hi",
-            "YXNlLmt2LnYxLk11dGF0aW9uVG9rZW4ivAIKEERlY3JlbWVudFJlcXVlc3QS",
+            "ZW4iuAMKDVVwc2VydFJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoK",
+            "c2NvcGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkSCwoD",
+            "a2V5GAQgASgJEh4KFGNvbnRlbnRfdW5jb21wcmVzc2VkGAUgASgMSAASHAoS",
+            "Y29udGVudF9jb21wcmVzc2VkGA0gASgMSAASFQoNY29udGVudF9mbGFncxgL",
+            "IAEoDRIxCgtleHBpcnlfdGltZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5U",
+            "aW1lc3RhbXBIARIVCgtleHBpcnlfc2VjcxgKIAEoDUgBEigKG3ByZXNlcnZl",
+            "X2V4cGlyeV9vbl9leGlzdGluZxgMIAEoCEgCiAEBEj8KEGR1cmFiaWxpdHlf",
+            "bGV2ZWwYCSABKA4yIC5jb3VjaGJhc2Uua3YudjEuRHVyYWJpbGl0eUxldmVs",
+            "SAOIAQFCCQoHY29udGVudEIICgZleHBpcnlCHgocX3ByZXNlcnZlX2V4cGly",
+            "eV9vbl9leGlzdGluZ0ITChFfZHVyYWJpbGl0eV9sZXZlbEoECAYQByJVCg5V",
+            "cHNlcnRSZXNwb25zZRILCgNjYXMYASABKAQSNgoObXV0YXRpb25fdG9rZW4Y",
+            "AiABKAsyHi5jb3VjaGJhc2Uua3YudjEuTXV0YXRpb25Ub2tlbiKJAwoOUmVw",
+            "bGFjZVJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoKc2NvcGVfbmFt",
+            "ZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5GAQgASgJ",
+            "Eh4KFGNvbnRlbnRfdW5jb21wcmVzc2VkGAUgASgMSAASHAoSY29udGVudF9j",
+            "b21wcmVzc2VkGA0gASgMSAASFQoNY29udGVudF9mbGFncxgMIAEoDRIQCgNj",
+            "YXMYByABKARIAogBARIxCgtleHBpcnlfdGltZRgIIAEoCzIaLmdvb2dsZS5w",
+            "cm90b2J1Zi5UaW1lc3RhbXBIARIVCgtleHBpcnlfc2VjcxgLIAEoDUgBEj8K",
+            "EGR1cmFiaWxpdHlfbGV2ZWwYCiABKA4yIC5jb3VjaGJhc2Uua3YudjEuRHVy",
+            "YWJpbGl0eUxldmVsSAOIAQFCCQoHY29udGVudEIICgZleHBpcnlCBgoEX2Nh",
+            "c0ITChFfZHVyYWJpbGl0eV9sZXZlbEoECAYQByJWCg9SZXBsYWNlUmVzcG9u",
+            "c2USCwoDY2FzGAEgASgEEjYKDm11dGF0aW9uX3Rva2VuGAIgASgLMh4uY291",
+            "Y2hiYXNlLmt2LnYxLk11dGF0aW9uVG9rZW4izgEKDVJlbW92ZVJlcXVlc3QS",
             "EwoLYnVja2V0X25hbWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEoCRIXCg9j",
-            "b2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5GAQgASgJEg0KBWRlbHRhGAUg",
-            "ASgEEjEKC2V4cGlyeV90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRp",
-            "bWVzdGFtcEgAEhUKC2V4cGlyeV9zZWNzGAogASgNSAASFAoHaW5pdGlhbBgH",
-            "IAEoA0gBiAEBEj8KEGR1cmFiaWxpdHlfbGV2ZWwYCSABKA4yIC5jb3VjaGJh",
-            "c2Uua3YudjEuRHVyYWJpbGl0eUxldmVsSAKIAQFCCAoGZXhwaXJ5QgoKCF9p",
-            "bml0aWFsQhMKEV9kdXJhYmlsaXR5X2xldmVsImkKEURlY3JlbWVudFJlc3Bv",
-            "bnNlEgsKA2NhcxgBIAEoBBIPCgdjb250ZW50GAIgASgDEjYKDm11dGF0aW9u",
-            "X3Rva2VuGAMgASgLMh4uY291Y2hiYXNlLmt2LnYxLk11dGF0aW9uVG9rZW4i",
-            "3wEKDUFwcGVuZFJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoKc2Nv",
-            "cGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5",
-            "GAQgASgJEg8KB2NvbnRlbnQYBSABKAwSEAoDY2FzGAYgASgESACIAQESPwoQ",
-            "ZHVyYWJpbGl0eV9sZXZlbBgIIAEoDjIgLmNvdWNoYmFzZS5rdi52MS5EdXJh",
-            "YmlsaXR5TGV2ZWxIAYgBAUIGCgRfY2FzQhMKEV9kdXJhYmlsaXR5X2xldmVs",
-            "IlUKDkFwcGVuZFJlc3BvbnNlEgsKA2NhcxgBIAEoBBI2Cg5tdXRhdGlvbl90",
-            "b2tlbhgCIAEoCzIeLmNvdWNoYmFzZS5rdi52MS5NdXRhdGlvblRva2VuIuAB",
-            "Cg5QcmVwZW5kUmVxdWVzdBITCgtidWNrZXRfbmFtZRgBIAEoCRISCgpzY29w",
-            "ZV9uYW1lGAIgASgJEhcKD2NvbGxlY3Rpb25fbmFtZRgDIAEoCRILCgNrZXkY",
-            "BCABKAkSDwoHY29udGVudBgFIAEoDBIQCgNjYXMYBiABKARIAIgBARI/ChBk",
-            "dXJhYmlsaXR5X2xldmVsGAggASgOMiAuY291Y2hiYXNlLmt2LnYxLkR1cmFi",
-            "aWxpdHlMZXZlbEgBiAEBQgYKBF9jYXNCEwoRX2R1cmFiaWxpdHlfbGV2ZWwi",
-            "VgoPUHJlcGVuZFJlc3BvbnNlEgsKA2NhcxgBIAEoBBI2Cg5tdXRhdGlvbl90",
-            "b2tlbhgCIAEoCzIeLmNvdWNoYmFzZS5rdi52MS5NdXRhdGlvblRva2VuIq0E",
-            "Cg9Mb29rdXBJblJlcXVlc3QSEwoLYnVja2V0X25hbWUYASABKAkSEgoKc2Nv",
-            "cGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5",
-            "GAQgASgJEjQKBXNwZWNzGAUgAygLMiUuY291Y2hiYXNlLmt2LnYxLkxvb2t1",
-            "cEluUmVxdWVzdC5TcGVjEjoKBWZsYWdzGAYgASgLMiYuY291Y2hiYXNlLmt2",
-            "LnYxLkxvb2t1cEluUmVxdWVzdC5GbGFnc0gAiAEBGpUCCgRTcGVjEkIKCW9w",
-            "ZXJhdGlvbhgBIAEoDjIvLmNvdWNoYmFzZS5rdi52MS5Mb29rdXBJblJlcXVl",
-            "c3QuU3BlYy5PcGVyYXRpb24SDAoEcGF0aBgCIAEoCRI/CgVmbGFncxgDIAEo",
-            "CzIrLmNvdWNoYmFzZS5rdi52MS5Mb29rdXBJblJlcXVlc3QuU3BlYy5GbGFn",
-            "c0gAiAEBGiUKBUZsYWdzEhIKBXhhdHRyGAEgASgISACIAQFCCAoGX3hhdHRy",
-            "IkkKCU9wZXJhdGlvbhIRCg1PUEVSQVRJT05fR0VUEAASFAoQT1BFUkFUSU9O",
-            "X0VYSVNUUxABEhMKD09QRVJBVElPTl9DT1VOVBACQggKBl9mbGFncxo3CgVG",
-            "bGFncxIbCg5hY2Nlc3NfZGVsZXRlZBgBIAEoCEgAiAEBQhEKD19hY2Nlc3Nf",
-            "ZGVsZXRlZEIICgZfZmxhZ3MikwEKEExvb2t1cEluUmVzcG9uc2USNQoFc3Bl",
-            "Y3MYASADKAsyJi5jb3VjaGJhc2Uua3YudjEuTG9va3VwSW5SZXNwb25zZS5T",
-            "cGVjEgsKA2NhcxgCIAEoBBo7CgRTcGVjEiIKBnN0YXR1cxgBIAEoCzISLmdv",
-            "b2dsZS5ycGMuU3RhdHVzEg8KB2NvbnRlbnQYAiABKAwilwkKD011dGF0ZUlu",
-            "UmVxdWVzdBITCgtidWNrZXRfbmFtZRgBIAEoCRISCgpzY29wZV9uYW1lGAIg",
-            "ASgJEhcKD2NvbGxlY3Rpb25fbmFtZRgDIAEoCRILCgNrZXkYBCABKAkSNAoF",
-            "c3BlY3MYBSADKAsyJS5jb3VjaGJhc2Uua3YudjEuTXV0YXRlSW5SZXF1ZXN0",
-            "LlNwZWMSSwoOc3RvcmVfc2VtYW50aWMYBiABKA4yLi5jb3VjaGJhc2Uua3Yu",
-            "djEuTXV0YXRlSW5SZXF1ZXN0LlN0b3JlU2VtYW50aWNIAYgBARI/ChBkdXJh",
-            "YmlsaXR5X2xldmVsGAggASgOMiAuY291Y2hiYXNlLmt2LnYxLkR1cmFiaWxp",
-            "dHlMZXZlbEgCiAEBEhAKA2NhcxgJIAEoBEgDiAEBEjoKBWZsYWdzGAogASgL",
-            "MiYuY291Y2hiYXNlLmt2LnYxLk11dGF0ZUluUmVxdWVzdC5GbGFnc0gEiAEB",
-            "EjEKC2V4cGlyeV90aW1lGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVz",
-            "dGFtcEgAEhUKC2V4cGlyeV9zZWNzGAwgASgNSAAa+AMKBFNwZWMSQgoJb3Bl",
-            "cmF0aW9uGAEgASgOMi8uY291Y2hiYXNlLmt2LnYxLk11dGF0ZUluUmVxdWVz",
-            "dC5TcGVjLk9wZXJhdGlvbhIMCgRwYXRoGAIgASgJEg8KB2NvbnRlbnQYAyAB",
-            "KAwSPwoFZmxhZ3MYBCABKAsyKy5jb3VjaGJhc2Uua3YudjEuTXV0YXRlSW5S",
-            "ZXF1ZXN0LlNwZWMuRmxhZ3NIAIgBARpPCgVGbGFncxIYCgtjcmVhdGVfcGF0",
-            "aBgBIAEoCEgAiAEBEhIKBXhhdHRyGAIgASgISAGIAQFCDgoMX2NyZWF0ZV9w",
-            "YXRoQggKBl94YXR0ciLwAQoJT3BlcmF0aW9uEhQKEE9QRVJBVElPTl9JTlNF",
-            "UlQQABIUChBPUEVSQVRJT05fVVBTRVJUEAESFQoRT1BFUkFUSU9OX1JFUExB",
-            "Q0UQAhIUChBPUEVSQVRJT05fUkVNT1ZFEAMSGgoWT1BFUkFUSU9OX0FSUkFZ",
-            "X0FQUEVORBAEEhsKF09QRVJBVElPTl9BUlJBWV9QUkVQRU5EEAUSGgoWT1BF",
-            "UkFUSU9OX0FSUkFZX0lOU0VSVBAGEh4KGk9QRVJBVElPTl9BUlJBWV9BRERf",
-            "VU5JUVVFEAcSFQoRT1BFUkFUSU9OX0NPVU5URVIQCEIICgZfZmxhZ3MaNwoF",
-            "RmxhZ3MSGwoOYWNjZXNzX2RlbGV0ZWQYASABKAhIAIgBAUIRCg9fYWNjZXNz",
-            "X2RlbGV0ZWQiYQoNU3RvcmVTZW1hbnRpYxIaChZTVE9SRV9TRU1BTlRJQ19S",
-            "RVBMQUNFEAASGQoVU1RPUkVfU0VNQU5USUNfVVBTRVJUEAESGQoVU1RPUkVf",
-            "U0VNQU5USUNfSU5TRVJUEAJCCAoGZXhwaXJ5QhEKD19zdG9yZV9zZW1hbnRp",
-            "Y0ITChFfZHVyYWJpbGl0eV9sZXZlbEIGCgRfY2FzQggKBl9mbGFncyK4AQoQ",
-            "TXV0YXRlSW5SZXNwb25zZRI1CgVzcGVjcxgBIAMoCzImLmNvdWNoYmFzZS5r",
-            "di52MS5NdXRhdGVJblJlc3BvbnNlLlNwZWMSCwoDY2FzGAIgASgEEjYKDm11",
-            "dGF0aW9uX3Rva2VuGAMgASgLMh4uY291Y2hiYXNlLmt2LnYxLk11dGF0aW9u",
-            "VG9rZW4aKAoEU3BlYxIUCgdjb250ZW50GAEgASgMSACIAQFCCgoIX2NvbnRl",
-            "bnQiZgoVR2V0QWxsUmVwbGljYXNSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEg",
-            "ASgJEhIKCnNjb3BlX25hbWUYAiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMg",
-            "ASgJEgsKA2tleRgEIAEoCSJhChZHZXRBbGxSZXBsaWNhc1Jlc3BvbnNlEhIK",
-            "CmlzX3JlcGxpY2EYASABKAgSDwoHY29udGVudBgCIAEoDBIVCg1jb250ZW50",
-            "X2ZsYWdzGAMgASgNEgsKA2NhcxgEIAEoBCqPAQoPRHVyYWJpbGl0eUxldmVs",
-            "Eh0KGURVUkFCSUxJVFlfTEVWRUxfTUFKT1JJVFkQABIzCi9EVVJBQklMSVRZ",
-            "X0xFVkVMX01BSk9SSVRZX0FORF9QRVJTSVNUX1RPX0FDVElWRRABEigKJERV",
-            "UkFCSUxJVFlfTEVWRUxfUEVSU0lTVF9UT19NQUpPUklUWRACKlYKEkNvbXBy",
-            "ZXNzaW9uRW5hYmxlZBIgChxDT01QUkVTU0lPTl9FTkFCTEVEX09QVElPTkFM",
-            "EAASHgoaQ09NUFJFU1NJT05fRU5BQkxFRF9BTFdBWVMQATL1CgoJS3ZTZXJ2",
-            "aWNlEkIKA0dldBIbLmNvdWNoYmFzZS5rdi52MS5HZXRSZXF1ZXN0GhwuY291",
-            "Y2hiYXNlLmt2LnYxLkdldFJlc3BvbnNlIgASWgoLR2V0QW5kVG91Y2gSIy5j",
-            "b3VjaGJhc2Uua3YudjEuR2V0QW5kVG91Y2hSZXF1ZXN0GiQuY291Y2hiYXNl",
-            "Lmt2LnYxLkdldEFuZFRvdWNoUmVzcG9uc2UiABJXCgpHZXRBbmRMb2NrEiIu",
-            "Y291Y2hiYXNlLmt2LnYxLkdldEFuZExvY2tSZXF1ZXN0GiMuY291Y2hiYXNl",
-            "Lmt2LnYxLkdldEFuZExvY2tSZXNwb25zZSIAEksKBlVubG9jaxIeLmNvdWNo",
-            "YmFzZS5rdi52MS5VbmxvY2tSZXF1ZXN0Gh8uY291Y2hiYXNlLmt2LnYxLlVu",
-            "bG9ja1Jlc3BvbnNlIgASSAoFVG91Y2gSHS5jb3VjaGJhc2Uua3YudjEuVG91",
-            "Y2hSZXF1ZXN0Gh4uY291Y2hiYXNlLmt2LnYxLlRvdWNoUmVzcG9uc2UiABJL",
-            "CgZFeGlzdHMSHi5jb3VjaGJhc2Uua3YudjEuRXhpc3RzUmVxdWVzdBofLmNv",
-            "dWNoYmFzZS5rdi52MS5FeGlzdHNSZXNwb25zZSIAEksKBkluc2VydBIeLmNv",
-            "dWNoYmFzZS5rdi52MS5JbnNlcnRSZXF1ZXN0Gh8uY291Y2hiYXNlLmt2LnYx",
-            "Lkluc2VydFJlc3BvbnNlIgASSwoGVXBzZXJ0Eh4uY291Y2hiYXNlLmt2LnYx",
-            "LlVwc2VydFJlcXVlc3QaHy5jb3VjaGJhc2Uua3YudjEuVXBzZXJ0UmVzcG9u",
-            "c2UiABJOCgdSZXBsYWNlEh8uY291Y2hiYXNlLmt2LnYxLlJlcGxhY2VSZXF1",
-            "ZXN0GiAuY291Y2hiYXNlLmt2LnYxLlJlcGxhY2VSZXNwb25zZSIAEksKBlJl",
-            "bW92ZRIeLmNvdWNoYmFzZS5rdi52MS5SZW1vdmVSZXF1ZXN0Gh8uY291Y2hi",
-            "YXNlLmt2LnYxLlJlbW92ZVJlc3BvbnNlIgASVAoJSW5jcmVtZW50EiEuY291",
-            "Y2hiYXNlLmt2LnYxLkluY3JlbWVudFJlcXVlc3QaIi5jb3VjaGJhc2Uua3Yu",
-            "djEuSW5jcmVtZW50UmVzcG9uc2UiABJUCglEZWNyZW1lbnQSIS5jb3VjaGJh",
-            "c2Uua3YudjEuRGVjcmVtZW50UmVxdWVzdBoiLmNvdWNoYmFzZS5rdi52MS5E",
-            "ZWNyZW1lbnRSZXNwb25zZSIAEksKBkFwcGVuZBIeLmNvdWNoYmFzZS5rdi52",
-            "MS5BcHBlbmRSZXF1ZXN0Gh8uY291Y2hiYXNlLmt2LnYxLkFwcGVuZFJlc3Bv",
-            "bnNlIgASTgoHUHJlcGVuZBIfLmNvdWNoYmFzZS5rdi52MS5QcmVwZW5kUmVx",
-            "dWVzdBogLmNvdWNoYmFzZS5rdi52MS5QcmVwZW5kUmVzcG9uc2UiABJRCghM",
-            "b29rdXBJbhIgLmNvdWNoYmFzZS5rdi52MS5Mb29rdXBJblJlcXVlc3QaIS5j",
-            "b3VjaGJhc2Uua3YudjEuTG9va3VwSW5SZXNwb25zZSIAElEKCE11dGF0ZUlu",
-            "EiAuY291Y2hiYXNlLmt2LnYxLk11dGF0ZUluUmVxdWVzdBohLmNvdWNoYmFz",
-            "ZS5rdi52MS5NdXRhdGVJblJlc3BvbnNlIgASZQoOR2V0QWxsUmVwbGljYXMS",
-            "Ji5jb3VjaGJhc2Uua3YudjEuR2V0QWxsUmVwbGljYXNSZXF1ZXN0GicuY291",
-            "Y2hiYXNlLmt2LnYxLkdldEFsbFJlcGxpY2FzUmVzcG9uc2UiADABQtoBCidj",
-            "b20uY291Y2hiYXNlLmNsaWVudC5wcm90b3N0ZWxsYXIua3YudjFQAVo4Z2l0",
-            "aHViLmNvbS9jb3VjaGJhc2UvZ29wcm90b3N0ZWxsYXIvZ2VucHJvdG8va3Zf",
-            "djE7a3ZfdjGqAhxDb3VjaGJhc2UuUHJvdG9zdGVsbGFyLktWLlYxygImQ291",
-            "Y2hiYXNlXFByb3Rvc3RlbGxhclxHZW5lcmF0ZWRcS1ZcVjHqAipDb3VjaGJh",
-            "c2U6OlByb3Rvc3RlbGxhcjo6R2VuZXJhdGVkOjpLVjo6VjFiBnByb3RvMw=="));
+            "b2xsZWN0aW9uX25hbWUYAyABKAkSCwoDa2V5GAQgASgJEhAKA2NhcxgFIAEo",
+            "BEgAiAEBEj8KEGR1cmFiaWxpdHlfbGV2ZWwYByABKA4yIC5jb3VjaGJhc2Uu",
+            "a3YudjEuRHVyYWJpbGl0eUxldmVsSAGIAQFCBgoEX2Nhc0ITChFfZHVyYWJp",
+            "bGl0eV9sZXZlbCJVCg5SZW1vdmVSZXNwb25zZRILCgNjYXMYASABKAQSNgoO",
+            "bXV0YXRpb25fdG9rZW4YAiABKAsyHi5jb3VjaGJhc2Uua3YudjEuTXV0YXRp",
+            "b25Ub2tlbiK8AgoQSW5jcmVtZW50UmVxdWVzdBITCgtidWNrZXRfbmFtZRgB",
+            "IAEoCRISCgpzY29wZV9uYW1lGAIgASgJEhcKD2NvbGxlY3Rpb25fbmFtZRgD",
+            "IAEoCRILCgNrZXkYBCABKAkSDQoFZGVsdGEYBSABKAQSMQoLZXhwaXJ5X3Rp",
+            "bWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAASFQoLZXhw",
+            "aXJ5X3NlY3MYCiABKA1IABIUCgdpbml0aWFsGAcgASgDSAGIAQESPwoQZHVy",
+            "YWJpbGl0eV9sZXZlbBgJIAEoDjIgLmNvdWNoYmFzZS5rdi52MS5EdXJhYmls",
+            "aXR5TGV2ZWxIAogBAUIICgZleHBpcnlCCgoIX2luaXRpYWxCEwoRX2R1cmFi",
+            "aWxpdHlfbGV2ZWwiaQoRSW5jcmVtZW50UmVzcG9uc2USCwoDY2FzGAEgASgE",
+            "Eg8KB2NvbnRlbnQYAiABKAMSNgoObXV0YXRpb25fdG9rZW4YAyABKAsyHi5j",
+            "b3VjaGJhc2Uua3YudjEuTXV0YXRpb25Ub2tlbiK8AgoQRGVjcmVtZW50UmVx",
+            "dWVzdBITCgtidWNrZXRfbmFtZRgBIAEoCRISCgpzY29wZV9uYW1lGAIgASgJ",
+            "EhcKD2NvbGxlY3Rpb25fbmFtZRgDIAEoCRILCgNrZXkYBCABKAkSDQoFZGVs",
+            "dGEYBSABKAQSMQoLZXhwaXJ5X3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9i",
+            "dWYuVGltZXN0YW1wSAASFQoLZXhwaXJ5X3NlY3MYCiABKA1IABIUCgdpbml0",
+            "aWFsGAcgASgDSAGIAQESPwoQZHVyYWJpbGl0eV9sZXZlbBgJIAEoDjIgLmNv",
+            "dWNoYmFzZS5rdi52MS5EdXJhYmlsaXR5TGV2ZWxIAogBAUIICgZleHBpcnlC",
+            "CgoIX2luaXRpYWxCEwoRX2R1cmFiaWxpdHlfbGV2ZWwiaQoRRGVjcmVtZW50",
+            "UmVzcG9uc2USCwoDY2FzGAEgASgEEg8KB2NvbnRlbnQYAiABKAMSNgoObXV0",
+            "YXRpb25fdG9rZW4YAyABKAsyHi5jb3VjaGJhc2Uua3YudjEuTXV0YXRpb25U",
+            "b2tlbiLfAQoNQXBwZW5kUmVxdWVzdBITCgtidWNrZXRfbmFtZRgBIAEoCRIS",
+            "CgpzY29wZV9uYW1lGAIgASgJEhcKD2NvbGxlY3Rpb25fbmFtZRgDIAEoCRIL",
+            "CgNrZXkYBCABKAkSDwoHY29udGVudBgFIAEoDBIQCgNjYXMYBiABKARIAIgB",
+            "ARI/ChBkdXJhYmlsaXR5X2xldmVsGAggASgOMiAuY291Y2hiYXNlLmt2LnYx",
+            "LkR1cmFiaWxpdHlMZXZlbEgBiAEBQgYKBF9jYXNCEwoRX2R1cmFiaWxpdHlf",
+            "bGV2ZWwiVQoOQXBwZW5kUmVzcG9uc2USCwoDY2FzGAEgASgEEjYKDm11dGF0",
+            "aW9uX3Rva2VuGAIgASgLMh4uY291Y2hiYXNlLmt2LnYxLk11dGF0aW9uVG9r",
+            "ZW4i4AEKDlByZXBlbmRSZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIK",
+            "CnNjb3BlX25hbWUYAiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMgASgJEgsK",
+            "A2tleRgEIAEoCRIPCgdjb250ZW50GAUgASgMEhAKA2NhcxgGIAEoBEgAiAEB",
+            "Ej8KEGR1cmFiaWxpdHlfbGV2ZWwYCCABKA4yIC5jb3VjaGJhc2Uua3YudjEu",
+            "RHVyYWJpbGl0eUxldmVsSAGIAQFCBgoEX2Nhc0ITChFfZHVyYWJpbGl0eV9s",
+            "ZXZlbCJWCg9QcmVwZW5kUmVzcG9uc2USCwoDY2FzGAEgASgEEjYKDm11dGF0",
+            "aW9uX3Rva2VuGAIgASgLMh4uY291Y2hiYXNlLmt2LnYxLk11dGF0aW9uVG9r",
+            "ZW4irQQKD0xvb2t1cEluUmVxdWVzdBITCgtidWNrZXRfbmFtZRgBIAEoCRIS",
+            "CgpzY29wZV9uYW1lGAIgASgJEhcKD2NvbGxlY3Rpb25fbmFtZRgDIAEoCRIL",
+            "CgNrZXkYBCABKAkSNAoFc3BlY3MYBSADKAsyJS5jb3VjaGJhc2Uua3YudjEu",
+            "TG9va3VwSW5SZXF1ZXN0LlNwZWMSOgoFZmxhZ3MYBiABKAsyJi5jb3VjaGJh",
+            "c2Uua3YudjEuTG9va3VwSW5SZXF1ZXN0LkZsYWdzSACIAQEalQIKBFNwZWMS",
+            "QgoJb3BlcmF0aW9uGAEgASgOMi8uY291Y2hiYXNlLmt2LnYxLkxvb2t1cElu",
+            "UmVxdWVzdC5TcGVjLk9wZXJhdGlvbhIMCgRwYXRoGAIgASgJEj8KBWZsYWdz",
+            "GAMgASgLMisuY291Y2hiYXNlLmt2LnYxLkxvb2t1cEluUmVxdWVzdC5TcGVj",
+            "LkZsYWdzSACIAQEaJQoFRmxhZ3MSEgoFeGF0dHIYASABKAhIAIgBAUIICgZf",
+            "eGF0dHIiSQoJT3BlcmF0aW9uEhEKDU9QRVJBVElPTl9HRVQQABIUChBPUEVS",
+            "QVRJT05fRVhJU1RTEAESEwoPT1BFUkFUSU9OX0NPVU5UEAJCCAoGX2ZsYWdz",
+            "GjcKBUZsYWdzEhsKDmFjY2Vzc19kZWxldGVkGAEgASgISACIAQFCEQoPX2Fj",
+            "Y2Vzc19kZWxldGVkQggKBl9mbGFncyKTAQoQTG9va3VwSW5SZXNwb25zZRI1",
+            "CgVzcGVjcxgBIAMoCzImLmNvdWNoYmFzZS5rdi52MS5Mb29rdXBJblJlc3Bv",
+            "bnNlLlNwZWMSCwoDY2FzGAIgASgEGjsKBFNwZWMSIgoGc3RhdHVzGAEgASgL",
+            "MhIuZ29vZ2xlLnJwYy5TdGF0dXMSDwoHY29udGVudBgCIAEoDCKXCQoPTXV0",
+            "YXRlSW5SZXF1ZXN0EhMKC2J1Y2tldF9uYW1lGAEgASgJEhIKCnNjb3BlX25h",
+            "bWUYAiABKAkSFwoPY29sbGVjdGlvbl9uYW1lGAMgASgJEgsKA2tleRgEIAEo",
+            "CRI0CgVzcGVjcxgFIAMoCzIlLmNvdWNoYmFzZS5rdi52MS5NdXRhdGVJblJl",
+            "cXVlc3QuU3BlYxJLCg5zdG9yZV9zZW1hbnRpYxgGIAEoDjIuLmNvdWNoYmFz",
+            "ZS5rdi52MS5NdXRhdGVJblJlcXVlc3QuU3RvcmVTZW1hbnRpY0gBiAEBEj8K",
+            "EGR1cmFiaWxpdHlfbGV2ZWwYCCABKA4yIC5jb3VjaGJhc2Uua3YudjEuRHVy",
+            "YWJpbGl0eUxldmVsSAKIAQESEAoDY2FzGAkgASgESAOIAQESOgoFZmxhZ3MY",
+            "CiABKAsyJi5jb3VjaGJhc2Uua3YudjEuTXV0YXRlSW5SZXF1ZXN0LkZsYWdz",
+            "SASIAQESMQoLZXhwaXJ5X3RpbWUYCyABKAsyGi5nb29nbGUucHJvdG9idWYu",
+            "VGltZXN0YW1wSAASFQoLZXhwaXJ5X3NlY3MYDCABKA1IABr4AwoEU3BlYxJC",
+            "CglvcGVyYXRpb24YASABKA4yLy5jb3VjaGJhc2Uua3YudjEuTXV0YXRlSW5S",
+            "ZXF1ZXN0LlNwZWMuT3BlcmF0aW9uEgwKBHBhdGgYAiABKAkSDwoHY29udGVu",
+            "dBgDIAEoDBI/CgVmbGFncxgEIAEoCzIrLmNvdWNoYmFzZS5rdi52MS5NdXRh",
+            "dGVJblJlcXVlc3QuU3BlYy5GbGFnc0gAiAEBGk8KBUZsYWdzEhgKC2NyZWF0",
+            "ZV9wYXRoGAEgASgISACIAQESEgoFeGF0dHIYAiABKAhIAYgBAUIOCgxfY3Jl",
+            "YXRlX3BhdGhCCAoGX3hhdHRyIvABCglPcGVyYXRpb24SFAoQT1BFUkFUSU9O",
+            "X0lOU0VSVBAAEhQKEE9QRVJBVElPTl9VUFNFUlQQARIVChFPUEVSQVRJT05f",
+            "UkVQTEFDRRACEhQKEE9QRVJBVElPTl9SRU1PVkUQAxIaChZPUEVSQVRJT05f",
+            "QVJSQVlfQVBQRU5EEAQSGwoXT1BFUkFUSU9OX0FSUkFZX1BSRVBFTkQQBRIa",
+            "ChZPUEVSQVRJT05fQVJSQVlfSU5TRVJUEAYSHgoaT1BFUkFUSU9OX0FSUkFZ",
+            "X0FERF9VTklRVUUQBxIVChFPUEVSQVRJT05fQ09VTlRFUhAIQggKBl9mbGFn",
+            "cxo3CgVGbGFncxIbCg5hY2Nlc3NfZGVsZXRlZBgBIAEoCEgAiAEBQhEKD19h",
+            "Y2Nlc3NfZGVsZXRlZCJhCg1TdG9yZVNlbWFudGljEhoKFlNUT1JFX1NFTUFO",
+            "VElDX1JFUExBQ0UQABIZChVTVE9SRV9TRU1BTlRJQ19VUFNFUlQQARIZChVT",
+            "VE9SRV9TRU1BTlRJQ19JTlNFUlQQAkIICgZleHBpcnlCEQoPX3N0b3JlX3Nl",
+            "bWFudGljQhMKEV9kdXJhYmlsaXR5X2xldmVsQgYKBF9jYXNCCAoGX2ZsYWdz",
+            "IrgBChBNdXRhdGVJblJlc3BvbnNlEjUKBXNwZWNzGAEgAygLMiYuY291Y2hi",
+            "YXNlLmt2LnYxLk11dGF0ZUluUmVzcG9uc2UuU3BlYxILCgNjYXMYAiABKAQS",
+            "NgoObXV0YXRpb25fdG9rZW4YAyABKAsyHi5jb3VjaGJhc2Uua3YudjEuTXV0",
+            "YXRpb25Ub2tlbhooCgRTcGVjEhQKB2NvbnRlbnQYASABKAxIAIgBAUIKCghf",
+            "Y29udGVudCJmChVHZXRBbGxSZXBsaWNhc1JlcXVlc3QSEwoLYnVja2V0X25h",
+            "bWUYASABKAkSEgoKc2NvcGVfbmFtZRgCIAEoCRIXCg9jb2xsZWN0aW9uX25h",
+            "bWUYAyABKAkSCwoDa2V5GAQgASgJImEKFkdldEFsbFJlcGxpY2FzUmVzcG9u",
+            "c2USEgoKaXNfcmVwbGljYRgBIAEoCBIPCgdjb250ZW50GAIgASgMEhUKDWNv",
+            "bnRlbnRfZmxhZ3MYAyABKA0SCwoDY2FzGAQgASgEKo8BCg9EdXJhYmlsaXR5",
+            "TGV2ZWwSHQoZRFVSQUJJTElUWV9MRVZFTF9NQUpPUklUWRAAEjMKL0RVUkFC",
+            "SUxJVFlfTEVWRUxfTUFKT1JJVFlfQU5EX1BFUlNJU1RfVE9fQUNUSVZFEAES",
+            "KAokRFVSQUJJTElUWV9MRVZFTF9QRVJTSVNUX1RPX01BSk9SSVRZEAIqVgoS",
+            "Q29tcHJlc3Npb25FbmFibGVkEiAKHENPTVBSRVNTSU9OX0VOQUJMRURfT1BU",
+            "SU9OQUwQABIeChpDT01QUkVTU0lPTl9FTkFCTEVEX0FMV0FZUxABMvUKCglL",
+            "dlNlcnZpY2USQgoDR2V0EhsuY291Y2hiYXNlLmt2LnYxLkdldFJlcXVlc3Qa",
+            "HC5jb3VjaGJhc2Uua3YudjEuR2V0UmVzcG9uc2UiABJaCgtHZXRBbmRUb3Vj",
+            "aBIjLmNvdWNoYmFzZS5rdi52MS5HZXRBbmRUb3VjaFJlcXVlc3QaJC5jb3Vj",
+            "aGJhc2Uua3YudjEuR2V0QW5kVG91Y2hSZXNwb25zZSIAElcKCkdldEFuZExv",
+            "Y2sSIi5jb3VjaGJhc2Uua3YudjEuR2V0QW5kTG9ja1JlcXVlc3QaIy5jb3Vj",
+            "aGJhc2Uua3YudjEuR2V0QW5kTG9ja1Jlc3BvbnNlIgASSwoGVW5sb2NrEh4u",
+            "Y291Y2hiYXNlLmt2LnYxLlVubG9ja1JlcXVlc3QaHy5jb3VjaGJhc2Uua3Yu",
+            "djEuVW5sb2NrUmVzcG9uc2UiABJICgVUb3VjaBIdLmNvdWNoYmFzZS5rdi52",
+            "MS5Ub3VjaFJlcXVlc3QaHi5jb3VjaGJhc2Uua3YudjEuVG91Y2hSZXNwb25z",
+            "ZSIAEksKBkV4aXN0cxIeLmNvdWNoYmFzZS5rdi52MS5FeGlzdHNSZXF1ZXN0",
+            "Gh8uY291Y2hiYXNlLmt2LnYxLkV4aXN0c1Jlc3BvbnNlIgASSwoGSW5zZXJ0",
+            "Eh4uY291Y2hiYXNlLmt2LnYxLkluc2VydFJlcXVlc3QaHy5jb3VjaGJhc2Uu",
+            "a3YudjEuSW5zZXJ0UmVzcG9uc2UiABJLCgZVcHNlcnQSHi5jb3VjaGJhc2Uu",
+            "a3YudjEuVXBzZXJ0UmVxdWVzdBofLmNvdWNoYmFzZS5rdi52MS5VcHNlcnRS",
+            "ZXNwb25zZSIAEk4KB1JlcGxhY2USHy5jb3VjaGJhc2Uua3YudjEuUmVwbGFj",
+            "ZVJlcXVlc3QaIC5jb3VjaGJhc2Uua3YudjEuUmVwbGFjZVJlc3BvbnNlIgAS",
+            "SwoGUmVtb3ZlEh4uY291Y2hiYXNlLmt2LnYxLlJlbW92ZVJlcXVlc3QaHy5j",
+            "b3VjaGJhc2Uua3YudjEuUmVtb3ZlUmVzcG9uc2UiABJUCglJbmNyZW1lbnQS",
+            "IS5jb3VjaGJhc2Uua3YudjEuSW5jcmVtZW50UmVxdWVzdBoiLmNvdWNoYmFz",
+            "ZS5rdi52MS5JbmNyZW1lbnRSZXNwb25zZSIAElQKCURlY3JlbWVudBIhLmNv",
+            "dWNoYmFzZS5rdi52MS5EZWNyZW1lbnRSZXF1ZXN0GiIuY291Y2hiYXNlLmt2",
+            "LnYxLkRlY3JlbWVudFJlc3BvbnNlIgASSwoGQXBwZW5kEh4uY291Y2hiYXNl",
+            "Lmt2LnYxLkFwcGVuZFJlcXVlc3QaHy5jb3VjaGJhc2Uua3YudjEuQXBwZW5k",
+            "UmVzcG9uc2UiABJOCgdQcmVwZW5kEh8uY291Y2hiYXNlLmt2LnYxLlByZXBl",
+            "bmRSZXF1ZXN0GiAuY291Y2hiYXNlLmt2LnYxLlByZXBlbmRSZXNwb25zZSIA",
+            "ElEKCExvb2t1cEluEiAuY291Y2hiYXNlLmt2LnYxLkxvb2t1cEluUmVxdWVz",
+            "dBohLmNvdWNoYmFzZS5rdi52MS5Mb29rdXBJblJlc3BvbnNlIgASUQoITXV0",
+            "YXRlSW4SIC5jb3VjaGJhc2Uua3YudjEuTXV0YXRlSW5SZXF1ZXN0GiEuY291",
+            "Y2hiYXNlLmt2LnYxLk11dGF0ZUluUmVzcG9uc2UiABJlCg5HZXRBbGxSZXBs",
+            "aWNhcxImLmNvdWNoYmFzZS5rdi52MS5HZXRBbGxSZXBsaWNhc1JlcXVlc3Qa",
+            "Jy5jb3VjaGJhc2Uua3YudjEuR2V0QWxsUmVwbGljYXNSZXNwb25zZSIAMAFC",
+            "2gEKJ2NvbS5jb3VjaGJhc2UuY2xpZW50LnByb3Rvc3RlbGxhci5rdi52MVAB",
+            "WjhnaXRodWIuY29tL2NvdWNoYmFzZS9nb3Byb3Rvc3RlbGxhci9nZW5wcm90",
+            "by9rdl92MTtrdl92MaoCHENvdWNoYmFzZS5Qcm90b3N0ZWxsYXIuS1YuVjHK",
+            "AiZDb3VjaGJhc2VcUHJvdG9zdGVsbGFyXEdlbmVyYXRlZFxLVlxWMeoCKkNv",
+            "dWNoYmFzZTo6UHJvdG9zdGVsbGFyOjpHZW5lcmF0ZWQ6OktWOjpWMWIGcHJv",
+            "dG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Google.Rpc.StatusReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Couchbase.Protostellar.KV.V1.DurabilityLevel), typeof(global::Couchbase.Protostellar.KV.V1.CompressionEnabled), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -242,7 +243,7 @@ namespace Couchbase.Protostellar.KV.V1 {
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.GetResponse), global::Couchbase.Protostellar.KV.V1.GetResponse.Parser, new[]{ "ContentUncompressed", "ContentCompressed", "ContentFlags", "Cas", "Expiry" }, new[]{ "Content" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.GetAndTouchRequest), global::Couchbase.Protostellar.KV.V1.GetAndTouchRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName", "Key", "ExpiryTime", "ExpirySecs", "Compression" }, new[]{ "Expiry", "Compression" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.GetAndTouchResponse), global::Couchbase.Protostellar.KV.V1.GetAndTouchResponse.Parser, new[]{ "ContentUncompressed", "ContentCompressed", "ContentFlags", "Cas", "Expiry" }, new[]{ "Content" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.GetAndLockRequest), global::Couchbase.Protostellar.KV.V1.GetAndLockRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName", "Key", "LockTime", "Compression" }, new[]{ "Compression" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.GetAndLockRequest), global::Couchbase.Protostellar.KV.V1.GetAndLockRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName", "Key", "LockTimeSecs", "Compression" }, new[]{ "Compression" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.GetAndLockResponse), global::Couchbase.Protostellar.KV.V1.GetAndLockResponse.Parser, new[]{ "ContentUncompressed", "ContentCompressed", "ContentFlags", "Cas", "Expiry" }, new[]{ "Content" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.UnlockRequest), global::Couchbase.Protostellar.KV.V1.UnlockRequest.Parser, new[]{ "BucketName", "ScopeName", "CollectionName", "Key", "Cas" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Couchbase.Protostellar.KV.V1.UnlockResponse), global::Couchbase.Protostellar.KV.V1.UnlockResponse.Parser, null, null, null, null, null),
@@ -280,20 +281,48 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
   #region Enums
+  /// <summary>
+  /// DurabilityLevel specifies the durability requirements for mutation
+  /// operations. Controls how many nodes must acknowledge a write before it is
+  /// considered successful.
+  /// </summary>
   public enum DurabilityLevel {
+    /// <summary>
+    /// The mutation must be replicated to a majority of data service nodes.
+    /// </summary>
     [pbr::OriginalName("DURABILITY_LEVEL_MAJORITY")] Majority = 0,
+    /// <summary>
+    /// The mutation must be replicated to a majority of nodes and additionally
+    /// persisted to disk on the active node.
+    /// </summary>
     [pbr::OriginalName("DURABILITY_LEVEL_MAJORITY_AND_PERSIST_TO_ACTIVE")] MajorityAndPersistToActive = 1,
+    /// <summary>
+    /// The mutation must be persisted to disk on a majority of data service nodes.
+    /// </summary>
     [pbr::OriginalName("DURABILITY_LEVEL_PERSIST_TO_MAJORITY")] PersistToMajority = 2,
   }
 
+  /// <summary>
+  /// CompressionEnabled controls whether the server may return compressed content.
+  /// </summary>
   public enum CompressionEnabled {
+    /// <summary>
+    /// The server may return either compressed or uncompressed content.
+    /// </summary>
     [pbr::OriginalName("COMPRESSION_ENABLED_OPTIONAL")] Optional = 0,
+    /// <summary>
+    /// The server should always return compressed content when possible.
+    /// </summary>
     [pbr::OriginalName("COMPRESSION_ENABLED_ALWAYS")] Always = 1,
   }
 
   #endregion
 
   #region Messages
+  /// <summary>
+  /// LegacyDurabilitySpec provides legacy-style observe-based durability by
+  /// specifying the number of nodes that must replicate and persist the mutation.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class LegacyDurabilitySpec : pb::IMessage<LegacyDurabilitySpec>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -343,6 +372,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "num_replicated" field.</summary>
     public const int NumReplicatedFieldNumber = 1;
     private uint numReplicated_;
+    /// <summary>
+    /// Number of replica nodes that must acknowledge the mutation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint NumReplicated {
@@ -355,6 +387,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "num_persisted" field.</summary>
     public const int NumPersistedFieldNumber = 2;
     private uint numPersisted_;
+    /// <summary>
+    /// Number of nodes (active + replicas) that must persist the mutation to disk.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint NumPersisted {
@@ -529,6 +564,11 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// MutationToken represents a point-in-time marker for a mutation on a specific
+  /// vbucket. Used for read-your-own-writes consistency (e.g., at_plus scan
+  /// consistency in query services).
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MutationToken : pb::IMessage<MutationToken>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -580,6 +620,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "bucket_name" field.</summary>
     public const int BucketNameFieldNumber = 1;
     private string bucketName_ = "";
+    /// <summary>
+    /// The bucket in which the mutation occurred.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public string BucketName {
@@ -592,6 +635,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "vbucket_id" field.</summary>
     public const int VbucketIdFieldNumber = 2;
     private uint vbucketId_;
+    /// <summary>
+    /// The vbucket where the mutation was applied.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint VbucketId {
@@ -604,6 +650,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "vbucket_uuid" field.</summary>
     public const int VbucketUuidFieldNumber = 3;
     private ulong vbucketUuid_;
+    /// <summary>
+    /// The UUID of the vbucket at the time of mutation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong VbucketUuid {
@@ -616,6 +665,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "seq_no" field.</summary>
     public const int SeqNoFieldNumber = 4;
     private ulong seqNo_;
+    /// <summary>
+    /// The sequence number assigned to the mutation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong SeqNo {
@@ -838,6 +890,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetRequest retrieves a document by its key.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetRequest : pb::IMessage<GetRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -943,6 +998,10 @@ namespace Couchbase.Protostellar.KV.V1 {
     private static readonly pb::FieldCodec<string> _repeated_project_codec
         = pb::FieldCodec.ForString(42);
     private readonly pbc::RepeatedField<string> project_ = new pbc::RepeatedField<string>();
+    /// <summary>
+    /// Optional list of JSON field paths to project. When specified, only
+    /// the requested fields are returned instead of the full document.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<string> Project {
@@ -954,6 +1013,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static global::Couchbase.Protostellar.KV.V1.CompressionEnabled CompressionDefaultValue = global::Couchbase.Protostellar.KV.V1.CompressionEnabled.Optional;
 
     private global::Couchbase.Protostellar.KV.V1.CompressionEnabled compression_;
+    /// <summary>
+    /// Controls whether compressed content may be returned.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.KV.V1.CompressionEnabled Compression {
@@ -1227,6 +1289,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetResponse contains the retrieved document content and metadata.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetResponse : pb::IMessage<GetResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -1338,6 +1403,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "content_flags" field.</summary>
     public const int ContentFlagsFieldNumber = 6;
     private uint contentFlags_;
+    /// <summary>
+    /// SDK-specific flags describing the content encoding/type.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint ContentFlags {
@@ -1350,6 +1418,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 3;
     private ulong cas_;
+    /// <summary>
+    /// The current Compare-And-Swap value for optimistic concurrency.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -1362,6 +1433,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "expiry" field.</summary>
     public const int ExpiryFieldNumber = 4;
     private global::Google.Protobuf.WellKnownTypes.Timestamp expiry_;
+    /// <summary>
+    /// The document's expiry time, if set.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Google.Protobuf.WellKnownTypes.Timestamp Expiry {
@@ -1643,6 +1717,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetAndTouchRequest retrieves a document and simultaneously resets its expiry.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAndTouchRequest : pb::IMessage<GetAndTouchRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2140,6 +2217,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetAndTouchResponse contains the retrieved document with its updated expiry.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAndTouchResponse : pb::IMessage<GetAndTouchResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2556,6 +2636,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetAndLockRequest retrieves a document and acquires a pessimistic lock.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAndLockRequest : pb::IMessage<GetAndLockRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -2597,7 +2680,7 @@ namespace Couchbase.Protostellar.KV.V1 {
       scopeName_ = other.scopeName_;
       collectionName_ = other.collectionName_;
       key_ = other.key_;
-      lockTime_ = other.lockTime_;
+      lockTimeSecs_ = other.lockTimeSecs_;
       compression_ = other.compression_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -2656,15 +2739,19 @@ namespace Couchbase.Protostellar.KV.V1 {
       }
     }
 
-    /// <summary>Field number for the "lock_time" field.</summary>
-    public const int LockTimeFieldNumber = 5;
-    private uint lockTime_;
+    /// <summary>Field number for the "lock_time_secs" field.</summary>
+    public const int LockTimeSecsFieldNumber = 5;
+    private uint lockTimeSecs_;
+    /// <summary>
+    /// Duration in seconds for the pessimistic lock. The lock auto-expires
+    /// after this period if not explicitly released via Unlock.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public uint LockTime {
-      get { return lockTime_; }
+    public uint LockTimeSecs {
+      get { return lockTimeSecs_; }
       set {
-        lockTime_ = value;
+        lockTimeSecs_ = value;
       }
     }
 
@@ -2714,7 +2801,7 @@ namespace Couchbase.Protostellar.KV.V1 {
       if (ScopeName != other.ScopeName) return false;
       if (CollectionName != other.CollectionName) return false;
       if (Key != other.Key) return false;
-      if (LockTime != other.LockTime) return false;
+      if (LockTimeSecs != other.LockTimeSecs) return false;
       if (Compression != other.Compression) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -2727,7 +2814,7 @@ namespace Couchbase.Protostellar.KV.V1 {
       if (ScopeName.Length != 0) hash ^= ScopeName.GetHashCode();
       if (CollectionName.Length != 0) hash ^= CollectionName.GetHashCode();
       if (Key.Length != 0) hash ^= Key.GetHashCode();
-      if (LockTime != 0) hash ^= LockTime.GetHashCode();
+      if (LockTimeSecs != 0) hash ^= LockTimeSecs.GetHashCode();
       if (HasCompression) hash ^= Compression.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -2763,9 +2850,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         output.WriteRawTag(34);
         output.WriteString(Key);
       }
-      if (LockTime != 0) {
+      if (LockTimeSecs != 0) {
         output.WriteRawTag(40);
-        output.WriteUInt32(LockTime);
+        output.WriteUInt32(LockTimeSecs);
       }
       if (HasCompression) {
         output.WriteRawTag(48);
@@ -2797,9 +2884,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         output.WriteRawTag(34);
         output.WriteString(Key);
       }
-      if (LockTime != 0) {
+      if (LockTimeSecs != 0) {
         output.WriteRawTag(40);
-        output.WriteUInt32(LockTime);
+        output.WriteUInt32(LockTimeSecs);
       }
       if (HasCompression) {
         output.WriteRawTag(48);
@@ -2827,8 +2914,8 @@ namespace Couchbase.Protostellar.KV.V1 {
       if (Key.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Key);
       }
-      if (LockTime != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(LockTime);
+      if (LockTimeSecs != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(LockTimeSecs);
       }
       if (HasCompression) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Compression);
@@ -2857,8 +2944,8 @@ namespace Couchbase.Protostellar.KV.V1 {
       if (other.Key.Length != 0) {
         Key = other.Key;
       }
-      if (other.LockTime != 0) {
-        LockTime = other.LockTime;
+      if (other.LockTimeSecs != 0) {
+        LockTimeSecs = other.LockTimeSecs;
       }
       if (other.HasCompression) {
         Compression = other.Compression;
@@ -2899,7 +2986,7 @@ namespace Couchbase.Protostellar.KV.V1 {
             break;
           }
           case 40: {
-            LockTime = input.ReadUInt32();
+            LockTimeSecs = input.ReadUInt32();
             break;
           }
           case 48: {
@@ -2942,7 +3029,7 @@ namespace Couchbase.Protostellar.KV.V1 {
             break;
           }
           case 40: {
-            LockTime = input.ReadUInt32();
+            LockTimeSecs = input.ReadUInt32();
             break;
           }
           case 48: {
@@ -2956,6 +3043,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetAndLockResponse contains the locked document's content and metadata.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAndLockResponse : pb::IMessage<GetAndLockResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3079,6 +3169,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 3;
     private ulong cas_;
+    /// <summary>
+    /// The CAS value required to unlock or mutate the locked document.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -3372,6 +3465,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// UnlockRequest releases a pessimistic lock on a document.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UnlockRequest : pb::IMessage<UnlockRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3472,6 +3568,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 5;
     private ulong cas_;
+    /// <summary>
+    /// The CAS value returned by the GetAndLock that acquired the lock.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -3718,6 +3817,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// UnlockResponse is empty on success.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UnlockResponse : pb::IMessage<UnlockResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -3879,6 +3981,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// TouchRequest resets a document's expiry without retrieving its content.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TouchRequest : pb::IMessage<TouchRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4322,6 +4427,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// TouchResponse returns the updated CAS and mutation token.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TouchResponse : pb::IMessage<TouchResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4566,6 +4674,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// ExistsRequest checks if a document exists by key.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ExistsRequest : pb::IMessage<ExistsRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4875,6 +4986,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// ExistsResponse indicates whether the document exists.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ExistsResponse : pb::IMessage<ExistsResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4924,6 +5038,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "result" field.</summary>
     public const int ResultFieldNumber = 1;
     private bool result_;
+    /// <summary>
+    /// True if the document exists.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool Result {
@@ -4936,6 +5053,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 2;
     private ulong cas_;
+    /// <summary>
+    /// The current CAS value of the document, if it exists.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -5110,6 +5230,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// InsertRequest creates a new document. Fails if the document already exists.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class InsertRequest : pb::IMessage<InsertRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -5283,6 +5406,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "content_flags" field.</summary>
     public const int ContentFlagsFieldNumber = 11;
     private uint contentFlags_;
+    /// <summary>
+    /// SDK-specific flags describing the content encoding/type.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public uint ContentFlags {
@@ -5335,6 +5461,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static global::Couchbase.Protostellar.KV.V1.DurabilityLevel DurabilityLevelDefaultValue = global::Couchbase.Protostellar.KV.V1.DurabilityLevel.Majority;
 
     private global::Couchbase.Protostellar.KV.V1.DurabilityLevel durabilityLevel_;
+    /// <summary>
+    /// Optional durability requirements for this mutation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public global::Couchbase.Protostellar.KV.V1.DurabilityLevel DurabilityLevel {
@@ -5779,6 +5908,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// InsertResponse returns the CAS and mutation token for the new document.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class InsertResponse : pb::IMessage<InsertResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6023,6 +6155,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// UpsertRequest creates or fully replaces a document unconditionally.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpsertRequest : pb::IMessage<UpsertRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6249,6 +6384,10 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static bool PreserveExpiryOnExistingDefaultValue = false;
 
     private bool preserveExpiryOnExisting_;
+    /// <summary>
+    /// When true and the document already exists, the existing expiry is
+    /// preserved rather than being replaced by the new expiry value.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool PreserveExpiryOnExisting {
@@ -6744,6 +6883,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// UpsertResponse returns the CAS and mutation token.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class UpsertResponse : pb::IMessage<UpsertResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -6988,6 +7130,10 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// ReplaceRequest updates an existing document. Fails if the document does not
+  /// exist.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ReplaceRequest : pb::IMessage<ReplaceRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7176,6 +7322,10 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static ulong CasDefaultValue = 0UL;
 
     private ulong cas_;
+    /// <summary>
+    /// Optional CAS for optimistic concurrency. If provided, the replace
+    /// will fail if the document has been modified since this CAS was obtained.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -7709,6 +7859,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// ReplaceResponse returns the new CAS and mutation token.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ReplaceResponse : pb::IMessage<ReplaceResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -7953,6 +8106,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// RemoveRequest deletes a document by key.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class RemoveRequest : pb::IMessage<RemoveRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -8058,6 +8214,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static ulong CasDefaultValue = 0UL;
 
     private ulong cas_;
+    /// <summary>
+    /// Optional CAS for optimistic concurrency control.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -8368,6 +8527,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// RemoveResponse returns the resulting CAS and mutation token.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class RemoveResponse : pb::IMessage<RemoveResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -8612,6 +8774,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// IncrementRequest atomically increments a counter document.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class IncrementRequest : pb::IMessage<IncrementRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -8725,6 +8890,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "delta" field.</summary>
     public const int DeltaFieldNumber = 5;
     private ulong delta_;
+    /// <summary>
+    /// The amount to increment the counter by.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Delta {
@@ -8777,6 +8945,11 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static long InitialDefaultValue = 0L;
 
     private long initial_;
+    /// <summary>
+    /// If the counter document does not exist, it will be created with this
+    /// initial value. If not provided and the document doesn't exist, the
+    /// operation will fail.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public long Initial {
@@ -9198,6 +9371,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// IncrementResponse returns the new counter value after incrementing.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class IncrementResponse : pb::IMessage<IncrementResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -9260,6 +9436,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "content" field.</summary>
     public const int ContentFieldNumber = 2;
     private long content_;
+    /// <summary>
+    /// The counter value after the increment operation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public long Content {
@@ -9479,6 +9658,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// DecrementRequest atomically decrements a counter document.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DecrementRequest : pb::IMessage<DecrementRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -9592,6 +9774,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "delta" field.</summary>
     public const int DeltaFieldNumber = 5;
     private ulong delta_;
+    /// <summary>
+    /// The amount to decrement the counter by.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Delta {
@@ -9644,6 +9829,10 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static long InitialDefaultValue = 0L;
 
     private long initial_;
+    /// <summary>
+    /// If the counter document does not exist, it will be created with this
+    /// initial value.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public long Initial {
@@ -10065,6 +10254,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// DecrementResponse returns the new counter value after decrementing.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class DecrementResponse : pb::IMessage<DecrementResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -10127,6 +10319,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "content" field.</summary>
     public const int ContentFieldNumber = 2;
     private long content_;
+    /// <summary>
+    /// The counter value after the decrement operation.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public long Content {
@@ -10346,6 +10541,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// AppendRequest appends raw bytes to the end of an existing document's value.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AppendRequest : pb::IMessage<AppendRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -10450,6 +10648,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "content" field.</summary>
     public const int ContentFieldNumber = 5;
     private pb::ByteString content_ = pb::ByteString.Empty;
+    /// <summary>
+    /// The bytes to append to the existing document value.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Content {
@@ -10464,6 +10665,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static ulong CasDefaultValue = 0UL;
 
     private ulong cas_;
+    /// <summary>
+    /// Optional CAS for optimistic concurrency.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -10798,6 +11002,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// AppendResponse returns the new CAS and mutation token.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class AppendResponse : pb::IMessage<AppendResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11042,6 +11249,10 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// PrependRequest prepends raw bytes to the beginning of an existing document's
+  /// value.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PrependRequest : pb::IMessage<PrependRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11146,6 +11357,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "content" field.</summary>
     public const int ContentFieldNumber = 5;
     private pb::ByteString content_ = pb::ByteString.Empty;
+    /// <summary>
+    /// The bytes to prepend to the existing document value.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pb::ByteString Content {
@@ -11160,6 +11374,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static ulong CasDefaultValue = 0UL;
 
     private ulong cas_;
+    /// <summary>
+    /// Optional CAS for optimistic concurrency.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -11494,6 +11711,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// PrependResponse returns the new CAS and mutation token.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PrependResponse : pb::IMessage<PrependResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11738,6 +11958,10 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// LookupInRequest performs sub-document read operations on a JSON document.
+  /// Multiple lookup specs can be executed atomically in a single request.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class LookupInRequest : pb::IMessage<LookupInRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -11841,6 +12065,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.KV.V1.LookupInRequest.Types.Spec> _repeated_specs_codec
         = pb::FieldCodec.ForMessage(42, global::Couchbase.Protostellar.KV.V1.LookupInRequest.Types.Spec.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.LookupInRequest.Types.Spec> specs_ = new pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.LookupInRequest.Types.Spec>();
+    /// <summary>
+    /// The list of sub-document lookup operations to perform.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.LookupInRequest.Types.Spec> Specs {
@@ -12122,6 +12349,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Spec defines a single sub-document lookup operation.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Spec : pb::IMessage<Spec>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -12184,6 +12414,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         /// <summary>Field number for the "path" field.</summary>
         public const int PathFieldNumber = 2;
         private string path_ = "";
+        /// <summary>
+        /// The JSON path to operate on (e.g., "address.city" or "tags[0]").
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Path {
@@ -12406,12 +12639,28 @@ namespace Couchbase.Protostellar.KV.V1 {
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public static partial class Types {
+          /// <summary>
+          /// The type of sub-document lookup to perform.
+          /// </summary>
           public enum Operation {
+            /// <summary>
+            /// Retrieve the value at the specified path.
+            /// </summary>
             [pbr::OriginalName("OPERATION_GET")] Get = 0,
+            /// <summary>
+            /// Check whether a value exists at the specified path.
+            /// </summary>
             [pbr::OriginalName("OPERATION_EXISTS")] Exists = 1,
+            /// <summary>
+            /// Count the number of elements in an array or keys in an object
+            /// at the specified path.
+            /// </summary>
             [pbr::OriginalName("OPERATION_COUNT")] Count = 2,
           }
 
+          /// <summary>
+          /// Flags for this individual spec.
+          /// </summary>
           [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
           public sealed partial class Flags : pb::IMessage<Flags>
           #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -12464,6 +12713,10 @@ namespace Couchbase.Protostellar.KV.V1 {
             private readonly static bool XattrDefaultValue = false;
 
             private bool xattr_;
+            /// <summary>
+            /// When true, operate on an extended attribute (xattr) rather
+            /// than the document body.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public bool Xattr {
@@ -12632,6 +12885,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
       }
 
+      /// <summary>
+      /// Document-level flags.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Flags : pb::IMessage<Flags>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -12684,6 +12940,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         private readonly static bool AccessDeletedDefaultValue = false;
 
         private bool accessDeleted_;
+        /// <summary>
+        /// When true, allow lookups on deleted (tombstoned) documents.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public bool AccessDeleted {
@@ -12852,6 +13111,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// LookupInResponse contains the results of sub-document lookup operations.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class LookupInResponse : pb::IMessage<LookupInResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -12903,6 +13165,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.KV.V1.LookupInResponse.Types.Spec> _repeated_specs_codec
         = pb::FieldCodec.ForMessage(10, global::Couchbase.Protostellar.KV.V1.LookupInResponse.Types.Spec.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.LookupInResponse.Types.Spec> specs_ = new pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.LookupInResponse.Types.Spec>();
+    /// <summary>
+    /// Results corresponding 1:1 to the specs in the request.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.LookupInResponse.Types.Spec> Specs {
@@ -12912,6 +13177,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "cas" field.</summary>
     public const int CasFieldNumber = 2;
     private ulong cas_;
+    /// <summary>
+    /// The document's CAS at the time of the lookup.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -13079,6 +13347,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Spec contains the result for a single lookup operation.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Spec : pb::IMessage<Spec>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -13128,6 +13399,10 @@ namespace Couchbase.Protostellar.KV.V1 {
         /// <summary>Field number for the "status" field.</summary>
         public const int StatusFieldNumber = 1;
         private global::Google.Rpc.Status status_;
+        /// <summary>
+        /// The status of this individual lookup operation. A non-OK status
+        /// indicates the path was not found or another path-level error.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public global::Google.Rpc.Status Status {
@@ -13140,6 +13415,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         /// <summary>Field number for the "content" field.</summary>
         public const int ContentFieldNumber = 2;
         private pb::ByteString content_ = pb::ByteString.Empty;
+        /// <summary>
+        /// The content retrieved from the path, if the operation succeeded.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Content {
@@ -13328,6 +13606,10 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// MutateInRequest performs sub-document mutation operations on a JSON document.
+  /// Multiple mutation specs can be executed atomically in a single request.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MutateInRequest : pb::IMessage<MutateInRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -13445,6 +13727,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.KV.V1.MutateInRequest.Types.Spec> _repeated_specs_codec
         = pb::FieldCodec.ForMessage(42, global::Couchbase.Protostellar.KV.V1.MutateInRequest.Types.Spec.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutateInRequest.Types.Spec> specs_ = new pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutateInRequest.Types.Spec>();
+    /// <summary>
+    /// The list of sub-document mutations to perform atomically.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutateInRequest.Types.Spec> Specs {
@@ -13510,6 +13795,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private readonly static ulong CasDefaultValue = 0UL;
 
     private ulong cas_;
+    /// <summary>
+    /// Optional CAS for optimistic concurrency on the full document.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public ulong Cas {
@@ -14004,12 +14292,27 @@ namespace Couchbase.Protostellar.KV.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// StoreSemantic controls the document-level behavior of the mutation.
+      /// </summary>
       public enum StoreSemantic {
+        /// <summary>
+        /// The document must already exist (default).
+        /// </summary>
         [pbr::OriginalName("STORE_SEMANTIC_REPLACE")] Replace = 0,
+        /// <summary>
+        /// Create the document if it doesn't exist, or update if it does.
+        /// </summary>
         [pbr::OriginalName("STORE_SEMANTIC_UPSERT")] Upsert = 1,
+        /// <summary>
+        /// Create the document only if it doesn't exist (fail otherwise).
+        /// </summary>
         [pbr::OriginalName("STORE_SEMANTIC_INSERT")] Insert = 2,
       }
 
+      /// <summary>
+      /// Spec defines a single sub-document mutation operation.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Spec : pb::IMessage<Spec>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -14073,6 +14376,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         /// <summary>Field number for the "path" field.</summary>
         public const int PathFieldNumber = 2;
         private string path_ = "";
+        /// <summary>
+        /// The JSON path to operate on.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string Path {
@@ -14085,6 +14391,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         /// <summary>Field number for the "content" field.</summary>
         public const int ContentFieldNumber = 3;
         private pb::ByteString content_ = pb::ByteString.Empty;
+        /// <summary>
+        /// The value to apply (interpretation depends on the operation).
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public pb::ByteString Content {
@@ -14331,18 +14640,51 @@ namespace Couchbase.Protostellar.KV.V1 {
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public static partial class Types {
+          /// <summary>
+          /// The type of sub-document mutation to perform.
+          /// </summary>
           public enum Operation {
+            /// <summary>
+            /// Insert a value at the specified path (fails if path exists).
+            /// </summary>
             [pbr::OriginalName("OPERATION_INSERT")] Insert = 0,
+            /// <summary>
+            /// Insert or replace a value at the specified path.
+            /// </summary>
             [pbr::OriginalName("OPERATION_UPSERT")] Upsert = 1,
+            /// <summary>
+            /// Replace a value at the specified path (fails if path doesn't exist).
+            /// </summary>
             [pbr::OriginalName("OPERATION_REPLACE")] Replace = 2,
+            /// <summary>
+            /// Remove the value at the specified path.
+            /// </summary>
             [pbr::OriginalName("OPERATION_REMOVE")] Remove = 3,
+            /// <summary>
+            /// Append a value to the end of an array.
+            /// </summary>
             [pbr::OriginalName("OPERATION_ARRAY_APPEND")] ArrayAppend = 4,
+            /// <summary>
+            /// Prepend a value to the beginning of an array.
+            /// </summary>
             [pbr::OriginalName("OPERATION_ARRAY_PREPEND")] ArrayPrepend = 5,
+            /// <summary>
+            /// Insert a value at a specific index in an array.
+            /// </summary>
             [pbr::OriginalName("OPERATION_ARRAY_INSERT")] ArrayInsert = 6,
+            /// <summary>
+            /// Add a value to an array only if it doesn't already exist.
+            /// </summary>
             [pbr::OriginalName("OPERATION_ARRAY_ADD_UNIQUE")] ArrayAddUnique = 7,
+            /// <summary>
+            /// Increment or decrement a numeric value at the specified path.
+            /// </summary>
             [pbr::OriginalName("OPERATION_COUNTER")] Counter = 8,
           }
 
+          /// <summary>
+          /// Flags for this individual spec.
+          /// </summary>
           [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
           public sealed partial class Flags : pb::IMessage<Flags>
           #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -14396,6 +14738,9 @@ namespace Couchbase.Protostellar.KV.V1 {
             private readonly static bool CreatePathDefaultValue = false;
 
             private bool createPath_;
+            /// <summary>
+            /// When true, intermediate path elements are created if they don't exist.
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public bool CreatePath {
@@ -14423,6 +14768,9 @@ namespace Couchbase.Protostellar.KV.V1 {
             private readonly static bool XattrDefaultValue = false;
 
             private bool xattr_;
+            /// <summary>
+            /// When true, operate on an extended attribute (xattr).
+            /// </summary>
             [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
             [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
             public bool Xattr {
@@ -14615,6 +14963,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
       }
 
+      /// <summary>
+      /// Document-level flags.
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Flags : pb::IMessage<Flags>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -14667,6 +15018,9 @@ namespace Couchbase.Protostellar.KV.V1 {
         private readonly static bool AccessDeletedDefaultValue = false;
 
         private bool accessDeleted_;
+        /// <summary>
+        /// When true, allow mutations on deleted (tombstoned) documents.
+        /// </summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public bool AccessDeleted {
@@ -14835,6 +15189,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// MutateInResponse contains the results of sub-document mutation operations.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MutateInResponse : pb::IMessage<MutateInResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -14887,6 +15244,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     private static readonly pb::FieldCodec<global::Couchbase.Protostellar.KV.V1.MutateInResponse.Types.Spec> _repeated_specs_codec
         = pb::FieldCodec.ForMessage(10, global::Couchbase.Protostellar.KV.V1.MutateInResponse.Types.Spec.Parser);
     private readonly pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutateInResponse.Types.Spec> specs_ = new pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutateInResponse.Types.Spec>();
+    /// <summary>
+    /// Results corresponding 1:1 to the specs in the request.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public pbc::RepeatedField<global::Couchbase.Protostellar.KV.V1.MutateInResponse.Types.Spec> Specs {
@@ -15108,6 +15468,10 @@ namespace Couchbase.Protostellar.KV.V1 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static partial class Types {
+      /// <summary>
+      /// Spec contains the result for a single mutation. Content is only
+      /// populated for counter operations (returns the new counter value).
+      /// </summary>
       [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
       public sealed partial class Spec : pb::IMessage<Spec>
       #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -15325,6 +15689,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetAllReplicasRequest reads a document from the active node and all replicas.
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAllReplicasRequest : pb::IMessage<GetAllReplicasRequest>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -15634,6 +16001,9 @@ namespace Couchbase.Protostellar.KV.V1 {
 
   }
 
+  /// <summary>
+  /// GetAllReplicasResponse is streamed once per node (active + replicas).
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class GetAllReplicasResponse : pb::IMessage<GetAllReplicasResponse>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -15685,6 +16055,9 @@ namespace Couchbase.Protostellar.KV.V1 {
     /// <summary>Field number for the "is_replica" field.</summary>
     public const int IsReplicaFieldNumber = 1;
     private bool isReplica_;
+    /// <summary>
+    /// True if this response came from a replica node, false if from the active.
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public bool IsReplica {

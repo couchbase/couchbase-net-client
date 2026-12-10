@@ -33,7 +33,7 @@ namespace Couchbase.Stellar.Search
         {
             _stellarCluster = stellarCluster;
             _serializer = stellarCluster.TypeSerializer;
-            _searchClient = new SearchService.SearchServiceClient(_stellarCluster.GrpcChannel);
+            _searchClient = new SearchService.SearchServiceClient(_stellarCluster.CallInvoker);
             _dataMapper = new StellarSearchDataMapper();
             _retryHandler = stellarCluster.RetryHandler;
         }
@@ -111,7 +111,8 @@ namespace Couchbase.Stellar.Search
             var grpcCall = async () =>
             {
 
-                var response = _searchClient.SearchQuery(searchQueryRequest,
+                // Disposed before childSpan ends, so the gRPC span does not outlive it (RFC 77).
+                using var response = _searchClient.SearchQuery(searchQueryRequest,
                     _stellarCluster.GrpcCallOptions(stellarRequest.RemainingTimeout, opts.Token));
                 return await _dataMapper.MapAsync(response.ResponseStream, cancellationToken).ConfigureAwait(false);
             };

@@ -1177,7 +1177,7 @@ namespace Couchbase.Core
         {
             try
             {
-                LogReauthenticatingConnection(connection.ConnectionId, _redactor.SystemData(EndPoint));
+                LogReauthenticatingConnection(connection.ContextId, _redactor.SystemData(EndPoint));
 
                 await authenticator.AuthenticateKvConnectionAsync(
                     connection,
@@ -1185,7 +1185,7 @@ namespace Couchbase.Core
                     cancellationToken
                 ).ConfigureAwait(false);
 
-                LogReauthenticationSucceeded(connection.ConnectionId, _redactor.SystemData(EndPoint));
+                LogReauthenticationSucceeded(connection.ContextId, _redactor.SystemData(EndPoint));
             }
             catch (OperationCanceledException)
             {
@@ -1196,7 +1196,7 @@ namespace Couchbase.Core
             {
                 // Re-authentication is best-effort. If it fails, log and close the connection gracefully.
                 // The connection pool will create a new connection to replace it
-                LogReauthenticationFailed(ex, connection.ConnectionId, _redactor.SystemData(EndPoint));
+                LogReauthenticationFailed(ex, connection.ContextId, _redactor.SystemData(EndPoint));
 
                 _ = connection.CloseAsync(TimeSpan.FromMinutes(1)).AsTask();
             }
@@ -1412,13 +1412,13 @@ namespace Couchbase.Core
         private partial void LogReauthenticationStarting(Redacted<HostEndpointWithPort> endpoint, int connectionCount);
 
         [LoggerMessage(301, LogLevel.Debug, "Re-authenticating connection {connectionId} on {endpoint}.")]
-        private partial void LogReauthenticatingConnection(ulong connectionId, Redacted<HostEndpointWithPort> endpoint);
+        private partial void LogReauthenticatingConnection(string connectionId, Redacted<HostEndpointWithPort> endpoint);
 
         [LoggerMessage(302, LogLevel.Debug, "Re-authentication succeeded for connection {connectionId} on {endpoint}.")]
-        private partial void LogReauthenticationSucceeded(ulong connectionId, Redacted<HostEndpointWithPort> endpoint);
+        private partial void LogReauthenticationSucceeded(string connectionId, Redacted<HostEndpointWithPort> endpoint);
 
         [LoggerMessage(303, LogLevel.Warning, "Re-authentication failed for connection {connectionId} on {endpoint}. Connection will be disposed.")]
-        private partial void LogReauthenticationFailed(Exception ex, ulong connectionId, Redacted<HostEndpointWithPort> endpoint);
+        private partial void LogReauthenticationFailed(Exception ex, string connectionId, Redacted<HostEndpointWithPort> endpoint);
 
         [LoggerMessage(304, LogLevel.Information, "JWT re-authentication completed for {endpoint}.")]
         private partial void LogReauthenticationCompleted(Redacted<HostEndpointWithPort> endpoint);
