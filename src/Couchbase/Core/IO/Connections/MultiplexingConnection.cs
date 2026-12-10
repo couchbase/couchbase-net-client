@@ -531,7 +531,7 @@ namespace Couchbase.Core.IO.Connections
                 }
                 catch (Exception e)
                 {
-                    _logger.LogInformation(e, string.Empty);
+                    _logger.LogInformation(e, "Closing the stream of connection {cid} failed", ContextId);
                 }
                 finally
                 {

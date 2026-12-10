@@ -1,12 +1,14 @@
 using System;
 using System.Linq;
 using Couchbase.Core.Compatibility;
+using Couchbase.Core.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Core.Configuration.Server
 {
     internal class NodeAdapter
     {
-        private string _mappedNodeInfo = string.Empty;
+        private string _networkResolution = string.Empty;
 
         public NodeAdapter()
         {
@@ -29,6 +31,7 @@ namespace Couchbase.Core.Configuration.Server
         {
             ConfigVersion = bucketConfig.ConfigVersion;
             IgnoreRev = bucketConfig.IgnoreRev;
+            _networkResolution = bucketConfig.NetworkResolution;
 
             var node1 = node;
 
@@ -169,11 +172,8 @@ namespace Couchbase.Core.Configuration.Server
                     ? NetworkResolution.External : bucketConfig.NetworkResolution;
 
                 var hostname = nodeExt.AlternateAddresses[networkResolution].Hostname;
-                _mappedNodeInfo = $"NetworkResolution [{bucketConfig.NetworkResolution}] using alternate mapping {nodeExt.Hostname} to {hostname} - rev {bucketConfig.ConfigVersion}.";
                 return hostname;
             }
-
-            _mappedNodeInfo = $"NetworkResolution [{bucketConfig.NetworkResolution}] using default {nodeExt?.Hostname} - rev {bucketConfig.ConfigVersion}";
             return nodeExt?.Hostname;
         }
 
@@ -334,9 +334,29 @@ namespace Couchbase.Core.Configuration.Server
         /// </value>
         public bool IsManagementNode => MgmtApi > 0 || MgmtApiSsl > 0;
 
-        public override string ToString()
+        /// <summary>
+        /// Logs the network mapping of the node at Information, with a constant template and the host names tagged
+        /// as system data.
+        /// </summary>
+        internal void LogNetworkMapping(ILogger logger, Redactor redactor)
         {
-            return _mappedNodeInfo;
+            if (!logger.IsEnabled(LogLevel.Information))
+            {
+                return;
+            }
+
+            if (UseAlternateAddress)
+            {
+                logger.LogInformation(
+                    "NetworkResolution [{networkResolution}] using alternate mapping {canonicalHost} to {host} - rev {configVersion}.",
+                    _networkResolution, redactor.SystemData(CanonicalHostname), redactor.SystemData(Hostname),
+                    ConfigVersion);
+            }
+            else
+            {
+                logger.LogInformation("NetworkResolution [{networkResolution}] using default {host} - rev {configVersion}",
+                    _networkResolution, redactor.SystemData(CanonicalHostname), ConfigVersion);
+            }
         }
     }
 }

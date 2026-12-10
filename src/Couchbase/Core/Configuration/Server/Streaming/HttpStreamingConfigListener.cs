@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.HTTP;
-using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -144,7 +143,6 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                 {
                                     if (config != string.Empty)
                                     {
-                                        _logger.LogDebug(LoggingEvents.ConfigEvent, config);
                                         config = config.Replace("$HOST", node.EndPoint.Host);
                                         var bucketConfig = JsonSerializer.Deserialize(config,
                                             InternalSerializationContext.Default.BucketConfig)!;

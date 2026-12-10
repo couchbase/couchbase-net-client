@@ -17,6 +17,11 @@ dotnet_diagnostic.CA2012.severity=error
 dotnet_diagnostic.CA2016.severity=error
 dotnet_diagnostic.CA2211.severity=error
 
+# SDK log calls must use a constant message template, with data passed as arguments and
+# tagged for redaction. Test code is not held to this.
+[src/**.cs]
+dotnet_diagnostic.CA2254.severity=error
+
 [*.{json, config}]
 indent_size = 2
 

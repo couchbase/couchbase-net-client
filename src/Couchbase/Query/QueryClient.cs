@@ -491,7 +491,7 @@ namespace Couchbase.Query
                 AppTelemetryServiceType.Query,
                 AppTelemetryCounterType.Total);
 
-            _logger.LogDebug($"Request {options.CurrentContextId} has succeeded.");
+            _logger.LogDebug("Request {contextId} has succeeded.", options.CurrentContextId);
             return queryResult;
         }
 
@@ -526,7 +526,8 @@ namespace Couchbase.Query
                 return $"{error.Message} [{error.Code}]";
             }
 
-            _logger.LogDebug($"The request {{requestId}} failed for an unknown reason with HTTP {(int)statusCodeFallback}", requestId, statusCodeFallback);
+            _logger.LogDebug("The request {requestId} failed for an unknown reason with HTTP {statusCode}", requestId,
+                (int)statusCodeFallback);
             return $"HTTP {(int)statusCodeFallback}";
         }
 

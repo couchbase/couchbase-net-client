@@ -855,7 +855,7 @@ namespace Couchbase
             }
             catch (Exception ex)
             {
-                 _logger.LogError($"Error in DisposeAsync: ${ex}");
+                 _logger.LogError(ex, "Error in DisposeAsync");
             }
         }
 

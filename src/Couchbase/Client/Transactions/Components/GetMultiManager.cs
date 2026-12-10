@@ -84,7 +84,10 @@ internal class GetMultiManager<TSpec, TResult>
                    ["deadline_remaining"] = _deadline - DateTimeOffset.UtcNow
                }))
         {
+            // This method only forwards the template. An interpolated template does not build: see the overloads below.
+#pragma warning disable CA2254
             _logger.Log(level, msg, args);
+#pragma warning restore CA2254
         }
     }
 
@@ -92,6 +95,24 @@ internal class GetMultiManager<TSpec, TResult>
     private void LogWarning(string message, params object?[] args) => Log(LogLevel.Warning, message, args);
     private void LogInfo(string message, params object?[] args) => Log(LogLevel.Information, message, args);
     private void LogDebug(string message, params object?[] args) => Log(LogLevel.Debug, message, args);
+
+#if NET6_0_OR_GREATER
+    // An interpolated template binds to these overloads and fails to build. See InterpolatedLogTemplate.
+    [Obsolete(InterpolatedLogTemplate.Message, error: true)]
+    private void Log(LogLevel level, InterpolatedLogTemplate msg, params object?[] args) => throw new NotSupportedException();
+
+    [Obsolete(InterpolatedLogTemplate.Message, error: true)]
+    private void LogError(InterpolatedLogTemplate message, params object?[] args) => throw new NotSupportedException();
+
+    [Obsolete(InterpolatedLogTemplate.Message, error: true)]
+    private void LogWarning(InterpolatedLogTemplate message, params object?[] args) => throw new NotSupportedException();
+
+    [Obsolete(InterpolatedLogTemplate.Message, error: true)]
+    private void LogInfo(InterpolatedLogTemplate message, params object?[] args) => throw new NotSupportedException();
+
+    [Obsolete(InterpolatedLogTemplate.Message, error: true)]
+    private void LogDebug(InterpolatedLogTemplate message, params object?[] args) => throw new NotSupportedException();
+#endif
 
     private static TResult CreateResult(List<TSpec> specs)
     {
@@ -353,7 +374,7 @@ internal class GetMultiManager<TSpec, TResult>
             {
                 _attemptContext.CheckExpiryAndThrow(null, "getMultiIndividualDocument");
                 LogDebug(
-                    $"Fetching document {id}, allowReplica={_allowReplica}",
+                    "Fetching document {id}, allowReplica={allowReplica}",
                     _redactor.UserData(id), _allowReplica);
                 var result =
                     await _attemptContext._docs
