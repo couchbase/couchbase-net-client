@@ -135,6 +135,10 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             public long Now { get; set; }
 
             public override long GetTimestamp() => Now;
+
+            // A fixed frequency, so a step converts to whole ticks on every host: with the host's Stopwatch
+            // frequency, 50ms can come back as 49.9999ms.
+            public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         }
     }
 }

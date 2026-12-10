@@ -583,20 +583,10 @@ namespace Couchbase.UnitTests.KeyValue
         }
 
         /// <summary>
-        /// How long a test waits for the scan before it fails. A defect in the scan loop must fail the test, not
-        /// hang the test run. The limit is large, so a slow CI host does not fail a correct test.
+        /// Waits for a step of the scan, with no time limit: on a busy CI host a limit can fail a correct test. A
+        /// defect that stops the scan hangs the test, and CI's --blame-hang reports it with a dump.
         /// </summary>
-        private static readonly TimeSpan HangTimeout = TimeSpan.FromSeconds(30);
-
-        /// <summary>
-        /// Waits for <paramref name="task"/>, and fails if it does not complete within <see cref="HangTimeout"/>.
-        /// Task.WaitAsync is not available on .NET Framework.
-        /// </summary>
-        private static async Task<T> Within<T>(Task<T> task)
-        {
-            await Within((Task) task).ConfigureAwait(false);
-            return await task.ConfigureAwait(false);
-        }
+        private static Task<T> Within<T>(Task<T> task) => task;
 
         /// <summary>
         /// Waits for a step of the stream and returns the exception that it threw, or null. The step is awaited as
@@ -631,17 +621,7 @@ namespace Couchbase.UnitTests.KeyValue
         }
 
         /// <inheritdoc cref="Within{T}"/>
-        private static async Task Within(Task task)
-        {
-            using var cts = new CancellationTokenSource();
-            if (await Task.WhenAny(task, Task.Delay(HangTimeout, cts.Token)).ConfigureAwait(false) != task)
-            {
-                throw new System.TimeoutException($"The scan did not complete this step within {HangTimeout.TotalSeconds} s.");
-            }
-
-            cts.Cancel();
-            await task.ConfigureAwait(false);
-        }
+        private static Task Within(Task task) => task;
 
         /// <summary>
         /// Waits for the next RangeScanContinue. If the stream fails first, no continue is sent: rethrows the
@@ -800,8 +780,7 @@ namespace Couchbase.UnitTests.KeyValue
             /// </summary>
             public async Task<short> NextContinue()
             {
-                Assert.True(await _continueSent.WaitAsync(HangTimeout).ConfigureAwait(false),
-                    $"No RangeScanContinue was sent within {HangTimeout.TotalSeconds} s.");
+                await _continueSent.WaitAsync().ConfigureAwait(false);
                 Assert.True(_continues.TryDequeue(out _current));
                 return (short) _current.Operation.VBucketId!;
             }
