@@ -571,24 +571,29 @@ namespace Couchbase.UnitTests.Core
                 options.KvConnectTimeout = connectTimeout;
             });
             var clock = new SteppableClock();
+            var redactor = new Redactor(RedactionLevel.Full);
 
-            using var node = CreateNode(context, PoolFactory(context, channelPools, clock: clock), bucketName);
+            using var node = CreateNode(context, PoolFactory(context, channelPools, clock: clock, redactor: redactor),
+                bucketName);
 
             var pool = (ConnectionPoolBase) node.ConnectionPool;
             Assert.Same(clock, pool.ConnectClock);
             Assert.Equal(connectTimeout, pool.ConnectTimeout);
+            // The connect lines tag the endpoint with this redactor.
+            Assert.Same(redactor, pool.ConnectRedactor);
         }
 
         private static IConnectionPoolFactory PoolFactory(ClusterContext context, bool channelPools,
-            IConnectionFactory connections = null, TimeProvider clock = null)
+            IConnectionFactory connections = null, TimeProvider clock = null, Redactor redactor = null)
         {
             connections ??= new ConnectionFactory();
             clock ??= new SteppableClock();
+            redactor ??= new Redactor(RedactionLevel.None);
             return channelPools
                 ? new ChannelConnectionPoolFactory(connections, context.ClusterOptions, ScaleControllers(),
-                    new Redactor(RedactionLevel.None), NullLogger<ChannelConnectionPool>.Instance, clock)
+                    redactor, NullLogger<ChannelConnectionPool>.Instance, clock)
                 : new ConnectionPoolFactory(connections, context.ClusterOptions, ScaleControllers(),
-                    new Redactor(RedactionLevel.None), NullLogger<DataFlowConnectionPool>.Instance, clock);
+                    redactor, NullLogger<DataFlowConnectionPool>.Instance, clock);
         }
 
         private static ClusterNode CreateNode(ClusterContext context, IConnectionPoolFactory poolFactory, string bucketName) =>
