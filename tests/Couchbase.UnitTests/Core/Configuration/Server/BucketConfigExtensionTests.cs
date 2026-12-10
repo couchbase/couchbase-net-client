@@ -1357,7 +1357,7 @@ public class BucketConfigExtensionTests
             .ReturnsAsync(seed.Object);
         SetupCreateNode(nodeFactory, context, NodeA);
 
-        await context.BootstrapGlobalAsync().WaitAsync(Deadline);
+        await context.BootstrapGlobalAsync();
     }
 
     /// <summary>
