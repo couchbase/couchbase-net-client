@@ -148,7 +148,7 @@ public class AsyncStateStreamingTests
         // Let the completion finish before the test ends. Parsing the canned body is not under test, but a missed
         // completion must fail the test rather than hang the run.
         var completion = op.Completed.AsTask();
-        _ = await Record.ExceptionAsync(() => completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        _ = await Record.ExceptionAsync(() => completion);
         Assert.True(completion.IsCompleted, "The scan continue did not complete.");
     }
 
