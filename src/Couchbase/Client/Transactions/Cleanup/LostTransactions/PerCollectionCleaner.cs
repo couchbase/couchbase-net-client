@@ -27,6 +27,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         private readonly TimeSpan _cleanupWindow;
         private readonly ILogger<PerCollectionCleaner> _logger;
         private readonly object _redactedName;
+        private readonly object _redactedKeyspace;
         private readonly ITimer _processCleanupTimer;
         private readonly Random _jitter = new Random();
         private readonly SemaphoreSlim _timerCallbackMutex = new (1);
@@ -60,7 +61,9 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             _logger = loggerFactory.CreateLogger<PerCollectionCleaner>();
             FullBucketName = (bucket: BucketName, scope: ScopeName, collection: CollectionName, clientUuid: ClientUuid).ToString();
             // Bucket, scope and collection names are metadata.
-            _redactedName = (redactor ?? new Redactor(RedactionLevel.None)).MetaData(FullBucketName);
+            redactor ??= new Redactor(RedactionLevel.None);
+            _redactedName = redactor.MetaData(FullBucketName);
+            _redactedKeyspace = redactor.MetaData(repository.Keyspace);
             // Created disabled - Start() arms it. Built from the injected TimeProvider so tests can drive
             // it from a fake clock, and flow-suppressed because it lives as long as the cleaner does.
             _processCleanupTimer = TimerFactory.CreateWithFlowSuppressed(
@@ -70,7 +73,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 dueTime: Timeout.InfiniteTimeSpan,
                 period: cleanupWindow);
 
-            _logger.LogInformation("Created PerCollectionCleaner on '{coll}'", repository.Keyspace);
+            _logger.LogInformation("Created PerCollectionCleaner on '{coll}'", _redactedKeyspace);
         }
 
         public void Start()
@@ -422,7 +425,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                     (ClientRecordsIndex? clientRecord, ParsedHLC? parsedHlc, ulong? cas) = await _repository.GetClientRecord(_cancelToken.Token).CAF();
                     if (clientRecord == null)
                     {
-                        _logger.LogDebug("No client record found on '{bkt}', cas = {cas}", this, cas);
+                        _logger.LogDebug("No client record found on '{bkt}', cas = {cas}", _redactedName, cas);
                         pathnotFoundCas = cas;
                         throw new LostCleanupFailedException("No existing Client Record.") { CausingErrorClass = ErrorClass.FailDocNotFound };
                     }
@@ -520,7 +523,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                     case ErrorClass.FailDocNotFound:
                     case ErrorClass.FailPathNotFound:
                         // If the ATR is not present, continue as success.
-                        _logger.LogTrace("{clientUUID} ATR {atrId} not present on {collection}: {ec}", ClientUuid, atrId,_repository.Keyspace, ec);
+                        _logger.LogTrace("{clientUUID} ATR {atrId} not present on {collection}: {ec}", ClientUuid, atrId, _redactedKeyspace, ec);
                         return;
                     default:
                         // Else if there’s an error, continue as success.
