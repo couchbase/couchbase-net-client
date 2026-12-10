@@ -174,6 +174,7 @@ namespace Couchbase.UnitTests
         {
             private readonly CouchbaseBucket _bucket;
             private readonly List<int> _serversThatReceivedOps = new();
+            private readonly Dictionary<int, ResponseStatus> _replies = new();
             private ulong _rev = 1;
 
             public TestBucket()
@@ -215,12 +216,14 @@ namespace Couchbase.UnitTests
             public IReadOnlyList<int> ServersThatReceivedOps => _serversThatReceivedOps;
 
             // A config push is the only way to install a new key mapper.
-            public async Task ApplyVBucketMapAsync(short[] vBucketMapRow, int numReplicas)
+            public async Task ApplyVBucketMapAsync(short[] vBucketMapRow, int numReplicas, short[] forwardMapRow = null)
             {
-                var config = LoadConfig(vBucketMapRow, numReplicas, ++_rev);
+                var config = LoadConfig(vBucketMapRow, numReplicas, ++_rev, forwardMapRow);
                 await _bucket.ConfigUpdatedAsync(config);
                 Assert.NotNull(_bucket.KeyMapper);
             }
+
+            public void ReplyWith(int serverIndex, ResponseStatus status) => _replies[serverIndex] = status;
 
             public Task<ResponseStatus> SendAsync(string key, GetReplicaStrategy strategy)
             {
@@ -244,13 +247,16 @@ namespace Couchbase.UnitTests
                     .Returns(() =>
                     {
                         _serversThatReceivedOps.Add(serverIndex);
-                        return Task.FromResult(ResponseStatus.Success);
+                        return Task.FromResult(_replies.TryGetValue(serverIndex, out var status)
+                            ? status
+                            : ResponseStatus.Success);
                     });
 
                 return node.Object;
             }
 
-            private static BucketConfig LoadConfig(short[] vBucketMapRow, int numReplicas, ulong rev)
+            private static BucketConfig LoadConfig(short[] vBucketMapRow, int numReplicas, ulong rev,
+                short[] forwardMapRow = null)
             {
                 var config = ResourceHelper.ReadResource(
                     @"Documents\Configs\configWithReplicasAndServerGroups.json",
@@ -258,6 +264,10 @@ namespace Couchbase.UnitTests
 
                 config.VBucketServerMap.VBucketMap = Enumerable.Repeat(vBucketMapRow, 1024).ToArray();
                 config.VBucketServerMap.NumReplicas = numReplicas;
+                if (forwardMapRow is not null)
+                {
+                    config.VBucketServerMap.VBucketMapForward = Enumerable.Repeat(forwardMapRow, 1024).ToArray();
+                }
                 config.Rev = rev;
                 config.OnDeserialized();
 

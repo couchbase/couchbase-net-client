@@ -1380,7 +1380,9 @@ namespace Couchbase.KeyValue
 
         /// <summary>
         /// The replica numbers, meaning positions in the chain after the active, that are not -1 in this map.
-        /// With group node indexes, only the replicas on a node of the group.
+        /// With group node indexes, only the replicas on a node of the group. The group filter runs once, on this map.
+        /// Each read looks up the node of its replica number when it is sent, meaning a read can go to a node outside
+        /// the group when a newer map arrives during the call, or when a refused read follows the forward map.
         /// </summary>
         private static List<short> GetReplicaNumbers(VBucket vBucket, int[]? indexesInGroup)
         {
