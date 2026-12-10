@@ -174,7 +174,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             };
             var bucketConfig = new BucketConfig { Name = "default", NodesExt = [nodeExt] };
 
-            var adapter = new NodeAdapter(null, nodeExt, bucketConfig, keepKv: true);
+            var adapter = new NodeAdapter(null, nodeExt, bucketConfig, NodeAdapterKv.Keep);
 
             Assert.True(adapter.IsKvNode);
             Assert.Equal(11210, adapter.KeyValue);

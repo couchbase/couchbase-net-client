@@ -751,7 +751,7 @@ namespace Couchbase.UnitTests.Core
         }
 
         // NCBC-2422. A bucket config lists a joining KV node in nodesExt before its nodes list holds it. The bucket
-        // map drops that entry, but the host already runs KV for the cluster.
+        // map gives that entry no KV, but the host already runs KV for the cluster.
         [Fact]
         public async Task ProcessClusterMap_KvNodeMissingFromNodes_GetsAClusterKvNodeWithNoOwner()
         {
@@ -768,13 +768,38 @@ namespace Couchbase.UnitTests.Core
 
             await AssertCompleted(context.ProcessClusterMapAsync(bucket, joining));
 
-            Assert.DoesNotContain(joining.GetNodes(), nodeAdapter => nodeAdapter.Hostname == PlainHost(2));
+            Assert.False(joining.GetNodes().Single(nodeAdapter => nodeAdapter.Hostname == PlainHost(2)).IsKvNode);
             var node = Assert.Single(created);
             Assert.Equal(new HostEndpointWithPort(PlainHost(2), 11210), node.EndPoint);
             Assert.True(node.HasKv);
             Assert.Null(node.Owner);
             Assert.Single(context.Nodes, clusterNode => clusterNode.EndPoint.Host == PlainHost(2));
             Assert.Equal(11210, joining.NodesExt[2].Services.Kv);
+        }
+
+        // NCBC-4444. RFC 48 pairs nodesExt with nodes by index. The host of the entry past the end of the nodes list
+        // is a substring of a nodes entry ("10.1.0.1" in "10.1.0.12:8091"), but the bucket does not claim it.
+        [Fact]
+        public async Task ProcessClusterMap_EntryPastTheEndWithASubstringHost_IsNotABucketNode()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created)));
+            var initial = DockerConfig(1, PlainNode(0, kv: true), PlainNode(10, kv: true));
+            AddGlobalNodes(context, initial);
+            context.Topology.UpdateClusterNodesConfig(initial);
+            using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
+            var other = new NodesExt { Hostname = "10.1.0.1", Services = new Services { Mgmt = 8091, Kv = 11210 } };
+            var config = PlainBucketConfig(2, "default", PlainNode(0, kv: true), PlainNode(10, kv: true), other);
+            config.Nodes.RemoveAt(2);
+
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, config));
+
+            Assert.Equal([PlainHost(10), PlainHost(0)],
+                bucket.Nodes.Select(node => node.EndPoint.Host).OrderBy(host => host));
+            var node = Assert.Single(created);
+            Assert.Equal(new HostEndpointWithPort("10.1.0.1", 11210), node.EndPoint);
+            Assert.Null(node.Owner);
         }
 
         // During a rebalance configs arrive many times per second. A cluster config at or below the view returns
@@ -1014,7 +1039,7 @@ namespace Couchbase.UnitTests.Core
         }
 
         // The bucket's nodes list lacks node 2, as for a K/V node that joined and serves no vBucket yet. The bucket map
-        // then leaves it out, but nodesExt still lists it.
+        // then gives it no KV, also on the alternate network, but nodesExt still lists it.
         [Fact]
         public async Task ProcessClusterMap_Node_Listed_Only_In_NodesExt_Is_Kept()
         {
@@ -1033,7 +1058,8 @@ namespace Couchbase.UnitTests.Core
 
             var incoming = ServedByTwoNodes(BucketDockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true),
                 DockerNode(2, kv: true), DockerNode(3, query: true)));
-            Assert.DoesNotContain(incoming.GetNodes(), nodeAdapter => nodeAdapter.CanonicalHostname == DockerHost(2));
+            Assert.False(incoming.GetNodes().Single(nodeAdapter => nodeAdapter.CanonicalHostname == DockerHost(2))
+                .IsKvNode);
             await AssertCompleted(context.ProcessClusterMapAsync(bucket, incoming));
 
             Assert.Contains(context.Nodes, node => ReferenceEquals(node, joining));

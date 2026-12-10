@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
@@ -359,15 +360,90 @@ public class BucketConfigExtensionTests
         Assert.Equal([true, true, false], clusterNodes.ConvertAll(node => node.IsKvNode));
     }
 
-    // NCBC-2422. The bucket map drops a KV entry that the nodes list does not hold.
+    // NCBC-2422. An entry past the end of the nodes list does not host the bucket. The bucket map keeps it with
+    // its other services, but with no KV.
     [Fact]
-    public void GetNodes_KvEntryMissingFromNodes_IsDropped()
+    public void GetNodes_KvEntryPastTheEndOfNodes_HasNoKv()
     {
         var config = JoiningKvNodeConfig("default", nodesList: ["10.0.0.1"]);
 
         var mapNodes = config.GetNodes();
 
-        Assert.Equal(["10.0.0.1", "10.0.0.3"], mapNodes.ConvertAll(node => node.Hostname));
+        Assert.Equal(["10.0.0.1", "10.0.0.2", "10.0.0.3"], mapNodes.ConvertAll(node => node.Hostname));
+        Assert.Equal([true, false, false], mapNodes.ConvertAll(node => node.IsKvNode));
+        Assert.Equal([11210, 0, 0], mapNodes.ConvertAll(node => node.KeyValue));
+        Assert.Equal([8091, 8091, 8091], mapNodes.ConvertAll(node => node.MgmtApi));
+        Assert.Equal(11210, config.NodesExt[1].Services.Kv);
+    }
+
+    // NCBC-4444. RFC 48 pairs nodesExt with nodes by index. A host name that is a substring of a nodes entry
+    // ("10.0.0.1" in "10.0.0.10:8091") does not make the entry a node of the bucket.
+    [Theory]
+    [InlineData("10.0.0.10", "10.0.0.1")]
+    [InlineData("10.0.0.1", "110.0.0.1")]
+    [InlineData("[fd00::10]", "fd00::1")]
+    public void GetNodes_HostIsASubstringOfANodesEntry_EntryPastTheEndHasNoKv(string bucketHost, string otherHost)
+    {
+        var config = KvConfig(["10.0.0.5", bucketHost.Trim('[', ']'), otherHost],
+            nodesList: ["10.0.0.5", bucketHost]);
+
+        var mapNodes = config.GetNodes();
+
+        Assert.Equal([true, true, false], mapNodes.ConvertAll(node => node.IsKvNode));
+        Assert.Equal(otherHost, mapNodes[2].Hostname);
+        Assert.Equal(2, config.GetBootstrapEndpoints(enableTls: false).Count());
+    }
+
+    // NCBC-4444. On a shared host (cluster_run) every entry has the same host, so only the index tells them apart.
+    [Fact]
+    public void GetNodes_SharedHost_EntryPastTheEndHasNoKv()
+    {
+        var config = KvConfig(["127.0.0.1", "127.0.0.1", "127.0.0.1"], nodesList: ["127.0.0.1", "127.0.0.1"],
+            kvPorts: [12000, 12002, 12004]);
+
+        var mapNodes = config.GetNodes();
+
+        Assert.Equal([12000, 12002, 0], mapNodes.ConvertAll(node => node.KeyValue));
+        Assert.Equal([true, true, false], mapNodes.ConvertAll(node => node.IsKvNode));
+    }
+
+    // NCBC-4444. An entry past the end of the nodes list has no KV for the bucket on an alternate network too.
+    [Fact]
+    public void GetNodes_AlternateNetwork_EntryPastTheEndHasNoKv()
+    {
+        var config = KvConfig(["10.0.0.1", "10.0.0.2"], nodesList: ["10.0.0.1"]);
+        config.NetworkResolution = NetworkResolution.External;
+        foreach (var nodeExt in config.NodesExt)
+        {
+            nodeExt.AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+            {
+                ["external"] = new()
+                {
+                    Hostname = "ext-" + nodeExt.Hostname,
+                    Ports = new Services { Mgmt = 18091, Kv = 21210 }
+                }
+            };
+        }
+
+        var mapNodes = config.GetNodes();
+
+        Assert.Equal(["ext-10.0.0.1", "ext-10.0.0.2"], mapNodes.ConvertAll(node => node.Hostname));
+        Assert.Equal([21210, 0], mapNodes.ConvertAll(node => node.KeyValue));
+        Assert.Equal([true, false], mapNodes.ConvertAll(node => node.IsKvNode));
+    }
+
+    // NCBC-4444. The cluster list pairs each nodesExt entry with the nodes entry at the same index, so a substring
+    // host does not take the views address of another node.
+    [Fact]
+    public void GetClusterNodes_PairsWithNodesByIndex()
+    {
+        var config = KvConfig(["10.0.0.10", "10.0.0.1"], nodesList: ["10.0.0.10"]);
+
+        var clusterNodes = config.GetClusterNodes();
+
+        Assert.Equal([true, true], clusterNodes.ConvertAll(node => node.IsKvNode));
+        Assert.Equal("http://10.0.0.10:8092/default", clusterNodes[0].CouchbaseApiBase);
+        Assert.Null(clusterNodes[1].CouchbaseApiBase);
     }
 
     // With no nodes list the bucket map has no KV entry. The cluster list keeps KV, and the config is not changed.
@@ -384,6 +460,33 @@ public class BucketConfigExtensionTests
         Assert.Equal([true, true, false], clusterNodes.ConvertAll(node => node.IsKvNode));
         Assert.Equal([11210, 11210, 0], config.NodesExt.ConvertAll(nodeExt => nodeExt.Services.Kv));
         Assert.Equal(copy.NodesExt, config.NodesExt);
+    }
+
+    private static BucketConfig KvConfig(string[] hosts, string[] nodesList, int[] kvPorts = null)
+    {
+        var config = new BucketConfig
+        {
+            Name = "default",
+            Rev = 1,
+            NodesExt =
+            [
+                .. hosts.Select((host, i) => new NodesExt
+                {
+                    Hostname = host,
+                    Services = new Services { Mgmt = 8091, Kv = kvPorts?[i] ?? 11210 }
+                })
+            ],
+            Nodes =
+            [
+                .. Array.ConvertAll(nodesList, host => new Node
+                {
+                    Hostname = $"{host}:8091",
+                    CouchApiBase = $"http://{host}:8092/default"
+                })
+            ]
+        };
+        config.OnDeserialized();
+        return config;
     }
 
     private static BucketConfig JoiningKvNodeConfig(string name, string[] nodesList)
@@ -1254,7 +1357,7 @@ public class BucketConfigExtensionTests
             .ReturnsAsync(seed.Object);
         SetupCreateNode(nodeFactory, context, NodeA);
 
-        await context.BootstrapGlobalAsync().WaitAsync(Deadline);
+        await context.BootstrapGlobalAsync();
     }
 
     /// <summary>
