@@ -20,7 +20,7 @@ namespace Couchbase.Utils
 
         private static readonly string ClientDescription = string.Join(" ", UserAgentSegments.Select(p => p.ToString()));
 
-        internal static ulong InstanceId = SequenceGenerator.GetRandomLong();
+        internal static readonly ulong InstanceId = SequenceGenerator.GetRandomLong();
 
         public static string GetClientDescription() => ClientDescription;
 

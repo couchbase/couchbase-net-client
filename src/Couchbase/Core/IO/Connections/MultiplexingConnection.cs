@@ -373,7 +373,7 @@ namespace Couchbase.Core.IO.Connections
             {
                 _logger.LogWarning(
                     "Connection {cid} received NO_BUCKET after selecting a bucket; closing it so it can be replaced.",
-                    ConnectionId);
+                    ContextId);
 
                 // Graceful: IsDead is set at once so nothing new is sent here, while responses to operations
                 // already in flight are still received and handled normally.
@@ -475,7 +475,7 @@ namespace Couchbase.Core.IO.Connections
             if (exception != null && Volatile.Read(ref _disposed) == 0)
             {
                 //you might throw an event here to be handled by owner of this class, or can implement reconnect directly here etc...
-                _logger.LogDebug(exception, "Handling disconnect for connection {cid}", ConnectionId);
+                _logger.LogDebug(exception, "Handling disconnect for connection {cid}", ContextId);
             }
 
             //in any case the current socket object should be closed, all states in flight released etc.
@@ -523,7 +523,7 @@ namespace Couchbase.Core.IO.Connections
 
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                _logger.LogInformation("Closing connection {cid}", ConnectionId);
+                _logger.LogInformation("Closing connection {cid}", ContextId);
 
                 try
                 {
@@ -546,14 +546,14 @@ namespace Couchbase.Core.IO.Connections
             }
             else
             {
-                _logger.LogInformation("Close called on already closed connection {cid}", ConnectionId);
+                _logger.LogInformation("Close called on already closed connection {cid}", ContextId);
             }
         }
 
         /// <inheritdoc />
         public async ValueTask CloseAsync(TimeSpan timeout)
         {
-            _logger.LogDebug("CloseAsync called on {cid} with timeout {timeout}", ConnectionId, timeout);
+            _logger.LogDebug("CloseAsync called on {cid} with timeout {timeout}", ContextId, timeout);
             if (Volatile.Read(ref _disposed) > 0)
             {
                 return;
@@ -566,7 +566,7 @@ namespace Couchbase.Core.IO.Connections
 
                 _logger.LogInformation(
                     "Closing connection {cid}, waiting {timeout} for {count} in-flight operations to complete.",
-                    ConnectionId, timeout, _statesInFlight.Count);
+                    ContextId, timeout, _statesInFlight.Count);
 
                 try
                 {
@@ -574,16 +574,16 @@ namespace Couchbase.Core.IO.Connections
                     // if we are racing with close, we can bail out here
                     if (Volatile.Read(ref _disposed) > 0)
                     {
-                        _logger.LogInformation("Close called while CloseAsync was waiting  on operations on connection {cid}", ConnectionId);
+                        _logger.LogInformation("Close called while CloseAsync was waiting  on operations on connection {cid}", ContextId);
                         return;
                     }
 
                     Debug.Assert(_statesInFlight.Count == 0,
-                            $"Expect no in-flight operations on {ConnectionId}");
+                            $"Expect no in-flight operations on {ContextId}");
 
                     _logger.LogInformation(
                         "In-flight operations are complete on connection {cid}, proceeding to close.",
-                        ConnectionId);
+                        ContextId);
                 }
                 catch (Exception ex)
                 {
@@ -597,7 +597,7 @@ namespace Couchbase.Core.IO.Connections
             }
             else
             {
-                _logger.LogInformation("CloseAsync already called on {cid}", ConnectionId);
+                _logger.LogInformation("CloseAsync already called on {cid}", ContextId);
             }
         }
 

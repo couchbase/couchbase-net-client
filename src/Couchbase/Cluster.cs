@@ -879,7 +879,7 @@ namespace Couchbase
         partial void LogErrorDuringKvConnectionReAuthentication(Exception ex);
 
         [LoggerMessage(LogLevel.Warning, "Exception in AuthenticationStale event handler for connection {connectionId}")]
-        partial void LogExceptionInAuthStaleEventHandlerForConnectionId(Exception ex, ulong connectionId);
+        partial void LogExceptionInAuthStaleEventHandlerForConnectionId(Exception ex, string connectionId);
 
         #endregion
     }

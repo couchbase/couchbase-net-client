@@ -135,7 +135,7 @@ namespace Couchbase.Core.IO.Connections.Channels
                 {
                     if (traceLogging)
                     {
-                        LogOperationsAvailable(Connection.ConnectionId);
+                        LogOperationsAvailable(Connection.ContextId);
                     }
 
                     // Check the connection to make sure the connection's alive before we take an item from the queue
@@ -157,14 +157,14 @@ namespace Couchbase.Core.IO.Connections.Channels
 
                             if (traceLogging)
                             {
-                                LogSendOperations("Sending", queueItem.Operation.Opaque, Connection.ConnectionId);
+                                LogSendOperations("Sending", queueItem.Operation.Opaque, Connection.ContextId);
                             }
 
                             await queueItem.SendAsync(Connection).ConfigureAwait(false);
 
                             if (traceLogging)
                             {
-                                LogSendOperations("Sent", queueItem.Operation.Opaque, Connection.ConnectionId);
+                                LogSendOperations("Sent", queueItem.Operation.Opaque, Connection.ContextId);
                             }
                         }
                         catch (OperationCanceledException)
@@ -194,7 +194,7 @@ namespace Couchbase.Core.IO.Connections.Channels
             }
             finally
             {
-                LogDoneProcessingOperations(Connection.ConnectionId, Connection.IsDead);
+                LogDoneProcessingOperations(Connection.ContextId, Connection.IsDead);
 
                 // Mark the connection processor complete
                 _completion.SetResult(true);
@@ -229,13 +229,13 @@ namespace Couchbase.Core.IO.Connections.Channels
         #region Logging
 
         [LoggerMessage(201, LogLevel.Information, "Done processing operations on {cid}, IsDead: {isDead}")]
-        private partial void LogDoneProcessingOperations(ulong cid, bool isDead);
+        private partial void LogDoneProcessingOperations(string cid, bool isDead);
 
         [LoggerMessage(202, LogLevel.Trace, "{status} operation {opaque} on {cid}.")]
-        private partial void LogSendOperations(string status, uint opaque, ulong cid);
+        private partial void LogSendOperations(string status, uint opaque, string cid);
 
         [LoggerMessage(LoggingEvents.ChannelConnectionEvent, LogLevel.Trace, "Operations available for {cid}.")]
-        private partial void LogOperationsAvailable(ulong cid);
+        private partial void LogOperationsAvailable(string cid);
 
         #endregion
     }
