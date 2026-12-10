@@ -28,6 +28,10 @@ namespace Couchbase.UnitTests.Core
     [Collection(NonParallelDefinition.Name)]
     public class ClusterNodeAppTelemetryTests
     {
+        // The collector is process-wide. The tests count only this node's operations, so work left over from another
+        // test cannot add to the count.
+        private const string TestNode = "app-telemetry-test-node";
+
 
         // NCBC-4447. RFC 0084 asks for the latency of each attempt, including the response. As in the Java SDK, it
         // starts at the write: the 30 ms that the operation waits in the pool is left out, and the 50 ms to the
@@ -58,7 +62,7 @@ namespace Couchbase.UnitTests.Core
 
             var recorded = new ConcurrentQueue<TimeSpan?>();
             var collector = new Mock<IAppTelemetryCollector>();
-            collector.Setup(c => c.IncrementMetrics(It.IsAny<TimeSpan?>(), It.IsAny<string>(), It.IsAny<string>(),
+            collector.Setup(c => c.IncrementMetrics(It.IsAny<TimeSpan?>(), TestNode, It.IsAny<string>(),
                     It.IsAny<string>(), AppTelemetryServiceType.KeyValue, AppTelemetryCounterType.Total,
                     It.IsAny<AppTelemetryRequestType?>(), It.IsAny<string>()))
                 .Callback((TimeSpan? latency, string _, string _, string _, AppTelemetryServiceType _,
@@ -82,7 +86,7 @@ namespace Couchbase.UnitTests.Core
             }
             finally
             {
-                MetricTracker.AppTelemetry.Unregister();
+                MetricTracker.AppTelemetry.Unregister(collector.Object);
             }
 
             Assert.Equal(TimeSpan.FromMilliseconds(50), Assert.Single(recorded));
@@ -107,7 +111,7 @@ namespace Couchbase.UnitTests.Core
 
             var recorded = new ConcurrentQueue<TimeSpan?>();
             var collector = new Mock<IAppTelemetryCollector>();
-            collector.Setup(c => c.IncrementMetrics(It.IsAny<TimeSpan?>(), It.IsAny<string>(), It.IsAny<string>(),
+            collector.Setup(c => c.IncrementMetrics(It.IsAny<TimeSpan?>(), TestNode, It.IsAny<string>(),
                     It.IsAny<string>(), AppTelemetryServiceType.KeyValue, AppTelemetryCounterType.Total,
                     It.IsAny<AppTelemetryRequestType?>(), It.IsAny<string>()))
                 .Callback((TimeSpan? latency, string _, string _, string _, AppTelemetryServiceType _,
@@ -130,7 +134,7 @@ namespace Couchbase.UnitTests.Core
             }
             finally
             {
-                MetricTracker.AppTelemetry.Unregister();
+                MetricTracker.AppTelemetry.Unregister(collector.Object);
             }
 
             Assert.Null(Assert.Single(recorded));
@@ -187,8 +191,8 @@ namespace Couchbase.UnitTests.Core
                     new CircuitBreakerConfiguration { Enabled = false }),
                 saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
                 redactor: new Redactor(RedactionLevel.None),
-                endPoint: new HostEndpointWithPort("localhost", 11210),
-                nodeAdapter: new NodeAdapter { Hostname = "localhost" },
+                endPoint: new HostEndpointWithPort(TestNode, 11210),
+                nodeAdapter: new NodeAdapter { Hostname = TestNode },
                 tracer: NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object);
         }

@@ -216,7 +216,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
             _enabled = false;
             UpdateCollectingLocked();
         }
-        MetricTracker.AppTelemetry.Unregister();
+        MetricTracker.AppTelemetry.Unregister(this);
         _webSocketTokenSource?.Cancel();
         // Writers that already hold a metricSet reference will complete into the old dict, avoid orphaning in-flight writes.
         ResetMetricSets();
@@ -282,7 +282,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
 
     public void Dispose()
     {
-        MetricTracker.AppTelemetry.Unregister();
+        MetricTracker.AppTelemetry.Unregister(this);
         _webSocketTokenSource?.Cancel();
         _webSocketClientHandler?.Dispose();
     }
