@@ -20,14 +20,19 @@ using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Couchbase.UnitTests.Core
 {
     // MetricTracker.AppTelemetry holds one static collector, so these tests must not run in parallel with tests that
     // register another one.
     [Collection(NonParallelDefinition.Name)]
-    public class ClusterNodeAppTelemetryTests
+    public class ClusterNodeAppTelemetryTests : ClusterNodeTestBase
     {
+        public ClusterNodeAppTelemetryTests(ITestOutputHelper outputHelper) : base(outputHelper)
+        {
+        }
+
         // The collector is process-wide. The tests count only this node's operations, so work left over from another
         // test cannot add to the count.
         private const string TestNode = "app-telemetry-test-node";
@@ -58,7 +63,7 @@ namespace Couchbase.UnitTests.Core
                     await op.SendAsync(connection.Object, ct);
                     written = op;
                 });
-            using var clusterNode = CreateClusterNode(context, pool.Object);
+            using var clusterNode = CreateClusterNode(context, pool.Object, hostname: TestNode);
 
             var recorded = new ConcurrentQueue<TimeSpan?>();
             var collector = new Mock<IAppTelemetryCollector>();
@@ -107,7 +112,7 @@ namespace Couchbase.UnitTests.Core
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
                 .Returns((IOperation op, CancellationToken ct) => op.SendAsync(connection.Object, ct));
-            using var clusterNode = CreateClusterNode(context, pool.Object);
+            using var clusterNode = CreateClusterNode(context, pool.Object, hostname: TestNode);
 
             var recorded = new ConcurrentQueue<TimeSpan?>();
             var collector = new Mock<IAppTelemetryCollector>();
@@ -155,7 +160,7 @@ namespace Couchbase.UnitTests.Core
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
                 .Returns((IOperation op, CancellationToken ct) => op.SendAsync(connection.Object, ct));
-            using var clusterNode = CreateClusterNode(context, pool.Object);
+            using var clusterNode = CreateClusterNode(context, pool.Object, hostname: TestNode);
 
             using var op = new Noop
             {
@@ -176,25 +181,5 @@ namespace Couchbase.UnitTests.Core
                     It.IsAny<CancellationToken>()))
                 .Callback((ReadOnlyMemory<byte> _, IOperation op, CancellationToken _) => op.MarkDispatched())
                 .Returns(default(ValueTask));
-
-        private static ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool)
-        {
-            var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
-            connectionPoolFactory.Setup(m => m.Create(It.IsAny<ClusterNode>())).Returns(connectionPool);
-
-            return new ClusterNode(
-                context: context,
-                connectionPoolFactory: connectionPoolFactory.Object,
-                logger: NullLogger<ClusterNode>.Instance,
-                operationBuilderPool: new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
-                circuitBreaker: new CircuitBreaker(new FakeTimeProvider(),
-                    new CircuitBreakerConfiguration { Enabled = false }),
-                saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
-                redactor: new Redactor(RedactionLevel.None),
-                endPoint: new HostEndpointWithPort(TestNode, 11210),
-                nodeAdapter: new NodeAdapter { Hostname = TestNode },
-                tracer: NoopRequestTracer.Instance,
-                new Mock<IOperationConfigurator>().Object);
-        }
     }
 }
