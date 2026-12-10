@@ -18,6 +18,7 @@ using Couchbase.Test.Common.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.ObjectPool;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 using Xunit.Abstractions;
@@ -210,17 +211,32 @@ public class ClusterNodeReauthenticationTests
 
         var mockSaslMechanismFactory = new Mock<ISaslMechanismFactory>();
         var mockMechanism = new Mock<ISaslMechanism>();
+        var authStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         mockMechanism
             .Setup(m => m.AuthenticateAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()))
-            .Returns((IConnection _, CancellationToken token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
+            .Returns((IConnection _, CancellationToken token) =>
+            {
+                authStarted.TrySetResult(true);
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            });
         mockSaslMechanismFactory
             .Setup(f => f.CreateOAuthBearerMechanism(It.IsAny<string>()))
             .Returns(mockMechanism.Object);
 
+        // Longer than the wait below, so only the fake clock can end it.
+        var kvTimeout = TimeSpan.FromSeconds(30);
+        var clock = new FakeTimeProvider();
         var clusterNode = CreateClusterNode(mockConnectionPool.Object, mockSaslMechanismFactory.Object,
-            new JwtAuthenticator("test-jwt-token"), kvTimeout: TimeSpan.FromMilliseconds(50));
+            new JwtAuthenticator("test-jwt-token"), kvTimeout: kvTimeout, clock: clock);
 
-        await clusterNode.ReauthenticateKvConnectionsAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var reauthentication = clusterNode.ReauthenticateKvConnectionsAsync();
+        await authStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        clock.Advance(kvTimeout - TimeSpan.FromTicks(1));
+        mockConnection.Verify(c => c.CloseAsync(It.IsAny<TimeSpan>()), Times.Never);
+
+        clock.Advance(TimeSpan.FromTicks(1));
+        await reauthentication.WaitAsync(TimeSpan.FromSeconds(10));
 
         mockConnection.Verify(c => c.CloseAsync(It.Is<TimeSpan>(ts => ts > TimeSpan.Zero)), Times.Once);
     }
@@ -480,7 +496,8 @@ public class ClusterNodeReauthenticationTests
         IConnectionPool connectionPool,
         ISaslMechanismFactory saslMechanismFactory,
         IAuthenticator authenticator,
-        TimeSpan? kvTimeout = null)
+        TimeSpan? kvTimeout = null,
+        TimeProvider clock = null)
     {
         var clusterOptions = new ClusterOptions()
             .WithConnectionString("couchbases://localhost");
@@ -488,6 +505,10 @@ public class ClusterNodeReauthenticationTests
         if (kvTimeout is { } timeout)
         {
             clusterOptions.KvTimeout = timeout;
+        }
+        if (clock is not null)
+        {
+            clusterOptions.AddClusterService<TimeProvider>(clock);
         }
 
         var context = new ClusterContext(null, clusterOptions);

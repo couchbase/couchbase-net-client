@@ -36,6 +36,7 @@ namespace Couchbase.Core.IO.Connections
         private readonly IRequestTracer _tracer;
         private readonly ILogger<KvConnectionInitializer> _logger;
         private readonly Redactor _redactor;
+        private readonly Func<TimeProvider> _getTimeProvider;
 
         // 1 while the node refuses the bucket, so the refusal is logged at error once per outage.
         private int _bucketRefused;
@@ -44,7 +45,7 @@ namespace Couchbase.Core.IO.Connections
             ITypeTranscoder transcoder, Func<ICompressionAlgorithm> getCompressionAlgorithm,
             ObjectPool<OperationBuilder> operationBuilderPool,
             ISaslMechanismFactory saslMechanismFactory, IRequestTracer tracer, ILogger<KvConnectionInitializer> logger,
-            Redactor redactor)
+            Redactor redactor, Func<TimeProvider> getTimeProvider)
         {
             _node = node;
             _clusterOptions = clusterOptions;
@@ -55,6 +56,7 @@ namespace Couchbase.Core.IO.Connections
             _tracer = tracer;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _redactor = redactor;
+            _getTimeProvider = getTimeProvider;
         }
 
         /// <inheritdoc />
@@ -321,9 +323,9 @@ namespace Couchbase.Core.IO.Connections
             {
                 LogReauthenticatingConnection(connection.ContextId, _redactor.SystemData(_node.EndPoint));
 
-                // Reauthentication is a request on an open connection, so KvTimeout bounds it.
-                using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout,
-                           cancellationToken))
+                // Reauthentication is a request on an open connection, so KvTimeout bounds it, on the cluster clock.
+                using (var ctp = CancellationTokenPairSource.FromTimeout(_getTimeProvider(),
+                           _clusterOptions.KvTimeout, cancellationToken))
                 {
                     await authenticator.AuthenticateKvConnectionAsync(
                         connection,

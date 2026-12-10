@@ -118,6 +118,9 @@ namespace Couchbase.Core.IO.Connections
         /// </summary>
         internal Redactor? ConnectRedactor { get; set; }
 
+        // 1 after a connect attempt timed out, until an attempt succeeds.
+        private int _connectTimedOut;
+
         /// <summary>
         /// Creates a new ConnectionPoolBase.
         /// </summary>
@@ -172,6 +175,7 @@ namespace Couchbase.Core.IO.Connections
                 }
 
                 _hasConnected = true;
+                Volatile.Write(ref _connectTimedOut, 0);
                 return connection;
             }
             catch(Exception e)
@@ -194,7 +198,10 @@ namespace Couchbase.Core.IO.Connections
                 if (token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
                     // The deadline expired. Report a connect timeout in every step, as the TCP connect does.
-                    _logger?.LogWarning(e, "Connecting to {endpoint} timed out after {timeout} in the {step} step.",
+                    // Only the first timeout in a row is a Warning, so a node that drops all traffic does not give
+                    // one Warning per connection on each refill.
+                    var level = Interlocked.Exchange(ref _connectTimedOut, 1) == 0 ? LogLevel.Warning : LogLevel.Debug;
+                    _logger?.Log(level, e, "Connecting to {endpoint} timed out after {timeout} in the {step} step.",
                         ConnectRedactor?.SystemData(EndPoint) ?? (object)EndPoint, ConnectTimeout, step);
                     throw new SocketException(ConnectionTimedOut);
                 }

@@ -553,7 +553,8 @@ namespace Couchbase.UnitTests.Core
             return factory.Object;
         }
 
-        // NCBC-4448. The connect deadline runs on the cluster's clock in every pool, as TCP and TLS do.
+        // NCBC-4448. Every pool gets the KvConnectTimeout deadline, on the cluster's clock as TCP and TLS use. A pool
+        // without it would never time out a connect step, as the connection factory has no deadline of its own.
         [Theory]
         [InlineData(true, null, 1)]
         [InlineData(true, "default", 1)]
@@ -562,16 +563,20 @@ namespace Couchbase.UnitTests.Core
         [InlineData(false, "default", 2)]
         public void PoolFactory_ConnectDeadline_UsesTheClusterClock(bool channelPools, string bucketName, int numKv)
         {
+            var connectTimeout = TimeSpan.FromSeconds(7);
             using var context = CreateContext(options =>
             {
                 options.NumKvConnections = numKv;
                 options.MaxKvConnections = numKv;
+                options.KvConnectTimeout = connectTimeout;
             });
             var clock = new SteppableClock();
 
             using var node = CreateNode(context, PoolFactory(context, channelPools, clock: clock), bucketName);
 
-            Assert.Same(clock, ((ConnectionPoolBase) node.ConnectionPool).ConnectClock);
+            var pool = (ConnectionPoolBase) node.ConnectionPool;
+            Assert.Same(clock, pool.ConnectClock);
+            Assert.Equal(connectTimeout, pool.ConnectTimeout);
         }
 
         private static IConnectionPoolFactory PoolFactory(ClusterContext context, bool channelPools,
