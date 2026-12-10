@@ -122,7 +122,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 // populate disposeTasks with all the DisposeAsync tasks first.
                 foreach (var bkt in buckets)
                 {
-                    _logger.LogDebug("Shutting down cleaner for '{bkt}", bkt.Value);
+                    _logger.LogDebug("Shutting down cleaner for '{bkt}'", _redactor.MetaData(bkt.Key));
                     disposeTasks.Add(bkt.Value.Value.DisposeAsync().AsTask());
                 }
                 try
@@ -143,7 +143,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                     {
                         var success = _collectionsToClean.TryRemove(bkt.Key, out _);
                         _logger.LogDebug(
-                            "Removed cleaner '{bkt}' from collections to clean {status}", bkt.Value,
+                            "Removed cleaner '{bkt}' from collections to clean {status}", _redactor.MetaData(bkt.Key),
                             success ? "successfully" : "unsuccessfully");
                     }
                 }
@@ -170,7 +170,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         {
             var success = _collectionsToClean.TryRemove(keyspace, out _);
             _logger.LogInformation(
-                "Collection {keyspace} reported as not found by server; removed from cleanup set {status}", keyspace,
+                "Collection {keyspace} reported as not found by server; removed from cleanup set {status}", _redactor.MetaData(keyspace),
                 success ? "successfully" : "unsuccessfully");
         }
     }

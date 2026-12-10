@@ -23,14 +23,23 @@ public class LostTransactionManagerLogTests
         var loggerFactory = new RecordingLoggerFactory();
         var keyspace = new Keyspace("travel", "inventory", "airline");
 
-        var manager = new LostTransactionManager(Mock.Of<ICluster>(), loggerFactory, TimeSpan.FromSeconds(60),
+        // A disposed cluster makes the client record removal on dispose return at once, instead of retrying
+        // with real delays.
+        var cluster = new Mock<ICluster>();
+        cluster.Setup(c => c.BucketAsync(It.IsAny<string>()))
+            .ThrowsAsync(new ObjectDisposedException(nameof(ICluster)));
+
+        var manager = new LostTransactionManager(cluster.Object, loggerFactory, TimeSpan.FromSeconds(60),
             TimeSpan.FromSeconds(1), collections: [keyspace], timeProvider: new FakeTimeProvider(),
             redactor: new Redactor(RedactionLevel.Full));
-        await manager.DisposeAsync();
+        await manager.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
 
         var tagged = $"<md>{keyspace}</md>";
         Assert.Contains($"Registering configured cleanup collection {tagged}", loggerFactory.Messages);
         Assert.Contains($"New cleaner for {tagged}", loggerFactory.Messages);
+        Assert.Contains($"Created PerCollectionCleaner on '{tagged}'", loggerFactory.Messages);
+        Assert.Contains($"Shutting down cleaner for '{tagged}'", loggerFactory.Messages);
+        Assert.Contains($"Removed cleaner '{tagged}' from collections to clean successfully", loggerFactory.Messages);
     }
 
     private sealed class RecordingLoggerFactory : ILoggerFactory
