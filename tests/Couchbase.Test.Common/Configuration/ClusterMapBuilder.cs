@@ -493,8 +493,12 @@ namespace Couchbase.Test.Common.Configuration
 
         private void WriteNodesExt(Utf8JsonWriter writer)
         {
-            // The server lists the nodes outside the bucket after the bucket nodes.
-            var nodes = _isGlobal ? _nodes : _nodes.Where(n => !n.IsOutsideBucket).Concat(_nodes.Where(n => n.IsOutsideBucket));
+            // The server lists the bucket nodes first, in the order of nodes[] and serverList, as the SDK pairs the
+            // three lists by index. Every other node follows, and the builder puts the nodes with no KV before the
+            // KV nodes outside the bucket.
+            IEnumerable<NodeBuilder> nodes = _isGlobal
+                ? _nodes
+                : _nodes.OrderBy(n => n.IsInBucket ? 0 : n.IsOutsideBucket ? 2 : 1);
             writer.WriteStartArray("nodesExt");
             foreach (var node in nodes)
             {
