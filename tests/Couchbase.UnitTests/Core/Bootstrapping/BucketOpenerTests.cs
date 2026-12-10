@@ -1033,6 +1033,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             foreach (var seed in failedSeeds)
             {
                 var bucket = Assert.IsType<CouchbaseBucket>(seed.Object.Owner);
+                Assert.True(bucket.Disposed);
                 Assert.False(bucket.ConfigRefresher.IsStarted);
                 Assert.Empty(bucket.Nodes);
                 seed.Verify(x => x.Dispose(), Times.Once);

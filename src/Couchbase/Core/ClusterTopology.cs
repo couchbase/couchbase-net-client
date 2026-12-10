@@ -12,7 +12,8 @@ namespace Couchbase.Core
 {
     /// <summary>
     /// Holds the cluster nodes and the newest cluster configs. It applies each new config to the cluster nodes and to
-    /// the nodes of each bucket, under the config lock.
+    /// the nodes of each bucket. A config that adds or removes a node is applied under the config lock, and a config
+    /// that keeps the same nodes takes no lock.
     /// </summary>
     internal sealed class ClusterTopology
     {

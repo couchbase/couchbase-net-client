@@ -793,9 +793,8 @@ namespace Couchbase.Core
                 return;
             }
 
-            // Re-auth existing connections (best-effort). Failures graceful-close the
-            // connection below, which marks it dead (via _closing) and causes the pool
-            // to evict it on the next removal pass.
+            // Re-auth existing connections (best-effort). The initializer closes a connection that fails,
+            // which marks it dead (via _closing) and causes the pool to evict it on the next removal pass.
             var existing = ConnectionPool.GetConnections().ToList();
             if (existing.Count > 0)
             {

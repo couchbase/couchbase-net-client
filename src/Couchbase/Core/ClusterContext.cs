@@ -38,8 +38,6 @@ namespace Couchbase.Core
         private readonly ILogger<ClusterContext> _logger;
         private readonly Redactor _redactor;
         private readonly IConfigHandler _configHandler;
-        private readonly IClusterNodeFactory _clusterNodeFactory;
-        private readonly TimeProvider _timeProvider;
         private readonly CancellationTokenSource _tokenSource;
         protected readonly ConcurrentDictionary<string, BucketBase> Buckets = new();
         private readonly ClusterLifetime _lifetime;
@@ -78,26 +76,26 @@ namespace Couchbase.Core
             _logger = ServiceProvider.GetRequiredService<ILogger<ClusterContext>>();
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
-            _clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
+            var clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
 
             // The topology reads the refresher at each node change, as the refresher is created after the topology.
-            Topology = new ClusterTopology(options, _clusterNodeFactory,
+            Topology = new ClusterTopology(options, clusterNodeFactory,
                 ServiceProvider.GetRequiredService<ILogger<ClusterTopology>>(), _redactor, _lifetime,
                 RecomputeClusterFeatureSupport, () => GlobalConfigRefresher.NodesChanged());
             GlobalConfigRefresher = ServiceProvider.GetRequiredService<IConfigRefresherFactory>().CreateGlobalRefresher(this);
             _clusterBootstrap = new ClusterBootstrap(options, _lifetime,
-                () => ServiceProvider.GetRequiredService<IDnsResolver>(), _clusterNodeFactory, Topology,
+                () => ServiceProvider.GetRequiredService<IDnsResolver>(), clusterNodeFactory, Topology,
                 GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
                 ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
-            _timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
+            var timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             var openBuckets = new OpenBucketsView(Buckets);
             var httpClusterMap = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>().Create(this);
             _bucketOpener = new BucketOpener(options, _lifetime, openBuckets, RegisterBucket,
-                UpdateAppTelemetryConfig, Topology, _clusterNodeFactory,
-                () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, _timeProvider,
+                UpdateAppTelemetryConfig, Topology, clusterNodeFactory,
+                () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
             Rebootstrapper = new Rebootstrapper(options, _lifetime, openBuckets, UpdateAppTelemetryConfig, Topology,
-                _clusterBootstrap, _clusterNodeFactory, _timeProvider,
+                _clusterBootstrap, clusterNodeFactory, timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(), _redactor);
 
             // Dispose per-cluster meters (like LoggingMeter) when the cluster is disposed.

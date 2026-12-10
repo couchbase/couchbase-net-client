@@ -40,8 +40,9 @@ namespace Couchbase.Core.IO.Connections
         // 1 while the node refuses the bucket, so the refusal is logged at error once per outage.
         private int _bucketRefused;
 
-        public KvConnectionInitializer(IKvHandshakeNode node, ClusterOptions clusterOptions, ITypeTranscoder transcoder,
-            Func<ICompressionAlgorithm> getCompressionAlgorithm, ObjectPool<OperationBuilder> operationBuilderPool,
+        internal KvConnectionInitializer(IKvHandshakeNode node, ClusterOptions clusterOptions,
+            ITypeTranscoder transcoder, Func<ICompressionAlgorithm> getCompressionAlgorithm,
+            ObjectPool<OperationBuilder> operationBuilderPool,
             ISaslMechanismFactory saslMechanismFactory, IRequestTracer tracer, ILogger<KvConnectionInitializer> logger,
             Redactor redactor)
         {

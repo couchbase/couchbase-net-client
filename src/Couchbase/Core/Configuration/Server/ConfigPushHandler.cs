@@ -17,7 +17,8 @@ namespace Couchbase.Core.Configuration.Server
         private readonly ClusterOptions _clusterOptions;
         private readonly Action<BucketConfig> _publishConfig;
 
-        public ConfigPushHandler(ITypeTranscoder transcoder, ClusterOptions clusterOptions, Action<BucketConfig> publishConfig)
+        internal ConfigPushHandler(ITypeTranscoder transcoder, ClusterOptions clusterOptions,
+            Action<BucketConfig> publishConfig)
         {
             _transcoder = transcoder ?? throw new ArgumentNullException(nameof(transcoder));
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));

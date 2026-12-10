@@ -42,7 +42,7 @@ namespace Couchbase.Core.Bootstrapping
         /// </summary>
         internal static readonly TimeSpan MinTimeBetweenRebootstraps = TimeSpan.FromSeconds(10);
 
-        public Rebootstrapper(ClusterOptions clusterOptions, ClusterLifetime lifetime, OpenBucketsView openBuckets,
+        internal Rebootstrapper(ClusterOptions clusterOptions, ClusterLifetime lifetime, OpenBucketsView openBuckets,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology, ClusterBootstrap clusterBootstrap,
             IClusterNodeFactory clusterNodeFactory, TimeProvider timeProvider, ILogger<Rebootstrapper> logger,
             Redactor redactor)
