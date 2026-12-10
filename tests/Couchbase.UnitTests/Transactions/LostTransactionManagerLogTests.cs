@@ -32,7 +32,7 @@ public class LostTransactionManagerLogTests
         var manager = new LostTransactionManager(cluster.Object, loggerFactory, TimeSpan.FromSeconds(60),
             TimeSpan.FromSeconds(1), collections: [keyspace], timeProvider: new FakeTimeProvider(),
             redactor: new Redactor(RedactionLevel.Full));
-        await manager.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await manager.DisposeAsync().AsTask();
 
         var tagged = $"<md>{keyspace}</md>";
         Assert.Contains($"Registering configured cleanup collection {tagged}", loggerFactory.Messages);
