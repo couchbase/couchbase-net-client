@@ -209,6 +209,19 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
         _ = _webSocketClientHandler?.StartAsync(_webSocketTokenSource.Token);
     }
 
+    /// <summary>
+    /// Collects without registering the collector process-wide, so only calls made directly on it count. For tests,
+    /// which run in parallel with others that report operations.
+    /// </summary>
+    internal void EnableWithoutRegistering()
+    {
+        lock (_remotesLock)
+        {
+            _enabled = true;
+            UpdateCollectingLocked();
+        }
+    }
+
     public void Disable()
     {
         lock (_remotesLock)
