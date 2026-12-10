@@ -61,9 +61,8 @@ public class AppTelemetryCounterTests
     private static AppTelemetryCollector CreateCollector()
     {
         var collector = new AppTelemetryCollector();
-        collector.Enable();
-        // Enable registers the collector for every test, so operations from tests that run in parallel would add counts.
-        MetricTracker.AppTelemetry.Unregister();
+        // Enable would register the collector process-wide, and tests that run in parallel would add their operations.
+        collector.EnableWithoutRegistering();
         return collector;
     }
 

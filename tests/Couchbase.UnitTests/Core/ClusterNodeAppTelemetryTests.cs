@@ -156,7 +156,7 @@ namespace Couchbase.UnitTests.Core
             {
                 clock.Advance(TimeSpan.FromMilliseconds(20));
                 tokenPairSource.Cancel();
-                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send.WaitAsync(Deadline));
+                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send);
 
                 clock.Advance(TimeSpan.FromMilliseconds(30));
                 DeliverLateResponse(op);
@@ -175,7 +175,7 @@ namespace Couchbase.UnitTests.Core
             using (op)
             {
                 callerCts.Cancel();
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send.WaitAsync(Deadline));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send);
 
                 clock.Advance(TimeSpan.FromMilliseconds(50));
                 DeliverLateResponse(op);
@@ -199,7 +199,7 @@ namespace Couchbase.UnitTests.Core
                 Assert.Equal(OperationCancelCause.Timeout, op.LatchCancelCause(OperationCancelCause.Timeout));
                 callerCts.Cancel();
                 Assert.True(tokenPairSource.TokenPair.IsExternalCancellation);
-                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send.WaitAsync(Deadline));
+                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send);
 
                 clock.Advance(TimeSpan.FromMilliseconds(30));
                 DeliverLateResponse(op);
@@ -228,14 +228,14 @@ namespace Couchbase.UnitTests.Core
 
             var latencies = new ConcurrentQueue<TimeSpan>();
             var collector = new Mock<IAppTelemetryCollector>();
-            collector.Setup(c => c.RecordLatency(It.IsAny<TimeSpan>(), It.IsAny<string>(), It.IsAny<string>(),
+            collector.Setup(c => c.RecordLatency(It.IsAny<TimeSpan>(), TestNode, It.IsAny<string>(),
                     It.IsAny<string>(), AppTelemetryRequestType.KvRetrieval, It.IsAny<string>()))
                 .Callback((TimeSpan latency, string _, string _, string _, AppTelemetryRequestType _, string _) =>
                     latencies.Enqueue(latency));
             MetricTracker.AppTelemetry.Register(collector.Object);
             _cleanup = () =>
             {
-                MetricTracker.AppTelemetry.Unregister();
+                MetricTracker.AppTelemetry.Unregister(collector.Object);
                 clusterNode.Dispose();
                 context.Dispose();
             };
