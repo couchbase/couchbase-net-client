@@ -776,6 +776,7 @@ namespace Couchbase.FitPerformer
 
                 _ = Task.Run(() => SystemMetricsReporter.StartReportingAsync(channel, config, metricsCts.Token));
 
+                System.Exception? workloadError = null;
                 try
                 {
                     // The channel is unbounded, so a write always completes at once. Nothing per result is counted or
@@ -793,14 +794,28 @@ namespace Couchbase.FitPerformer
                         _streamOwner,
                         _spans).ConfigureAwait(false);
                 }
+                catch (System.Exception err)
+                {
+                    workloadError = err;
+                    throw;
+                }
                 finally
                 {
                     // The streaming task sends what is left, then ends: no result is dropped.
                     metricsCts.Cancel();
                     channel.Writer.TryComplete();
-                }
 
-                await resultStreamingTask.ConfigureAwait(false);
+                    // It writes to the response stream, so it must end before the call does, also when a workload
+                    // throws. The workload's error is then the one the caller gets.
+                    try
+                    {
+                        await resultStreamingTask.ConfigureAwait(false);
+                    }
+                    catch (System.Exception streamError) when (workloadError is not null)
+                    {
+                        Serilog.Log.Debug(streamError, "Result streaming failed after a workload failed");
+                    }
+                }
             }
             catch (System.Exception err) {
                 throw MapException(err);
