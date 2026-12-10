@@ -179,6 +179,25 @@ namespace Couchbase.UnitTests.Core.Sharding
             Assert.Equal(expected, vBucket.BucketName);
         }
 
+        [Fact]
+        public void ForwardMap_GivesEachVBucketOneReplicaEntryPerReplicaInItsChain()
+        {
+            var config = ResourceHelper.ReadResource(@"Documents\configs\config-with-ffmaps.json",
+                InternalSerializationContext.Default.BucketConfig);
+            var vBucketServerMap = new VBucketServerMap(config.VBucketServerMap);
+
+            var mapper = new VBucketKeyMapper(config, vBucketServerMap,
+                new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
+
+            var forward = mapper.GetVBucketsForwards();
+            Assert.Equal(vBucketServerMap.VBucketMapForward.Length, forward.Count);
+            foreach (var entry in forward)
+            {
+                var chain = vBucketServerMap.VBucketMapForward[entry.Key];
+                Assert.Equal(chain.AsSpan(1).ToArray(), ((VBucket)entry.Value).Replicas);
+            }
+        }
+
         [Theory]
         [InlineData("192.168.67.102:11210", ResponseStatus.VBucketBelongsToAnotherServer)]
         [InlineData("192.168.67.101:11210", ResponseStatus.None)]
@@ -193,15 +212,7 @@ namespace Couchbase.UnitTests.Core.Sharding
                 new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
             var vBucket = (IVBucket)mapper.MapKey(Key);
 
-            var op = new Get<dynamic>()
-            {
-                Header = new OperationHeader
-                {
-                    Status = responseStatus
-                }
-            };
-
-            var mappedKey = mapper.MapKey("mykey", op.WasNmvb());
+            var mappedKey = mapper.MapKey("mykey", responseStatus == ResponseStatus.VBucketBelongsToAnotherServer);
             Assert.Equal(nodeIp, mappedKey.LocatePrimary().ToString());
         }
     }

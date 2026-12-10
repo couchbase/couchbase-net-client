@@ -6,10 +6,10 @@ namespace Couchbase.Core.IO.Operations
     {
         public override OpCode OpCode => OpCode.ReplicaRead;
 
-        public ReplicaRead(string key, short replicaIndex)
+        public ReplicaRead(string key, short replicaNumber)
         {
             Key = key;
-            ReplicaIdx = replicaIndex;
+            ReplicaIdx = replicaNumber;
         }
 
         public ReplicaRead(string key, GetReplicaStrategy strategy)

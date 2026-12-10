@@ -870,8 +870,8 @@ namespace Couchbase.KeyValue
         {
             var tasks = new List<Task<MultiLookup<byte[]>>> { ExecuteLookupIn(id, specs, options, span) };
 
-            tasks.AddRange(GetReplicaIndexes(vBucket).Select(index =>
-                ExecuteLookupIn(id, specs, options with { ReplicaIndex = index }, span)));
+            tasks.AddRange(GetReplicaNumbers(vBucket, null).Select(number =>
+                ExecuteLookupIn(id, specs, options with { ReplicaIndex = number }, span)));
 
             return tasks;
         }
@@ -879,9 +879,8 @@ namespace Couchbase.KeyValue
         private List<Task<MultiLookup<byte[]>>> LookupInTasksForServerGroup(VBucket vBucket, int[] indexesInGroup,
             string id, List<LookupInSpec> specs, IRequestSpan span, LookupInOptions.ReadOnly options)
         {
-            var tasks = GetReplicaIndexes(vBucket)
-                .Where(index => indexesInGroup.Contains(index))
-                .Select(index => ExecuteLookupIn(id, specs, options with { ReplicaIndex = index }, span))
+            var tasks = GetReplicaNumbers(vBucket, indexesInGroup)
+                .Select(number => ExecuteLookupIn(id, specs, options with { ReplicaIndex = number }, span))
                 .ToList();
 
             if (indexesInGroup.Contains(vBucket.Primary))
@@ -1379,10 +1378,26 @@ namespace Couchbase.KeyValue
             }
         }
 
-        private static List<short> GetReplicaIndexes(VBucket vBucket)
+        /// <summary>
+        /// The replica numbers, meaning positions in the chain after the active, that are not -1 in this map.
+        /// With group node indexes, only the replicas on a node of the group. The group filter runs once, on this map.
+        /// Each read looks up the node of its replica number when it is sent, meaning a read can go to a node outside
+        /// the group when a newer map arrives during the call, or when a refused read follows the forward map.
+        /// </summary>
+        private static List<short> GetReplicaNumbers(VBucket vBucket, int[]? indexesInGroup)
         {
-            var replicas = vBucket.Replicas.Where(index => index > -1).ToList();
-            return replicas;
+            var chain = vBucket.Replicas;
+            var numbers = new List<short>(chain.Length);
+            for (short number = 0; number < chain.Length; number++)
+            {
+                var server = chain[number];
+                if (server > -1 && (indexesInGroup is null || Array.IndexOf(indexesInGroup, server) >= 0))
+                {
+                    numbers.Add(number);
+                }
+            }
+
+            return numbers;
         }
 
         private List<Task<IGetReplicaResult>> GetTasksForAllReplicas(VBucket vBucket, string id, IRequestSpan span,
@@ -1390,7 +1405,7 @@ namespace Couchbase.KeyValue
         {
             var tasks = new List<Task<IGetReplicaResult>> { GetPrimary(id, span, options) };
 
-            tasks.AddRange(GetReplicaIndexes(vBucket).Select(index => GetReplica(id, index, span, options)));
+            tasks.AddRange(GetReplicaNumbers(vBucket, null).Select(number => GetReplica(id, number, span, options)));
 
             return tasks;
         }
@@ -1398,9 +1413,8 @@ namespace Couchbase.KeyValue
         private List<Task<IGetReplicaResult>> GetTasksForServerGroup(VBucket vBucket, int[] indexesInGroup, string id,
             IRequestSpan span, ITranscoderOverrideOptions options)
         {
-            var tasks = GetReplicaIndexes(vBucket)
-                .Where(index => indexesInGroup.Contains(index))
-                .Select(index => GetReplica(id, index, span, options))
+            var tasks = GetReplicaNumbers(vBucket, indexesInGroup)
+                .Select(number => GetReplica(id, number, span, options))
                 .ToList();
 
             if (indexesInGroup.Contains(vBucket.Primary))
@@ -1434,11 +1448,11 @@ namespace Couchbase.KeyValue
             };
         }
 
-        private async Task<IGetReplicaResult> GetReplica(string id, short index, IRequestSpan span,
+        private async Task<IGetReplicaResult> GetReplica(string id, short replicaNumber, IRequestSpan span,
             ITranscoderOverrideOptions options)
         {
             using var childSpan = _tracer.RequestSpan(OuterRequestSpans.ServiceSpan.Kv.ReplicaRead, span);
-            using var getOp = new ReplicaRead<object>(id, index)
+            using var getOp = new ReplicaRead<object>(id, replicaNumber)
             {
                 Key = id,
                 Span = childSpan

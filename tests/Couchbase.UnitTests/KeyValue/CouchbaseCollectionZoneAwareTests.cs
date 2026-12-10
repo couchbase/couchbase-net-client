@@ -45,6 +45,9 @@ namespace Couchbase.UnitTests.KeyValue
         // Only group_2 nodes hold a copy.
         private static readonly short[] GroupHoldsNoCopy = [2, 3];
 
+        // group_1 holds only the second replica (node 0), so its replica number and node index differ.
+        private static readonly short[] GroupHoldsSecondReplica = [2, 3, 0];
+
         private static readonly LookupInSpec[] Specs = [LookupInSpec.Get("name")];
 
         #region No preferred server group in the ClusterOptions
@@ -187,6 +190,28 @@ namespace Couchbase.UnitTests.KeyValue
                 new LookupInAllReplicasOptions().ReadPreference(readPreference)));
 
             Assert.Equal([(short) 0, null], bucket.DispatchedReplicaIndexes);
+        }
+
+        [Fact]
+        public async Task GetAllReplicas_Reads_The_Group_Replica_By_Its_Chain_Position()
+        {
+            var (collection, bucket) = CreateCollection(PreferredGroup, GroupHoldsSecondReplica);
+
+            await ObserveAsync(collection.GetAllReplicasAsync(DocId,
+                new GetAllReplicasOptions().ReadPreference(InternalReadPreference.SelectedServerGroup)));
+
+            Assert.Equal([(short) 0], bucket.DispatchedReplicaIndexes);
+        }
+
+        [Fact]
+        public async Task LookupInAllReplicas_Reads_The_Group_Replica_By_Its_Chain_Position()
+        {
+            var (collection, bucket) = CreateCollection(PreferredGroup, GroupHoldsSecondReplica);
+
+            await ObserveAsync(collection.LookupInAllReplicasAsync(DocId, Specs,
+                new LookupInAllReplicasOptions().ReadPreference(InternalReadPreference.SelectedServerGroup)));
+
+            Assert.Equal([(short) 0], bucket.DispatchedReplicaIndexes);
         }
 
         [Fact]
@@ -349,9 +374,16 @@ namespace Couchbase.UnitTests.KeyValue
             /// </summary>
             public List<TimeSpan> DispatchedTimeouts { get; } = new();
 
+            /// <summary>
+            /// The node index that a replica read goes to on the current map, or null for a read of the primary.
+            /// </summary>
+            protected short? NodeOf(IOperation operation) => operation.ReplicaIdx is { } replicaNumber
+                ? ((VBucket) ConfigSnapshot.KeyMapper!.MapKey(operation.Key)).ReplicaServerIndex(replicaNumber)
+                : null;
+
             public virtual Task<ResponseStatus> RecordAndFail(IOperation operation, CancellationTokenPair token)
             {
-                DispatchedReplicaIndexes.Add(operation.ReplicaIdx);
+                DispatchedReplicaIndexes.Add(NodeOf(operation));
                 DispatchedTimeouts.Add(operation.Timeout);
                 return Task.FromException<ResponseStatus>(
                     new TemporaryFailureException("The fake bucket serves no documents."));

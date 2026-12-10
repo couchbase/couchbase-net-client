@@ -102,6 +102,24 @@ namespace Couchbase.Core.Sharding
         }
 
         /// <summary>
+        /// Gets the server index of a replica from its replica number, meaning its position in the chain after the
+        /// active, 0 being the first replica. Returns -1 when the chain has no node in the server list there.
+        /// </summary>
+        internal short ReplicaServerIndex(int replicaNumber)
+        {
+            if ((uint)replicaNumber < (uint)_replicas.Length)
+            {
+                var server = _replicas[replicaNumber];
+                if (server >= 0 && server < _vBucketServerMap.EndPoints.Count)
+                {
+                    return server;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
         /// Gets an array of replica indexes.
         /// </summary>
         public short[] Replicas => _replicas;

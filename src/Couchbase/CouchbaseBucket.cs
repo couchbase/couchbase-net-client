@@ -320,30 +320,42 @@ namespace Couchbase
 
             if (op.RequiresVBucketId)
             {
-                VBucket vBucket = MapVBucket(keyMapper, op);
+                VBucket vBucket = MapVBucket(keyMapper, op, snapshot.Config?.ConfigVersion);
 
                 HostEndpointWithPort? endPoint;
                 if (op.ReplicaStrategy is { } strategy)
                 {
                     endPoint = vBucket.LocateReplica(SelectReplica(strategy, vBucket, op));
                 }
+                else if (op.ReplicaIdx is { } replicaNumber and >= 0)
+                {
+                    // With no node at that chain position the send throws below and the op is retried.
+                    var server = vBucket.ReplicaServerIndex(replicaNumber);
+                    endPoint = server >= 0 ? vBucket.LocateReplica(server) : null;
+                }
                 else
                 {
-                    endPoint = op.ReplicaIdx != null && op.ReplicaIdx > -1
-                        ? vBucket.LocateReplica(op.ReplicaIdx.GetValueOrDefault())
-                        : vBucket.LocatePrimary();
+                    endPoint = vBucket.LocatePrimary();
                 }
 
                 op.VBucketId = vBucket.Index;
                 op.ConfigVersion = snapshot.Config?.ConfigVersion;
 
-                Logger.LogDebug(
-                    "Mapping op {OpCode} to {Endpoint} for key {Key} and opaque {Opaque} using configVersion: {ConfigVersion}",
-                    op.OpCode, Redactor.SystemData(endPoint), Redactor.OperationKey(op), op.Opaque, vBucket.ToString());
+                if (Logger.IsEnabled(LogLevel.Debug))
+                {
+                    Logger.LogDebug(
+                        "Mapping op {OpCode} to {Endpoint} for key {Key} and opaque {Opaque} using configVersion: {ConfigVersion}",
+                        op.OpCode, Redactor.SystemData(endPoint), Redactor.OperationKey(op), op.Opaque, vBucket.ToString());
+                }
 
                 if (Nodes.TryGet(endPoint.GetValueOrDefault(), out var clusterNode))
                 {
-                    return await clusterNode.SendAsync(op, tokenPair).ConfigureAwait(false);
+                    var status = await clusterNode.SendAsync(op, tokenPair).ConfigureAwait(false);
+                    if (status == ResponseStatus.VBucketBelongsToAnotherServer)
+                    {
+                        op.NotMyVBucketConfigVersion = snapshot.Config?.ConfigVersion;
+                    }
+                    return status;
                 }
 
                 //We could not find a candidate node to send so put into the retry queue
@@ -379,12 +391,23 @@ namespace Couchbase
             return await node.SendAsync(op, tokenPair).ConfigureAwait(false);
         }
 
-        private static VBucket MapVBucket(IKeyMapper keyMapper, IOperation op)
+        private static VBucket MapVBucket(IKeyMapper keyMapper, IOperation op, ConfigVersion? configVersion)
         {
             if (!(op is IPreMappedVBucketOperation preMappedOp))
             {
                 // for normal, non-management ops, use the Key to lookup the VBucketId.
-                return (VBucket)keyMapper.MapKey(op.EncodedKey, op.WasNmvb());
+                var vBucket = (VBucket)keyMapper.MapKey(op.EncodedKey);
+
+                if (op.NotMyVBucketConfigVersion is { } refusedVersion)
+                {
+                    var forward = keyMapper is VBucketKeyMapper vkm && vkm.TryGetForwardVBucket(vBucket.Index, out var f)
+                        ? (VBucket)f
+                        : null;
+                    vBucket = NotMyVBucketRetry.Select(vBucket, forward, refusedVersion, configVersion,
+                        op.ReplicaStrategy, op.ReplicaIdx);
+                }
+
+                return vBucket;
             }
 
             if (preMappedOp.VBucketId.HasValue)
