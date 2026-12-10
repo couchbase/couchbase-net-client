@@ -323,8 +323,8 @@ namespace Couchbase.Core.Configuration.Server
             var count = Math.Min(serverList.Length, NodesExt.Count);
             for (var i = 0; i < count; i++)
             {
-                // A node with no alternate address on this network throws, as before this change. NCBC-4421 makes
-                // such a node inaccessible, as the Java SDK does.
+                // A node with no alternate address on this network throws. A config update is then logged and
+                // dropped by the config handler, and a bootstrap fails.
                 var alternateAddress = NodesExt[i].AlternateAddresses[NetworkResolution];
                 var port = alternateAddress.Ports.Kv > 0 ? alternateAddress.Ports.Kv : alternateAddress.Ports.KvSsl;
                 serverList[i] = $"{alternateAddress.Hostname}:{port}";
@@ -340,11 +340,14 @@ namespace Couchbase.Core.Configuration.Server
         {
             get
             {
-                if (_useAlternateAddresses == null)
+                // One read of the field, as the NetworkResolution setter can clear it between two reads.
+                var useAlternateAddresses = _useAlternateAddresses;
+                if (useAlternateAddresses is null)
                 {
-                    _useAlternateAddresses = NodesExt?.Any(x => x.HasAlternateAddress && NetworkResolution == Couchbase.NetworkResolution.External) ?? false;
+                    useAlternateAddresses = NodesExt?.Any(x => x.HasAlternateAddress && NetworkResolution == Couchbase.NetworkResolution.External) ?? false;
+                    _useAlternateAddresses = useAlternateAddresses;
                 }
-                return _useAlternateAddresses.Value;
+                return useAlternateAddresses.Value;
             }
         }
     }

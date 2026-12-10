@@ -153,7 +153,8 @@ namespace Couchbase.Core.Configuration.Server
         /// is still a KV node of the cluster.
         /// </summary>
         /// <remarks>
-        /// <see cref="GetNodes"/> gives the nodes of the bucket. It drops or downgrades such a KV entry (NCBC-2422).
+        /// <see cref="GetNodes"/> gives the nodes of the bucket. It keeps such an entry for its other services, with no
+        /// KV (NCBC-2422).
         /// A config with no nodesExt gives the <see cref="GetNodes"/> list.
         /// </remarks>
         public static List<NodeAdapter> GetClusterNodes(this BucketConfig bucketConfig)
