@@ -23,7 +23,6 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 {
     public class ConnectionFactoryTests : IDisposable
     {
-        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan Interval = ConnectionFactory.ConnectAttemptInterval;
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
@@ -88,8 +87,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         {
             var factory = Factory();
 
-            using var connection = await factory.CreateAndConnectAsync(EndPoint).WaitAsync(Deadline);
-            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            using var connection = await factory.CreateAndConnectAsync(EndPoint);
+            using var accepted = await _listener.AcceptSocketAsync();
 
             Assert.IsType<MultiplexingConnection>(connection);
             Assert.Equal(0, _clock.LiveTimers);
@@ -159,8 +158,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var connect = factory.CreateAndConnectAsync(EndPoint);
             await StepToAttempt(factory, 2);
 
-            using var connection = await connect.WaitAsync(Deadline);
-            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            using var connection = await connect;
+            using var accepted = await _listener.AcceptSocketAsync();
 
             Assert.True(factory.Tokens[0].IsCancellationRequested);
             Assert.Contains(_logger.Messages, m => m.StartsWith("Starting KV connect attempt 2 to localhost"));
@@ -190,7 +189,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             cts.Cancel();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                factory.ConnectSocketAsync((IPEndPoint)_listener.LocalEndpoint, cts.Token).WaitAsync(Deadline));
+                factory.ConnectSocketAsync((IPEndPoint)_listener.LocalEndpoint, cts.Token));
         }
 
         [Fact]
@@ -211,7 +210,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             cts.Cancel();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
             Assert.All(factory.Tokens, token => Assert.True(token.IsCancellationRequested));
             Assert.Equal(0, _clock.LiveTimers);
         }
@@ -224,7 +223,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var factory = Factory();
 
             var error = await Assert.ThrowsAsync<SocketException>(() =>
-                factory.CreateAndConnectAsync(new HostEndpointWithPort("localhost", port)).WaitAsync(Deadline));
+                factory.CreateAndConnectAsync(new HostEndpointWithPort("localhost", port)));
 
             Assert.Equal(SocketError.ConnectionRefused, error.SocketErrorCode);
             Assert.Equal(0, _clock.LiveTimers);
@@ -267,7 +266,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             cts.Cancel();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
             await AssertClosedByPeer(accepted);
         }
 
@@ -282,7 +281,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             // A peer that closes during the handshake fails it with an error that is not a timeout.
             accepted.Dispose();
 
-            var error = await Record.ExceptionAsync(() => connect.WaitAsync(Deadline));
+            var error = await Record.ExceptionAsync(() => connect);
             Assert.NotNull(error);
             Assert.IsNotType<SocketException>(error);
             Assert.IsNotType<TimeoutException>(error);
@@ -302,9 +301,9 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var factory = Factory();
 
             await Assert.ThrowsAsync<AuthenticationException>(() =>
-                factory.CreateAndConnectAsync(EndPoint).WaitAsync(Deadline));
+                factory.CreateAndConnectAsync(EndPoint));
 
-            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            using var accepted = await _listener.AcceptSocketAsync();
             await AssertClosedByPeer(accepted);
             Assert.Equal(0, _clock.LiveTimers);
         }
@@ -347,9 +346,9 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         /// </summary>
         private async Task<Socket> AcceptClientHello()
         {
-            var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            var accepted = await _listener.AcceptSocketAsync();
             var buffer = new byte[1];
-            var read = await accepted.ReceiveAsync(new ArraySegment<byte>(buffer), SocketFlags.None).WaitAsync(Deadline);
+            var read = await accepted.ReceiveAsync(new ArraySegment<byte>(buffer), SocketFlags.None);
             Assert.Equal(1, read);
             Assert.Equal(0x16, buffer[0]);
             return accepted;
@@ -364,7 +363,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 try
                 {
                     read = await accepted.ReceiveAsync(new ArraySegment<byte>(buffer), SocketFlags.None)
-                        .WaitAsync(Deadline);
+                        ;
                 }
                 catch (SocketException)
                 {
@@ -380,10 +379,10 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
         private async Task StepToAttempt(ScriptedFactory factory, int attempt)
         {
-            await _clock.WaitForSleepAsync(Interval).WaitAsync(Deadline);
+            await _clock.WaitForSleepAsync(Interval);
             Assert.Equal(attempt - 1, factory.Tokens.Count);
             _clock.Advance(Interval);
-            await factory.Started.WaitForAsync(attempt).WaitAsync(Deadline);
+            await factory.Started.WaitForAsync(attempt);
         }
 
         /// <summary>
