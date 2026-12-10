@@ -7,11 +7,19 @@ using System.Threading.Tasks;
 
 public class WorkloadStreamingThread
 {
+    // How long results gather before a batch is sent. The driver keeps a 10 second buffer to permit batching (see
+    // run.config.proto). At 100k ops/s a batch of 1000 is full in 10 ms, so a gRPC message carries a full batch, not
+    // the few results that are ready at an instant.
+    private static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>
+    /// Sends the results to the driver until the channel is completed and empty, so that no result is lost.
+    /// </summary>
     public static async Task ConsumeResultsAsync(
         IServerStreamWriter<Couchbase.Grpc.Protocol.Run.Result> responseStream,
         Couchbase.Grpc.Protocol.Run.Config runConfig,
         CancellationToken token,
-        Channel<Couchbase.Grpc.Protocol.Run.Result> channel, Action incrementConsumed)
+        ChannelReader<Couchbase.Grpc.Protocol.Run.Result> reader)
     {
 
         Serilog.Log.Debug("Result streaming started with config {Config}", runConfig);
@@ -20,12 +28,12 @@ public class WorkloadStreamingThread
         {
             if (runConfig?.StreamingConfig is { HasBatchSize: true })
             {
-                await ConsumeBatchModeAsync(responseStream, runConfig.StreamingConfig.BatchSize, channel, incrementConsumed, token)
+                await ConsumeBatchModeAsync(responseStream, runConfig.StreamingConfig.BatchSize, reader, token)
                     .ConfigureAwait(false);
             }
             else
             {
-                await ConsumeSingleItemModeAsync(responseStream, channel, incrementConsumed, token)
+                await ConsumeSingleItemModeAsync(responseStream, reader, token)
                     .ConfigureAwait(false);
             }
         }
@@ -47,47 +55,59 @@ public class WorkloadStreamingThread
     private static async Task ConsumeBatchModeAsync(
         IServerStreamWriter<Couchbase.Grpc.Protocol.Run.Result> responseStream,
         int batchSize,
-        Channel<Couchbase.Grpc.Protocol.Run.Result> channel,
-        Action incrementConsumed,
+        ChannelReader<Couchbase.Grpc.Protocol.Run.Result> reader,
         CancellationToken token)
     {
         var batch = new List<Couchbase.Grpc.Protocol.Run.Result>(batchSize);
 
-        while (await channel.Reader.WaitToReadAsync(token).ConfigureAwait(false))
+        // False once the channel is completed and empty.
+        while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
         {
-            while (batch.Count < batchSize && channel.Reader.TryRead(out var item))
+            // While the reader waits here, and not on the channel, a new result does not wake it.
+            await Task.Delay(FlushInterval, token).ConfigureAwait(false);
+
+            while (reader.TryRead(out var item))
             {
                 batch.Add(item);
-                incrementConsumed.Invoke();
+                if (batch.Count == batchSize)
+                {
+                    await SendBatchAsync(responseStream, batch).ConfigureAwait(false);
+                }
             }
 
             if (batch.Count > 0)
             {
-                var batchedResult = new Couchbase.Grpc.Protocol.Run.Result
-                {
-                    Batched = new Couchbase.Grpc.Protocol.Run.BatchedResult
-                    {
-                        Result = { batch }
-                    }
-                };
-                await responseStream.WriteAsync(batchedResult, CancellationToken.None).ConfigureAwait(false);
-                batch.Clear();
+                await SendBatchAsync(responseStream, batch).ConfigureAwait(false);
             }
         }
     }
 
+    // WriteAsync completes when gRPC has taken the message, so a slow driver slows the reader: that is the flow control.
+    private static async Task SendBatchAsync(
+        IServerStreamWriter<Couchbase.Grpc.Protocol.Run.Result> responseStream,
+        List<Couchbase.Grpc.Protocol.Run.Result> batch)
+    {
+        var batchedResult = new Couchbase.Grpc.Protocol.Run.Result
+        {
+            Batched = new Couchbase.Grpc.Protocol.Run.BatchedResult
+            {
+                Result = { batch }
+            }
+        };
+        await responseStream.WriteAsync(batchedResult, CancellationToken.None).ConfigureAwait(false);
+        batch.Clear();
+    }
+
     private static async Task ConsumeSingleItemModeAsync(
         IServerStreamWriter<Couchbase.Grpc.Protocol.Run.Result> responseStream,
-        Channel<Couchbase.Grpc.Protocol.Run.Result> channel,
-        Action incrementConsumed,
+        ChannelReader<Couchbase.Grpc.Protocol.Run.Result> reader,
         CancellationToken token)
     {
-        while (await channel.Reader.WaitToReadAsync(token).ConfigureAwait(false))
+        while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
         {
-            while (channel.Reader.TryRead(out var item))
+            while (reader.TryRead(out var item))
             {
                 await responseStream.WriteAsync(item, CancellationToken.None).ConfigureAwait(false);
-                incrementConsumed.Invoke();
             }
         }
     }

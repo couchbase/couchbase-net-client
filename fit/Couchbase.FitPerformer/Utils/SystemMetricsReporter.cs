@@ -31,14 +31,15 @@ internal static class SystemMetricsReporter
 
             var metrics = System.Text.Json.JsonSerializer.Serialize(CaptureMetrics());
 
-            await channel.Writer.WriteAsync(new Couchbase.Grpc.Protocol.Run.Result
+            // False once the run has ended and the channel is completed: the last sample is not needed.
+            channel.Writer.TryWrite(new Couchbase.Grpc.Protocol.Run.Result
             {
                 Metrics = new Result
                 {
                     Metrics = metrics,
                     Initiated = Timestamp.FromDateTime(DateTime.UtcNow),
                 }
-            }, CancellationToken.None).ConfigureAwait(false);
+            });
             Serilog.Log.Debug("System Metrics: {Metrics}", metrics);
         }
     }
