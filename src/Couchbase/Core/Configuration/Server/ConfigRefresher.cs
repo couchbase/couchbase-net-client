@@ -42,6 +42,9 @@ internal abstract partial class ConfigRefresher : IDisposable
     // Completed to wake the loop. The loop replaces it before it reads the requests, so it misses no request.
     private TaskCompletionSource<bool> _wakeUp = NewWakeUp();
 
+    // Set to 1 by a push with no version, and taken by the loop.
+    private int _refreshRequested;
+
     // Guarded by _lock.
     private ConfigVersion? _latestPushedVersion;
     private bool _pushedVersionsForgotten;
@@ -219,6 +222,17 @@ internal abstract partial class ConfigRefresher : IDisposable
     }
 
     /// <summary>
+    /// Fetches the config at once because the server says it changed but gives no version. The pass ends at the first
+    /// node that answers and is not retried. Requests that come while a pass runs give one more pass.
+    /// </summary>
+    public void RequestRefresh()
+    {
+        LogServerPushedNoVersion(Redactor.SystemData(Name));
+        Volatile.Write(ref _refreshRequested, 1);
+        WakeUp();
+    }
+
+    /// <summary>
     /// Forgets the pushed versions after a rebootstrap. The rebootstrap can move to a cluster with lower
     /// revisions, and a push from that cluster must not be skipped as already requested. A push at or below
     /// the current version is still skipped.
@@ -297,7 +311,10 @@ internal abstract partial class ConfigRefresher : IDisposable
         var untilRetry = GetTimeUntilRetry(pendingVersion);
         var pollDue = untilPoll <= TimeSpan.Zero;
         var pushDue = untilRetry <= TimeSpan.Zero;
-        if (!pollDue && !pushDue)
+
+        // Taken after the loop renewed its wake-up, so a request that comes later wakes the next turn.
+        var refreshDue = Interlocked.Exchange(ref _refreshRequested, 0) != 0;
+        if (!pollDue && !pushDue && !refreshDue)
         {
             await SleepAsync(wakeUp, untilPoll < untilRetry ? untilPoll : untilRetry, token).ConfigureAwait(false);
             return;
@@ -327,11 +344,17 @@ internal abstract partial class ConfigRefresher : IDisposable
             }
         }
 
+        if (refreshDue && !pushDue && !pollDue)
+        {
+            // A pushed version that waits for its retry delay keeps its retries for its own turn.
+            pendingVersion = null;
+        }
+
         if (pollDue)
         {
             // Restarted here as well, so a poll that gets no answer waits a full interval before the next one.
             _lastPoll = _timeProvider.GetTimestamp();
-            if (!pushDue && !ShouldPoll(nodes))
+            if (!pushDue && !refreshDue && !ShouldPoll(nodes))
             {
                 LogPollSkipped(Redactor.SystemData(Name));
                 return;
@@ -623,6 +646,9 @@ internal abstract partial class ConfigRefresher : IDisposable
 
     [LoggerMessage(2, LogLevel.Trace, "The server pushed version {pushedVersion} of {name}")]
     private partial void LogServerPushedVersion(Redacted<string> name, ConfigVersion pushedVersion);
+
+    [LoggerMessage(19, LogLevel.Trace, "The server pushed a change of {name} with no version")]
+    private partial void LogServerPushedNoVersion(Redacted<string> name);
 
     [LoggerMessage(3, LogLevel.Trace, "Fetching the config of {name} from {endpoint}, newer than {knownVersion}")]
     private partial void LogFetching(Redacted<string> name, Redacted<HostEndpointWithPort> endpoint, ConfigVersion? knownVersion);

@@ -53,6 +53,69 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
     }
 
     [Fact]
+    public async Task RequestRefreshWithNoVersion_WhenNoNodeHasANewerConfig_RunsOnePassAndNoRetry()
+    {
+        var pollInterval = TimeSpan.FromSeconds(10);
+        var clock = new SteppableClock();
+        using var context = CreateContext(out var configHandler);
+        context.ClusterOptions.ConfigPollInterval = pollInterval;
+        var fetches = new AsyncCounter();
+        foreach (var host in new[] { "host1", "host2" })
+        {
+            AddNode(context, host, owner: null)
+                .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Callback(() => fetches.Increment())
+                .ReturnsAsync((BucketConfig)null!);
+        }
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh();
+
+        // The pass ends at the first node that answers, and a retry would sleep for the retry delay instead.
+        await fetches.WaitForAsync(1).WaitAsync(Deadline);
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        Assert.Equal(1, fetches.Count);
+    }
+
+    [Fact]
+    public async Task RequestRefreshWithNoVersion_ManyDuringAPass_GiveOneMorePass()
+    {
+        var pollInterval = TimeSpan.FromSeconds(10);
+        var clock = new SteppableClock();
+        using var context = CreateContext(out var configHandler);
+        context.ClusterOptions.ConfigPollInterval = pollInterval;
+        var fetches = new AsyncCounter();
+        var firstFetchMayEnd = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AddNode(context, "host1", owner: null)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                fetches.Increment();
+                return firstFetchMayEnd.Task;
+            });
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh();
+        await fetches.WaitForAsync(1).WaitAsync(Deadline);
+        for (var i = 0; i < 50; i++)
+        {
+            refresher.RequestRefresh();
+        }
+
+        firstFetchMayEnd.SetResult(null!);
+
+        await fetches.WaitForAsync(2).WaitAsync(Deadline);
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        Assert.Equal(2, fetches.Count);
+    }
+
+    [Fact]
     public async Task Poll_WhileABucketIsOpen_AsksTheClusterNodesOnly()
     {
         var pollInterval = TimeSpan.FromSeconds(10);

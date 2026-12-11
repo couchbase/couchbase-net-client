@@ -56,6 +56,49 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Contains("HELO failed", exception.Message);
         }
 
+        // The server can push a config as soon as HELLO grants it, before the handshake ends.
+        [Fact]
+        public async Task InitializeConnection_SetsTheServerRequestHandlerBeforeHelloIsSent()
+        {
+            // Arrange
+
+            using var clusterNode = MockClusterNode("default");
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ConnectionId).Returns(1UL);
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            connection.SetupProperty(c => c.OnServerRequest);
+            Action<ReadOnlyMemory<byte>> handlerAtHello = null;
+            var sends = 0;
+            connection
+                .Setup(c => c.SendAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<IOperation>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((ReadOnlyMemory<byte> _, IOperation op, CancellationToken _) =>
+                {
+                    if (sends++ == 0)
+                    {
+                        Assert.IsType<Hello>(op);
+                        handlerAtHello = connection.Object.OnServerRequest;
+                    }
+
+                    // Ends the handshake at HELLO.
+                    op.HandleOperationCompleted(
+                        AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.InternalError));
+                    return default;
+                });
+
+            // Act
+
+            await Assert.ThrowsAsync<ConnectException>(() =>
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default)
+                    .WaitAsync(Deadline));
+
+            // Assert
+
+            Assert.NotNull(handlerAtHello);
+            Assert.Equal(nameof(ClusterNode.HandleServerRequest), handlerAtHello.Method.Name);
+            Assert.Same(clusterNode, handlerAtHello.Target);
+        }
+
         // A pool can finish a connect after its node is disposed. That connection must not get SELECT_BUCKET
         // without HELLO and authentication.
         [Fact]

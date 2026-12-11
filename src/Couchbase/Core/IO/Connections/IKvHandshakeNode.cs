@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Operations.Errors;
@@ -27,7 +28,10 @@ namespace Couchbase.Core.IO.Connections
         /// </summary>
         void SetServerFeatures(ServerFeatureSet features);
 
-        void HandleClusterMapChangeNotification(SlicedMemoryOwner<byte> operationResponse);
+        /// <summary>
+        /// Handles a request the server sent on a connection of this node. The connection owns the frame.
+        /// </summary>
+        void HandleServerRequest(ReadOnlyMemory<byte> frame);
     }
 }
 

@@ -198,6 +198,10 @@ namespace Couchbase.Core.IO.Connections
             }
 
             LogConnectionInitialization(_redactor.SystemData(_node.EndPoint));
+
+            // Set before HELLO, as the server can push a config as soon as HELLO grants it.
+            connection.OnServerRequest = _node.HandleServerRequest;
+
             using var rootSpan = _tracer.KvRootSpan("initialize_connection");
 
             using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout, cancellationToken))
@@ -250,10 +254,6 @@ namespace Couchbase.Core.IO.Connections
                 _saslMechanismFactory,
                 cancellationToken
             ).ConfigureAwait(false);
-
-            //Callback for the case where the server sends a CMCN to the client; this is raised in the
-            //MultiplexingConnection when it detects that the request has come from the server.
-            connection.OnClusterMapChangeNotification += _node.HandleClusterMapChangeNotification;
 
             rootSpan.Dispose();
         }

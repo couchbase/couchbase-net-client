@@ -7,7 +7,6 @@ using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.OrphanResponseReporting;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
-using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
@@ -72,9 +71,6 @@ namespace Couchbase.Core
 
             ServiceProvider = options.BuildServiceProvider();
 
-            ConfigPushHandler = new ConfigPushHandler(GlobalTranscoder,
-                ServiceProvider.GetRequiredService<IOperationCompressor>(), options, PublishConfig);
-
             _logger = ServiceProvider.GetRequiredService<ILogger<ClusterContext>>();
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
@@ -85,6 +81,8 @@ namespace Couchbase.Core
                 ServiceProvider.GetRequiredService<ILogger<ClusterTopology>>(), _redactor, _lifetime,
                 RecomputeClusterFeatureSupport, () => GlobalConfigRefresher.NodesChanged());
             GlobalConfigRefresher = ServiceProvider.GetRequiredService<IConfigRefresherFactory>().CreateGlobalRefresher(this);
+            ConfigPushHandler = new ConfigPushHandler(GlobalConfigRefresher,
+                ServiceProvider.GetRequiredService<ILogger<ConfigPushHandler>>(), _redactor);
             _clusterBootstrap = new ClusterBootstrap(options, _lifetime,
                 () => ServiceProvider.GetRequiredService<IDnsResolver>(), clusterNodeFactory, Topology,
                 GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),

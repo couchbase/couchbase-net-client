@@ -77,7 +77,7 @@ namespace Couchbase
         internal BucketConfigRefresher ConfigRefresher { get; }
 
         /// <inheritdoc />
-        internal override ConfigRefresher? Refresher => ConfigRefresher;
+        internal override BucketConfigRefresher? Refresher => ConfigRefresher;
 
         [Obsolete("The View service has been deprecated use the Query service instead.")]
         public override IViewIndexManager ViewIndexes =>

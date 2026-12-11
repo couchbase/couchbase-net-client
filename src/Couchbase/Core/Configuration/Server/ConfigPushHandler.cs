@@ -1,71 +1,79 @@
 #nullable enable
 using System;
+using System.Text;
 using Couchbase.Core.Diagnostics.Metrics;
-using Couchbase.Core.IO.Compression;
+using Couchbase.Core.IO;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Operations.Configuration;
-using Couchbase.Core.IO.Transcoders;
-using Couchbase.Utils;
+using Couchbase.Core.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Core.Configuration.Server
 {
     /// <summary>
-    /// Decodes a config push the server sends on a KV connection and routes it. It runs on the read loop of the
-    /// connection.
+    /// Reads a config push the server sends on a KV connection and asks the refresher of that config to fetch it.
+    /// It runs on the read loop of the connection.
     /// </summary>
-    internal sealed class ConfigPushHandler
+    internal sealed partial class ConfigPushHandler
     {
-        private readonly ITypeTranscoder _transcoder;
-        private readonly IOperationCompressor _compressor;
-        private readonly ClusterOptions _clusterOptions;
-        private readonly Action<BucketConfig> _publishConfig;
+        private readonly GlobalConfigRefresher _clusterRefresher;
+        private readonly ILogger<ConfigPushHandler> _logger;
+        private readonly Redactor _redactor;
 
-        internal ConfigPushHandler(ITypeTranscoder transcoder, IOperationCompressor compressor,
-            ClusterOptions clusterOptions, Action<BucketConfig> publishConfig)
+        internal ConfigPushHandler(GlobalConfigRefresher clusterRefresher, ILogger<ConfigPushHandler> logger,
+            Redactor redactor)
         {
-            _transcoder = transcoder ?? throw new ArgumentNullException(nameof(transcoder));
-            _compressor = compressor ?? throw new ArgumentNullException(nameof(compressor));
-            _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
-            _publishConfig = publishConfig ?? throw new ArgumentNullException(nameof(publishConfig));
+            _clusterRefresher = clusterRefresher ?? throw new ArgumentNullException(nameof(clusterRefresher));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
         }
 
         /// <summary>
-        /// Handles one clustermap change notification.
+        /// Handles one request the server sent on a KV connection.
         /// </summary>
-        /// <param name="operationResponse">The frame of the push. This method disposes it.</param>
-        /// <param name="nodeHost">The host of the node that got the push, which fixes the host names of the config.</param>
-        /// <param name="refresher">The refresher that a push with no config asks for a refresh, or null.</param>
-        public void Handle(SlicedMemoryOwner<byte> operationResponse, string nodeHost, ConfigRefresher? refresher)
+        /// <param name="frame">The whole frame, header included. The caller owns it.</param>
+        /// <param name="bucketRefresher">The refresher of the bucket the connection serves, or null.</param>
+        public void Handle(ReadOnlySpan<byte> frame, BucketConfigRefresher? bucketRefresher)
         {
-            BucketConfig? bucketConfig = null;
-            using (operationResponse)
+            if (!ClusterMapChangeNotificationFrame.TryRead(frame, out var push))
             {
-                var clusterMapChangeNotificationOp = new ClusterMapChangeNotification
-                {
-                    Transcoder = _transcoder,
-                    OperationCompressor = _compressor,
-                    OriginHost = nodeHost
-                };
-                clusterMapChangeNotificationOp.HandleOperationCompleted(operationResponse);
-                MetricTracker.KeyValue.TrackOperation(clusterMapChangeNotificationOp, TimeSpan.Zero, errorType: null);
-
-                if (clusterMapChangeNotificationOp.HasExtras)
-                {
-                    refresher?.RequestRefresh(clusterMapChangeNotificationOp.GetConfigVersion);
-                }
-                else
-                {
-                    //assume the config is on the body
-                    bucketConfig = clusterMapChangeNotificationOp.GetValue();
-                }
+                LogNotAConfigPush(frame.Length > HeaderOffsets.Opcode ? frame[HeaderOffsets.Opcode] : -1, frame.Length);
+                return;
             }
 
-            if (bucketConfig is not null)
-            {
-                bucketConfig.NetworkResolution = _clusterOptions.EffectiveNetworkResolution;
+            MetricTracker.KeyValue.TrackServerRequest(OpCode.ClusterMapChangeNotification);
 
-                _publishConfig(bucketConfig);
+            // The server sends a cluster config push to every connection, also to the ones that selected a bucket.
+            ConfigRefresher? refresher = push.Key.IsEmpty
+                ? _clusterRefresher
+                : bucketRefresher is not null && bucketRefresher.IsFor(push.Key)
+                    ? bucketRefresher
+                    : null;
+            if (refresher is null)
+            {
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    LogPushForOtherBucket(_redactor.MetaData(Encoding.UTF8.GetString(push.Key.ToArray())));
+                }
+
+                return;
+            }
+
+            if (push.TryGetVersion(out var version))
+            {
+                refresher.RequestRefresh(version);
+            }
+            else
+            {
+                refresher.RequestRefresh();
             }
         }
+
+        [LoggerMessage(1, LogLevel.Debug, "Dropping a server request with opcode {opCode} and length {length}, it is not a config push")]
+        private partial void LogNotAConfigPush(int opCode, int length);
+
+        [LoggerMessage(2, LogLevel.Debug, "Dropping a config push for bucket {bucket}, the connection does not serve it")]
+        private partial void LogPushForOtherBucket(Redacted<string> bucket);
     }
 }
 
