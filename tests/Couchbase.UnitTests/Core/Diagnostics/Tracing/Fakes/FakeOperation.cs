@@ -104,7 +104,7 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
             throw new NotImplementedException();
         }
 
-        public BucketConfig? ReadConfig(ITypeTranscoder transcoder)
+        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost)
         {
             throw new NotImplementedException();
         }

@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.HTTP;
 using Couchbase.Utils;
-using System.Text.Json;
 
 namespace Couchbase.Core.Configuration.Server.Streaming
 {
@@ -47,11 +46,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             {
                 response.EnsureSuccessStatusCode();
                 var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                var bucketConfig = await JsonSerializer
-                    .DeserializeAsync(stream, InternalSerializationContext.Default.BucketConfig, cancellationToken)
-                    .ConfigureAwait(false);
-                bucketConfig!.ReplacePlaceholderWithBootstrapHost(uri.Host);
-                return bucketConfig;
+                return await ConfigParser.ParseAsync(stream, uri.Host, cancellationToken).ConfigureAwait(false);
             }
         }
     }

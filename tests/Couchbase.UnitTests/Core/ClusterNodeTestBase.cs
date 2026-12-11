@@ -6,6 +6,7 @@ using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Tracing;
+using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
@@ -39,6 +40,25 @@ namespace Couchbase.UnitTests.Core
             return new ClusterContext(null, options);
         }
 
+        /// <summary>
+        /// A context with no polling that records each config it publishes.
+        /// </summary>
+        private protected static ClusterContext CreateContextThatRecordsConfigs(List<BucketConfig> published,
+            ICompressionAlgorithm compressionAlgorithm = null)
+        {
+            var configHandler = new Mock<IConfigHandler>();
+            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.EnableConfigPolling = false;
+            options.AddClusterService(configHandler.Object);
+            if (compressionAlgorithm is not null)
+            {
+                options.WithCompressionAlgorithm(compressionAlgorithm);
+            }
+
+            return new ClusterContext(null, options);
+        }
+
         private protected static Mock<IClusterNode> MockKvNode(IBucket owner, Action onFetch)
         {
             var node = new Mock<IClusterNode>();
@@ -52,28 +72,29 @@ namespace Couchbase.UnitTests.Core
             return node;
         }
 
-        private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool, string bucketName = null)
+        private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool,
+            string bucketName = null, string host = "localhost", ILogger<ClusterNode> logger = null)
         {
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
             connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(connectionPool);
 
-            return CreateClusterNode(context, connectionPoolFactory.Object, bucketName);
+            return CreateClusterNode(context, connectionPoolFactory.Object, bucketName, host, logger);
         }
 
         private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPoolFactory connectionPoolFactory,
-            string bucketName = null)
+            string bucketName = null, string host = "localhost", ILogger<ClusterNode> logger = null)
         {
             var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             return new ClusterNode(
                 context: context,
                 connectionPoolFactory: connectionPoolFactory,
-                logger: new Logger<ClusterNode>(loggerFactory),
+                logger: logger ?? new Logger<ClusterNode>(loggerFactory),
                 operationBuilderPool: new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 circuitBreaker: new CircuitBreaker(new FakeTimeProvider(), new CircuitBreakerConfiguration { Enabled = false }),
                 saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
                 redactor: new Redactor(RedactionLevel.None),
-                endPoint: new HostEndpointWithPort("localhost", 11210),
-                nodeAdapter: new NodeAdapter { Hostname = "localhost" },
+                endPoint: new HostEndpointWithPort(host, 11210),
+                nodeAdapter: new NodeAdapter { Hostname = host },
                 tracer: NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new Logger<KvConnectionInitializer>(loggerFactory),

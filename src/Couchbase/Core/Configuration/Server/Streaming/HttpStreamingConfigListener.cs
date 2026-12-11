@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.HTTP;
@@ -145,10 +144,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                     if (config != string.Empty)
                                     {
                                         _logger.LogDebug(LoggingEvents.ConfigEvent, config);
-                                        config = config.Replace("$HOST", node.EndPoint.Host);
-                                        var bucketConfig = JsonSerializer.Deserialize(config,
-                                            InternalSerializationContext.Default.BucketConfig)!;
-                                        _configHandler.Publish(bucketConfig);
+                                        _configHandler.Publish(ConfigParser.Parse(config, node.EndPoint.Host));
                                     }
 
                                     // on success, reset the exponential delay

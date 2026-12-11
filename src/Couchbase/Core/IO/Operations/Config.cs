@@ -109,8 +109,8 @@ namespace Couchbase.Core.IO.Operations
                     var offset = Header.BodyOffset;
                     var length = Header.TotalLength - Header.BodyOffset;
 
-                    bucketConfig = ConfigParser.Parse(buffer.Slice(offset, length), Header.DataType,
-                        OperationCompressor, Span, Transcoder, Flags, OpCode);
+                    bucketConfig = ConfigParser.Parse(buffer.Slice(offset, length), Header.DataType, EndPoint.Host,
+                        Transcoder, OperationCompressor, Span);
                 }
                 catch (Exception e)
                 {

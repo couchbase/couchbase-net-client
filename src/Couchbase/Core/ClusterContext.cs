@@ -7,6 +7,7 @@ using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.OrphanResponseReporting;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
+using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
@@ -69,9 +70,10 @@ namespace Couchbase.Core
             // Register this instance of ClusterContext
             options.AddClusterService(this);
 
-            ConfigPushHandler = new ConfigPushHandler(GlobalTranscoder, options, PublishConfig);
-
             ServiceProvider = options.BuildServiceProvider();
+
+            ConfigPushHandler = new ConfigPushHandler(GlobalTranscoder,
+                ServiceProvider.GetRequiredService<IOperationCompressor>(), options, PublishConfig);
 
             _logger = ServiceProvider.GetRequiredService<ILogger<ClusterContext>>();
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
