@@ -237,9 +237,6 @@ namespace Couchbase.Test.Common.Configuration
                 options.AddClusterService<IConnectionFactory, StreamConnectionFactory>(sp =>
                     new StreamConnectionFactory(server, options, sp.GetRequiredService<ILogger<MultiplexingConnection>>()));
             }
-            // The real bootstrapper polls on a timer and rebootstraps over the network when a bucket has errors.
-            options.AddClusterService<IBootstrapperFactory, IdleBootstrapper>(new IdleBootstrapper());
-
             // A scope reads the cluster for its search index manager.
             var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
             var handler = context.ServiceProvider.GetRequiredService<IConfigHandler>();
@@ -259,10 +256,10 @@ namespace Couchbase.Test.Common.Configuration
                     config.SetEffectiveNetworkResolution(options);
                     var seedAdapter = config.GetClusterNodes().First(n => n.IsKvNode);
                     var seed = nodeFactory.Create(HostEndpointWithPort.Create(seedAdapter, options), null);
-                    context.GlobalConfig = config;
-                    context.UpdateClusterCapsConfig(config, replace: true);
-                    context.UpdateClusterNodesConfig(config, replace: true);
-                    context.AddBootstrapNodesAsync(seed, CancellationToken.None).GetAwaiter().GetResult();
+                    context.Topology.GlobalConfig = config;
+                    context.Topology.UpdateClusterCapsConfig(config, replace: true);
+                    context.Topology.UpdateClusterNodesConfig(config, replace: true);
+                    context.Topology.AddBootstrapNodesAsync(seed, CancellationToken.None).GetAwaiter().GetResult();
                     handler.Subscribe(context);
                     // The other nodes connect in the background. Tests start from a cluster where each is connected.
                     WaitForClusterConnections(context);
@@ -676,6 +673,19 @@ namespace Couchbase.Test.Common.Configuration
             return _buckets[bucketName].ConfigUpdatedAsync(config);
         }
 
+        /// <summary>
+        /// Reloads the config of an open bucket from the KV nodes of the newest cluster config, as a DNS SRV rebootstrap
+        /// does for each bucket.
+        /// </summary>
+        public Task ReloadBucketAsync(string bucketName)
+        {
+            var config = Context.Topology.ClusterNodesConfig ?? Context.GlobalConfig;
+            var hosts = (config != null
+                ? config.GetBootstrapEndpoints(Options.EnableTls)
+                : Options.ConnectionStringValue!.GetBootstrapEndpoints(Options.EnableTls)).ToList();
+            return Context.Rebootstrapper.ReloadAsync(_buckets[bucketName], hosts);
+        }
+
         public BucketView Bucket(string name) => new(_buckets[name], Server);
 
         /// <summary>
@@ -937,6 +947,7 @@ namespace Couchbase.Test.Common.Configuration
                     : new ServerPoolFactory(server);
                 _inner = new ClusterNodeFactory(context, pools,
                     services.GetRequiredService<ILogger<ClusterNode>>(),
+                    services.GetRequiredService<ILogger<KvConnectionInitializer>>(),
                     services.GetRequiredService<ObjectPool<OperationBuilder>>(),
                     new NoSaslMechanismFactory(),
                     services.GetRequiredService<Redactor>(),
@@ -1053,13 +1064,16 @@ namespace Couchbase.Test.Common.Configuration
         private sealed class ByNodeKindPoolFactory(IConnectionPoolFactory clusterNodes, IConnectionPoolFactory bucketNodes)
             : IConnectionPoolFactory
         {
-            public IConnectionPool Create(ClusterNode clusterNode) =>
-                clusterNode.FixedBucketName is null ? clusterNodes.Create(clusterNode) : bucketNodes.Create(clusterNode);
+            public IConnectionPool Create(IConnectionInitializer connectionInitializer, string? bucketName) =>
+                bucketName is null
+                    ? clusterNodes.Create(connectionInitializer, bucketName)
+                    : bucketNodes.Create(connectionInitializer, bucketName);
         }
 
         private sealed class ServerPoolFactory(FakeClusterServer server) : IConnectionPoolFactory
         {
-            public IConnectionPool Create(ClusterNode clusterNode) => new ServerPool(clusterNode, server);
+            public IConnectionPool Create(IConnectionInitializer connectionInitializer, string? bucketName) =>
+                new ServerPool(connectionInitializer, bucketName, server);
         }
 
         /// <summary>
@@ -1092,12 +1106,13 @@ namespace Couchbase.Test.Common.Configuration
         /// <summary>
         /// A pool with one connection to the fake server. Like a real pool, it lets the node set up the connection.
         /// </summary>
-        private sealed class ServerPool(ClusterNode node, FakeClusterServer server) : IConnectionPool, IAsyncDisposable
+        private sealed class ServerPool(IConnectionInitializer initializer, string? fixedBucketName, FakeClusterServer server)
+            : IConnectionPool, IAsyncDisposable
         {
             private FakeClusterServer.Connection? _connection;
             private volatile bool _failed;
 
-            public HostEndpointWithPort EndPoint => node.EndPoint;
+            public HostEndpointWithPort EndPoint => initializer.EndPoint;
             public int Size => _connection is null ? 0 : 1;
             public int MinimumSize => 1;
             public int MaximumSize => 1;
@@ -1110,14 +1125,13 @@ namespace Couchbase.Test.Common.Configuration
             // that retry run in real mode.
             public async Task InitializeAsync(CancellationToken cancellationToken = default)
             {
-                var connection = server.Connect(node.EndPoint);
+                var connection = server.Connect(initializer.EndPoint);
                 try
                 {
-                    await ((IConnectionInitializer)node).InitializeConnectionAsync(connection, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (node.FixedBucketName is { } bucketName)
+                    await initializer.InitializeConnectionAsync(connection, cancellationToken).ConfigureAwait(false);
+                    if (fixedBucketName is { } bucketName)
                     {
-                        await ((IConnectionInitializer)node).SelectBucketAsync(connection, bucketName, cancellationToken)
+                        await initializer.SelectBucketAsync(connection, bucketName, cancellationToken)
                             .ConfigureAwait(false);
                     }
                 }
@@ -1194,21 +1208,6 @@ namespace Couchbase.Test.Common.Configuration
             {
                 Interlocked.Increment(ref _lookups);
                 return Task.FromResult<IEnumerable<HostEndpoint>>(Volatile.Read(ref _records));
-            }
-        }
-
-        private sealed class IdleBootstrapper : IBootstrapperFactory, IBootstrapper
-        {
-            public TimeSpan SleepDuration { get; set; }
-
-            public IBootstrapper Create(TimeSpan sleepDuration) => this;
-
-            public void Start(IBootstrappable subject)
-            {
-            }
-
-            public void Dispose()
-            {
             }
         }
 
