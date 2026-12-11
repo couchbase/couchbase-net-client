@@ -74,7 +74,7 @@ namespace Couchbase.Core
         /// <summary>
         /// Keeps <see cref="CurrentConfig"/> up to date over KV, or null when the bucket gets its config another way.
         /// </summary>
-        internal virtual ConfigRefresher? Refresher => null;
+        internal virtual BucketConfigRefresher? Refresher => null;
 
         /// <summary>
         /// The current config and its key mapper. Read it once when one decision needs both.

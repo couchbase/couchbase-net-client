@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -19,13 +20,20 @@ internal sealed class BucketConfigRefresher : ConfigRefresher
     internal static readonly TimeSpan RebalancePollInterval = TimeSpan.FromSeconds(1);
 
     private readonly BucketBase _bucket;
+    private readonly byte[] _utf8Name;
 
     public BucketConfigRefresher(BucketBase bucket, IConfigHandler configHandler, ILogger logger, Redactor redactor,
         TimeProvider timeProvider)
         : base(bucket.Context, configHandler, logger, redactor, timeProvider)
     {
         _bucket = bucket;
+        _utf8Name = Encoding.UTF8.GetBytes(bucket.Name);
     }
+
+    /// <summary>
+    /// Whether this refresher keeps the config of the bucket with the UTF-8 name <paramref name="bucketName"/>.
+    /// </summary>
+    public bool IsFor(ReadOnlySpan<byte> bucketName) => bucketName.SequenceEqual(_utf8Name);
 
     protected override string Name => _bucket.Name;
 

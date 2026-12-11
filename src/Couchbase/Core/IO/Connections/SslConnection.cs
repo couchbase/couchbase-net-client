@@ -88,10 +88,10 @@ namespace Couchbase.Core.IO.Connections
 
         public string LocalHost => _multiplexingConnection.LocalHost;
 
-        public Action<SlicedMemoryOwner<byte>>? OnClusterMapChangeNotification
+        public Action<ReadOnlyMemory<byte>>? OnServerRequest
         {
-            get => _multiplexingConnection.OnClusterMapChangeNotification;
-            set => _multiplexingConnection.OnClusterMapChangeNotification = value;
+            get => _multiplexingConnection.OnServerRequest;
+            set => _multiplexingConnection.OnServerRequest = value;
         }
 
         /// <inheritdoc />

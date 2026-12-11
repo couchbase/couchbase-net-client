@@ -173,7 +173,6 @@ namespace Couchbase.UnitTests.Core.IO.Operations
         {
             string[] expected =
             [
-                "ClusterMapChangeNotification", // a server push, no document key
                 "Config",                       // cluster map request
                 "GetCid",                       // the key is a collection name - this resolves CIDs
                 "GetErrorMap",                  // writes no key
