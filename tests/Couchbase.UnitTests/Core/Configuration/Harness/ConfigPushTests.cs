@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Test.Common.Configuration;
 using Xunit;
 using static Couchbase.UnitTests.Core.Configuration.Harness.ConfigHandlingBugTests;
@@ -72,10 +73,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
         }
 
+        // A server from 7.6 on grants only the brief push when the SDK asks for both, so the full push needs an older server.
         [Fact]
         public async Task FullPush_AppliesMap()
         {
-            await using var harness = ConfigHarness.Create(GlobalMap());
+            await using var harness = ConfigHarness.Create(GlobalMap(), release: ServerRelease.Before76);
             var bucket = await harness.OpenBucketAsync(BucketMap());
             harness.Server.ClearFetches();
 
@@ -87,6 +89,27 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
             Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
             Assert.Equal([Node0, Node1], harness.Bucket(BucketName).Nodes);
+        }
+
+        // A server before 7.6 grants no brief push, so the SDK polls the bucket and finds a map that came with no push.
+        [Fact]
+        public async Task ServerBefore76_GetsConfigByPoll()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), pollInterval: PollInterval, release: ServerRelease.Before76);
+            await harness.StartPollingAsync();
+            await harness.OpenBucketAsync(BucketMap());
+            harness.Server.ClearFetches();
+            harness.Server.SetMap(BucketMap(11).VBuckets(1024, replicas: 2));
+
+            Assert.True(await harness.AdvanceUntilAsync(() => harness.Bucket(BucketName).Version == Rev(11), PollPasses(2))
+                .WaitAsync(Timeout));
+            await harness.DrainAsync();
+
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            Assert.Contains(BucketFetches(harness), f => f.Served == Rev(11));
+            // The server did not grant the fetch with a known version, so no fetch sends one.
+            Assert.All(harness.Server.Fetches, f => Assert.Null(f.KnownVersion));
+            Assert.All(harness.Server.Hellos, h => Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotificationBrief, h.Granted));
         }
 
         [Fact]

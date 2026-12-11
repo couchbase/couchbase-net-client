@@ -196,10 +196,11 @@ namespace Couchbase.Test.Common.Configuration
         /// DNS SRV returns the connection string hosts as records, so the connection string is a DNS SRV one. Else DNS
         /// SRV returns no record. <see cref="DnsSrvLookups"/> counts the lookups in both cases.
         /// </param>
+        /// <param name="release">The server release that <see cref="Server"/> plays.</param>
         public static ConfigHarness Create(ClusterMapBuilder globalMap, Action<ClusterOptions>? configure = null,
             TimeSpan? pollInterval = null, TimeProvider? clock = null, ConnectionMode mode = ConnectionMode.Fake,
             NetworkOptions? network = null, BootstrapMode bootstrap = BootstrapMode.Harness,
-            Action<FakeClusterServer>? prepare = null, bool dnsSrv = false)
+            Action<FakeClusterServer>? prepare = null, bool dnsSrv = false, ServerRelease release = ServerRelease.Current)
         {
             if (network is not null && mode != ConnectionMode.Real)
             {
@@ -227,6 +228,7 @@ namespace Couchbase.Test.Common.Configuration
 
             var server = mode == ConnectionMode.Real ? new FakeClusterServer(network ?? new NetworkOptions()) : new FakeClusterServer();
             server.Tls = options.EffectiveEnableTls;
+            server.Release = release;
             server.SetMap(globalMap);
             prepare?.Invoke(server);
             var nodeFactory = new NodeFactory(server, mode);
