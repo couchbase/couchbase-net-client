@@ -363,6 +363,50 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             GC.KeepAlive(live);
         }
 
+        // NCBC-4447. The RFC 0084 latency starts at the write, so a send marks the operation as dispatched only once it
+        // has the write lock, not while it waits for it.
+        [Fact]
+        public async Task SendAsync_WaitingForTheWriteLock_MarksDispatchedOnlyWhenItWrites()
+        {
+            using var stream = new GatedWriteStream();
+            var conn = CreateConnection(stream);
+            var first = new Mock<IOperation>();
+            first.SetupGet(op => op.Opaque).Returns(1u);
+            var second = new Mock<IOperation>();
+            second.SetupGet(op => op.Opaque).Returns(2u);
+
+            var writing = conn.SendAsync(new byte[24], first.Object).AsTask();
+            await stream.WriteStarted;
+            var waiting = conn.SendAsync(new byte[24], second.Object).AsTask();
+
+            first.Verify(op => op.MarkDispatched(), Times.Once);
+            second.Verify(op => op.MarkDispatched(), Times.Never);
+
+            stream.ReleaseWrites();
+            await Task.WhenAll(writing, waiting);
+
+            second.Verify(op => op.MarkDispatched(), Times.Once);
+        }
+
+        // A send that gives up while it waits for an in-flight slot was never written, so it is never dispatched.
+        [Fact]
+        public async Task SendAsync_CanceledWhileWaitingForASlot_IsNotMarkedDispatched()
+        {
+            using var stream = new BlockingStream();
+            var conn = new MultiplexingConnection(stream, 1, new IPEndPoint(0, 0), new IPEndPoint(0, 0),
+                new Logger<MultiplexingConnection>(new LoggerFactory()));
+            await conn.SendAsync(new byte[24], Mock.Of<IOperation>(op => op.Opaque == 1));
+            var waitingOp = new Mock<IOperation>();
+            waitingOp.SetupGet(op => op.Opaque).Returns(2u);
+            using var cts = new CancellationTokenSource();
+            var waiting = conn.SendAsync(new byte[24], waitingOp.Object, cts.Token).AsTask();
+
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+            waitingOp.Verify(op => op.MarkDispatched(), Times.Never);
+        }
+
         private static MultiplexingConnection CreateConnection(Stream stream) =>
             new(stream, 8, new IPEndPoint(0, 0), new IPEndPoint(0, 0),
                 new Logger<MultiplexingConnection>(new LoggerFactory()));

@@ -52,16 +52,17 @@ namespace Couchbase.UnitTests.Core
             return node;
         }
 
-        private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool, string bucketName = null)
+        private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool, string bucketName = null,
+            string hostname = "localhost")
         {
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
             connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(connectionPool);
 
-            return CreateClusterNode(context, connectionPoolFactory.Object, bucketName);
+            return CreateClusterNode(context, connectionPoolFactory.Object, bucketName, hostname);
         }
 
         private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPoolFactory connectionPoolFactory,
-            string bucketName = null)
+            string bucketName = null, string hostname = "localhost")
         {
             var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             return new ClusterNode(
@@ -72,8 +73,8 @@ namespace Couchbase.UnitTests.Core
                 circuitBreaker: new CircuitBreaker(new FakeTimeProvider(), new CircuitBreakerConfiguration { Enabled = false }),
                 saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
                 redactor: new Redactor(RedactionLevel.None),
-                endPoint: new HostEndpointWithPort("localhost", 11210),
-                nodeAdapter: new NodeAdapter { Hostname = "localhost" },
+                endPoint: new HostEndpointWithPort(hostname, 11210),
+                nodeAdapter: new NodeAdapter { Hostname = hostname },
                 tracer: NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new Logger<KvConnectionInitializer>(loggerFactory),

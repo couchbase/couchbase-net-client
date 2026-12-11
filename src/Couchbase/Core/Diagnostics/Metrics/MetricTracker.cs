@@ -419,6 +419,13 @@ namespace Couchbase.Core.Diagnostics.Metrics
                 => Volatile.Write(ref _collector, null);
 
             /// <summary>
+            /// Unregister <paramref name="collector"/>, if it is still the current AppTelemetryCollector. A collector
+            /// that ends late does not remove one registered after it.
+            /// </summary>
+            internal static void Unregister(IAppTelemetryCollector collector)
+                => Interlocked.CompareExchange(ref _collector, null, collector);
+
+            /// <summary>
             /// Tracks an operation for AppTelemetry reporting.
             /// Calls directly through to the registered collector with typed values,
             /// avoiding TagList allocations and enum serialization overhead.

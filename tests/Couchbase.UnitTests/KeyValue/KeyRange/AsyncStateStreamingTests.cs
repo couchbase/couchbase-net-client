@@ -127,6 +127,38 @@ public class AsyncStateStreamingTests
         }
     }
 
+    // NCBC-4447. The latency of a scan continue ends at its first response, when the state reads it and before the
+    // observer gets it. The later responses of the stream do not move the time.
+    [Fact]
+    public async Task RangeScanContinue_DispatchLatency_EndsAtTheFirstResponse()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var op = PrepRangeScanContinueResponse(ResponseStatus.Success, out var state, out var first);
+        var last = CannedResponse(ResponseStatus.RangeScanComplete);
+        op.BeginAttempt(clock);
+        op.MarkDispatched();
+
+        clock.Advance(TimeSpan.FromMilliseconds(5));
+        Assert.False(state.Complete(first));
+        clock.Advance(TimeSpan.FromMilliseconds(100));
+        Assert.True(state.Complete(last));
+
+        Assert.Equal(TimeSpan.FromMilliseconds(5), op.DispatchLatency);
+
+        // Let the completion finish before the test ends. Parsing the canned body is not under test. A missed
+        // completion hangs the test, and CI's --blame-hang reports it.
+        var completion = op.Completed.AsTask();
+        _ = await Record.ExceptionAsync(() => completion);
+        Assert.True(completion.IsCompleted, "The scan continue did not complete.");
+    }
+
+    private FakeMemoryOwner<byte> CannedResponse(ResponseStatus statusCode)
+    {
+        var mem = new FakeMemoryOwner<byte>(Convert.FromBase64String(_rangeScanKeyNotFoundResponse));
+        Couchbase.Core.IO.Converters.ByteConverter.FromInt16((Int16)statusCode, mem.Memory.Slice(HeaderOffsets.Status).Span);
+        return mem;
+    }
+
     private RangeScanContinue PrepRangeScanContinueResponse(ResponseStatus statusCode,
         out AsyncStateStreaming asyncStreamingState, out FakeMemoryOwner<byte> fakeMem)
     {

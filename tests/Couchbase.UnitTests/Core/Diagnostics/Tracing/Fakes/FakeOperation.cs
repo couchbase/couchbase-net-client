@@ -99,6 +99,20 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
             throw new NotImplementedException();
         }
 
+        public void BeginAttempt(TimeProvider? dispatchClock)
+        {
+        }
+
+        public void MarkDispatched()
+        {
+        }
+
+        public void MarkResponseReceived()
+        {
+        }
+
+        public TimeSpan? DispatchLatency => null;
+
         public SlicedMemoryOwner<byte> ExtractBody()
         {
             throw new NotImplementedException();

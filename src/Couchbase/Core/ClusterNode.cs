@@ -36,6 +36,7 @@ namespace Couchbase.Core
     {
         private readonly Guid _id = Guid.NewGuid();
         private readonly ClusterContext _context;
+        private readonly TimeProvider _timeProvider;
         private readonly ILogger<ClusterNode> _logger;
         private readonly Redactor _redactor;
         private readonly IRequestTracer _tracer;
@@ -63,6 +64,7 @@ namespace Couchbase.Core
             ILogger<KvConnectionInitializer> connectionInitializerLogger, string bucketName = null)
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
+            _timeProvider = TimeProviderOf(context);
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _circuitBreaker = circuitBreaker ?? throw new ArgumentException(nameof(circuitBreaker));
             _operationBuilderPool =
@@ -108,6 +110,7 @@ namespace Couchbase.Core
         public ClusterNode(ClusterContext context, ObjectPool<OperationBuilder> operationBuilderPool, ICircuitBreaker circuitBreaker, IOperationConfigurator operationConfigurator, ILogger<ClusterNode> logger = null)
         {
             _context = context;
+            _timeProvider = TimeProviderOf(context);
             _operationBuilderPool = operationBuilderPool;
             _circuitBreaker = circuitBreaker;
             _operationConfigurator = operationConfigurator;
@@ -579,22 +582,25 @@ namespace Couchbase.Core
         private async Task<ResponseStatus> ExecuteOp(Func<IOperation, object, CancellationToken, Task> sender, IOperation op, object state, CancellationTokenPair tokenPair = default)
         {
             LogKvExecutingOperation(op.OpCode, _redactor.SystemData(EndPoint), _redactor.OperationKey(op), op.Opaque, EffectiveConfigVersion(op));
-            var operationStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationLatency;
             var appTelemetryRequestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(op);
 
+            // Only time the ops that App Telemetry records, so the others read no clock.
+            op.BeginAttempt(appTelemetryRequestType is null ? null : _timeProvider);
             try
             {
-                operationStopwatch.Restart();
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)
                 await sender(op, state, tokenPair).ConfigureAwait(false);
-                operationLatency = operationStopwatch.Elapsed;
 
                 ResponseStatus status;
                 using (new OperationCancellationRegistration(op, tokenPair))
                 {
                     status = await op.Completed.ConfigureAwait(false);
                 }
+
+                // RFC 0084: the latency of the attempt, from the write to the response, as in the Java SDK. It is null
+                // when no response came, for example on a transport failure.
+                operationLatency = op.DispatchLatency;
 
                 MetricTracker.KeyValue.TrackResponseStatus(op.OpCode, status);
 
@@ -680,8 +686,7 @@ namespace Couchbase.Core
             }
             catch (OperationCanceledException ex)
             {
-                //Recording operation time if it failed
-                operationLatency = operationStopwatch.Elapsed;
+                operationLatency = op.DispatchLatency;
 
                 // Timeout handling logic is also in RetryOrchestrator, however this method can also be reached without
                 // passing through RetryOrchestrator for cases like diagnostics or bootstrapping. Therefore, we need the logic
@@ -754,6 +759,9 @@ namespace Couchbase.Core
         }
 
         #endregion
+
+        private static TimeProvider TimeProviderOf(ClusterContext context) =>
+            context?.ServiceProvider?.GetService<TimeProvider>() ?? TimeProvider.System;
 
         #region IKvHandshakeNode
 

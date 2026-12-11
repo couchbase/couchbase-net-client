@@ -35,6 +35,20 @@ namespace Couchbase.UnitTests.Utils
             _tcs.TrySetResult(status);
         }
 
+        public void BeginAttempt(TimeProvider dispatchClock)
+        {
+        }
+
+        public void MarkDispatched()
+        {
+        }
+
+        public void MarkResponseReceived()
+        {
+        }
+
+        public TimeSpan? DispatchLatency => null;
+
         public bool TrySetCanceled(CancellationToken cancellationToken = default)
         {
             return _tcs.TrySetCanceled(cancellationToken);
