@@ -38,12 +38,10 @@ namespace Couchbase.Core.IO.Authentication
                 Key = MechanismType.GetDescription()!,
                 Content = GetAuthData(_username, _password),
                 Opaque = SequenceGenerator.GetNext(),
-                Span = rootSpan,
-                Timeout = Timeout
+                Span = rootSpan
             };
             OperationConfigurator.Configure(op, SaslOptions.Instance);
 
-            using var ctp = CancellationTokenPairSource.FromTimeout(Timeout, cancellationToken);
             await SendAsync(op, connection, cancellationToken).ConfigureAwait(false);
         }
 

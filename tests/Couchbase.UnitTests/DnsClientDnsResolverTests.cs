@@ -95,6 +95,40 @@ namespace Couchbase.UnitTests
 
         #region GetDnsSrvEntriesAsync
 
+        // NCBC-4448. A stalled lookup must not hold a connect attempt past its deadline.
+        [Fact]
+        public async Task GetIpAddressAsync_LookupNeverAnswers_StopsWaitingWhenTheTokenFires()
+        {
+            var lookup = new TaskCompletionSource<IPAddress[]>();
+            var mockDotNetDnsClient = new Mock<IDotNetDnsClient>();
+            mockDotNetDnsClient.Setup(m => m.GetHostAddressesAsync("node1")).Returns(lookup.Task);
+            var resolver = new DnsClientDnsResolver(new Mock<ILookupClient>().Object, mockDotNetDnsClient.Object,
+                new Mock<ILogger<DnsClientDnsResolver>>().Object);
+            using var cts = new CancellationTokenSource();
+
+            var resolving = resolver.GetIpAddressAsync("node1", cts.Token);
+            Assert.False(resolving.IsCompleted);
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resolving);
+        }
+
+        [Fact]
+        public async Task GetIpAddressAsync_LookupAnswers_ReturnsTheAddress()
+        {
+            var lookup = new TaskCompletionSource<IPAddress[]>();
+            var mockDotNetDnsClient = new Mock<IDotNetDnsClient>();
+            mockDotNetDnsClient.Setup(m => m.GetHostAddressesAsync("node1")).Returns(lookup.Task);
+            var resolver = new DnsClientDnsResolver(new Mock<ILookupClient>().Object, mockDotNetDnsClient.Object,
+                new Mock<ILogger<DnsClientDnsResolver>>().Object);
+            using var cts = new CancellationTokenSource();
+
+            var resolving = resolver.GetIpAddressAsync("node1", cts.Token);
+            lookup.SetResult([IPAddress.Parse("10.0.0.1")]);
+
+            Assert.Equal(IPAddress.Parse("10.0.0.1"), await resolving);
+        }
+
         [Fact]
         public async Task GetDnsSrvEntriesAsync_QueryErrors_ReturnsNoUris()
         {

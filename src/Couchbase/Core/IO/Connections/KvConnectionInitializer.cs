@@ -36,6 +36,7 @@ namespace Couchbase.Core.IO.Connections
         private readonly IRequestTracer _tracer;
         private readonly ILogger<KvConnectionInitializer> _logger;
         private readonly Redactor _redactor;
+        private readonly Func<TimeProvider> _getTimeProvider;
 
         // 1 while the node refuses the bucket, so the refusal is logged at error once per outage.
         private int _bucketRefused;
@@ -44,7 +45,7 @@ namespace Couchbase.Core.IO.Connections
             ITypeTranscoder transcoder, Func<ICompressionAlgorithm> getCompressionAlgorithm,
             ObjectPool<OperationBuilder> operationBuilderPool,
             ISaslMechanismFactory saslMechanismFactory, IRequestTracer tracer, ILogger<KvConnectionInitializer> logger,
-            Redactor redactor)
+            Redactor redactor, Func<TimeProvider> getTimeProvider)
         {
             _node = node;
             _clusterOptions = clusterOptions;
@@ -55,6 +56,7 @@ namespace Couchbase.Core.IO.Connections
             _tracer = tracer;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _redactor = redactor;
+            _getTimeProvider = getTimeProvider;
         }
 
         /// <inheritdoc />
@@ -75,7 +77,7 @@ namespace Couchbase.Core.IO.Connections
                 _node.ExecuteOp,
                 static (_, op, _) => new ErrorMap(op.GetValue()),
                 _redactor,
-                _clusterOptions.KvTimeout,
+                _clusterOptions.KvConnectTimeout,
                 cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -98,7 +100,7 @@ namespace Couchbase.Core.IO.Connections
                 // The list comes from a server that has not proved who it is, and error messages quote it.
                 static (_, op, _) => SaslMechanismBase.SafeServerReply(op.GetValue()),
                 _redactor,
-                _clusterOptions.KvTimeout,
+                _clusterOptions.KvConnectTimeout,
                 cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -184,7 +186,7 @@ namespace Couchbase.Core.IO.Connections
                     return op.GetValue();
                 },
                 _redactor,
-                _clusterOptions.KvTimeout,
+                _clusterOptions.KvConnectTimeout,
                 cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -200,7 +202,11 @@ namespace Couchbase.Core.IO.Connections
             LogConnectionInitialization(_redactor.SystemData(_node.EndPoint));
             using var rootSpan = _tracer.KvRootSpan("initialize_connection");
 
-            using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout, cancellationToken))
+            // The pool gives the whole connect attempt one KvConnectTimeout deadline through cancellationToken
+            // (RFC 0059), so each step can use the time that remains. The step limits below only bound a call made
+            // outside a pool.
+            using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvConnectTimeout,
+                       cancellationToken))
             {
                 var serverFeatureList = await Hello(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
                 connection.ServerFeatures = serverFeatureList != null
@@ -213,7 +219,8 @@ namespace Couchbase.Core.IO.Connections
                 #endif
             }
 
-            using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout, cancellationToken))
+            using (var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvConnectTimeout,
+                       cancellationToken))
             {
                 _node.ErrorMap = await GetErrorMap(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
             }
@@ -240,7 +247,8 @@ namespace Couchbase.Core.IO.Connections
             // Decided from the connection itself, as the SASL mechanism factory does, so the two agree.
             if (!connection.IsSecure)
             {
-                using var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvTimeout, cancellationToken);
+                using var ctp = CancellationTokenPairSource.FromTimeout(_clusterOptions.KvConnectTimeout,
+                    cancellationToken);
                 connection.SupportedSaslMechanisms =
                     await GetSaslMechanisms(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
             }
@@ -283,7 +291,7 @@ namespace Couchbase.Core.IO.Connections
                         return (object) null; // We don't need the return value
                     },
                     _redactor,
-                    _clusterOptions.KvTimeout,
+                    _clusterOptions.KvConnectTimeout,
                     cancellationToken)
                     .ConfigureAwait(false);
 
@@ -315,15 +323,20 @@ namespace Couchbase.Core.IO.Connections
             {
                 LogReauthenticatingConnection(connection.ContextId, _redactor.SystemData(_node.EndPoint));
 
-                await authenticator.AuthenticateKvConnectionAsync(
-                    connection,
-                    _saslMechanismFactory,
-                    cancellationToken
-                ).ConfigureAwait(false);
+                // Reauthentication is a request on an open connection, so KvTimeout bounds it, on the cluster clock.
+                using (var ctp = CancellationTokenPairSource.FromTimeout(_getTimeProvider(),
+                           _clusterOptions.KvTimeout, cancellationToken))
+                {
+                    await authenticator.AuthenticateKvConnectionAsync(
+                        connection,
+                        _saslMechanismFactory,
+                        ctp.TokenPair
+                    ).ConfigureAwait(false);
+                }
 
                 LogReauthenticationSucceeded(connection.ContextId, _redactor.SystemData(_node.EndPoint));
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // Re-auth was cancelled, don't dispose the connection
                 throw;

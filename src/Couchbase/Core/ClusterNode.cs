@@ -96,7 +96,8 @@ namespace Couchbase.Core
 
             _connectionInitializer = new KvConnectionInitializer(this, context.ClusterOptions, context.GlobalTranscoder,
                 () => context.ServiceProvider.GetRequiredService<ICompressionAlgorithm>(), _operationBuilderPool,
-                saslMechanismFactory, _tracer, connectionInitializerLogger, _redactor);
+                saslMechanismFactory, _tracer, connectionInitializerLogger, _redactor,
+                () => context.ServiceProvider.GetRequiredService<TimeProvider>());
             ConnectionPool = connectionPoolFactory.Create(_connectionInitializer, FixedBucketName);
 
             if (nodeAdapter != null)

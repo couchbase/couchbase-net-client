@@ -18,6 +18,7 @@ using Couchbase.Test.Common.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.ObjectPool;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 using Xunit.Abstractions;
@@ -193,6 +194,51 @@ public class ClusterNodeReauthenticationTests
         mockConnection.Verify(c => c.CloseAsync(It.Is<TimeSpan>(ts => ts > TimeSpan.Zero)), Times.Once);
         // Verify Dispose was not called directly
         mockConnection.Verify(c => c.Dispose(), Times.Never);
+    }
+
+    /// <summary>
+    /// NCBC-4448. SASL has no fixed timeout of its own, so KvTimeout bounds the reauthentication of an open
+    /// connection. A reauthentication that gets no reply closes the connection, as a failed one does.
+    /// </summary>
+    [Fact]
+    public async Task ReauthenticateKvConnectionsAsync_NoReply_ClosesTheConnectionAfterKvTimeout()
+    {
+        var mockConnection = CreateMockConnection(1);
+        var mockConnectionPool = new Mock<IConnectionPool>();
+        mockConnectionPool.Setup(p => p.GetConnections()).Returns(new[] { mockConnection.Object });
+        mockConnectionPool.SetupGet(p => p.Size).Returns(1);
+        SetupPoolRefillDefaults(mockConnectionPool);
+
+        var mockSaslMechanismFactory = new Mock<ISaslMechanismFactory>();
+        var mockMechanism = new Mock<ISaslMechanism>();
+        var authStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mockMechanism
+            .Setup(m => m.AuthenticateAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()))
+            .Returns((IConnection _, CancellationToken token) =>
+            {
+                authStarted.TrySetResult(true);
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            });
+        mockSaslMechanismFactory
+            .Setup(f => f.CreateOAuthBearerMechanism(It.IsAny<string>()))
+            .Returns(mockMechanism.Object);
+
+        // Longer than the wait below, so only the fake clock can end it.
+        var kvTimeout = TimeSpan.FromSeconds(30);
+        var clock = new FakeTimeProvider();
+        var clusterNode = CreateClusterNode(mockConnectionPool.Object, mockSaslMechanismFactory.Object,
+            new JwtAuthenticator("test-jwt-token"), kvTimeout: kvTimeout, clock: clock);
+
+        var reauthentication = clusterNode.ReauthenticateKvConnectionsAsync();
+        await authStarted.Task;
+
+        clock.Advance(kvTimeout - TimeSpan.FromTicks(1));
+        mockConnection.Verify(c => c.CloseAsync(It.IsAny<TimeSpan>()), Times.Never);
+
+        clock.Advance(TimeSpan.FromTicks(1));
+        await reauthentication;
+
+        mockConnection.Verify(c => c.CloseAsync(It.Is<TimeSpan>(ts => ts > TimeSpan.Zero)), Times.Once);
     }
 
     /// <summary>
@@ -449,11 +495,21 @@ public class ClusterNodeReauthenticationTests
     private ClusterNode CreateClusterNode(
         IConnectionPool connectionPool,
         ISaslMechanismFactory saslMechanismFactory,
-        IAuthenticator authenticator)
+        IAuthenticator authenticator,
+        TimeSpan? kvTimeout = null,
+        TimeProvider clock = null)
     {
         var clusterOptions = new ClusterOptions()
             .WithConnectionString("couchbases://localhost");
         clusterOptions.Authenticator = authenticator;
+        if (kvTimeout is { } timeout)
+        {
+            clusterOptions.KvTimeout = timeout;
+        }
+        if (clock is not null)
+        {
+            clusterOptions.AddClusterService<TimeProvider>(clock);
+        }
 
         var context = new ClusterContext(null, clusterOptions);
         var pool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy());
