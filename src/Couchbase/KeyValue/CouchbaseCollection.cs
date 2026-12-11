@@ -40,7 +40,6 @@ namespace Couchbase.KeyValue
         internal const uint DefaultCollectionId = 0;
         private const string NoPreferredServerGroupMessage = "No preferred Server group was set in the ClusterOptions.";
         private readonly string? _preferredServerGroup;
-        private readonly bool _rangeScanSupported;
         private readonly BucketBase _bucket;
         private readonly ILogger<GetResult> _getLogger;
         private readonly IOperationConfigurator _operationConfigurator;
@@ -85,18 +84,8 @@ namespace Couchbase.KeyValue
             _fallbackTypeSerializerProvider = fallbackTypeSerializerProvider ?? throw new ArgumentNullException(nameof(fallbackTypeSerializerProvider));
 
             IsDefaultCollection = scope.IsDefaultScope && name == DefaultCollectionName;
-            if (_bucket.CurrentConfig != null)
-            {
-                if (_bucket.CurrentConfig.BucketCapabilities.Contains(BucketCapabilities.RANGE_SCAN)) _rangeScanSupported = true;
-            }
             _preferredServerGroup = _bucket.Context.ClusterOptions.PreferredServerGroup;
             _lazyQueryIndexManagerFactory = new LazyService<ICollectionQueryIndexManagerFactory>(serviceProvider);
-
-            if (_bucket is CouchbaseBucket couchBucket)
-            {
-                SubdocAccessDeleted = couchBucket.CurrentConfig?.BucketCapabilities.Contains(BucketCapabilities
-                    .SUBDOC_ACCESS_DELETED) == true;
-            }
         }
 
         internal Redactor Redactor { get; }
@@ -122,7 +111,7 @@ namespace Couchbase.KeyValue
         public bool IsDefaultCollection { get; }
 
         /// <inheritdoc />
-        public bool SubdocAccessDeleted { get; }
+        public bool SubdocAccessDeleted => _bucket.HasCap(BucketCapabilities.SUBDOC_ACCESS_DELETED);
 
         #region KV Range Scan
 
@@ -134,7 +123,7 @@ namespace Couchbase.KeyValue
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             //fail-fast if the server doesn't support range scans
-            if (!_rangeScanSupported)
+            if (!_bucket.HasCap(BucketCapabilities.RANGE_SCAN))
             {
                 throw new FeatureNotAvailableException(
                     "This Cluster version does not support the scan operation (Only supported with Couchbase Server 7.6 and later).");
@@ -940,7 +929,7 @@ namespace Couchbase.KeyValue
 
             if (options.CreateAsDeletedValue)
             {
-                if (!_bucket.CurrentConfig?.BucketCapabilities.Contains(BucketCapabilities.CREATE_AS_DELETED) == true)
+                if (_bucket.CurrentConfig?.HasBucketCap(BucketCapabilities.CREATE_AS_DELETED) == false)
                     throw new FeatureNotAvailableException(nameof(BucketCapabilities.CREATE_AS_DELETED));
 
                 docFlags |= SubdocDocFlags.CreateAsDeleted;
@@ -948,7 +937,7 @@ namespace Couchbase.KeyValue
             if (options.ReviveDocumentValue)
             {
                 // We insist on AccessDeleted being set whenever we set ReviveDocument.
-                if (!_bucket.CurrentConfig?.BucketCapabilities.Contains(BucketCapabilities.SUBDOC_REVIVE_DOCUMENT) == true)
+                if (_bucket.CurrentConfig?.HasBucketCap(BucketCapabilities.SUBDOC_REVIVE_DOCUMENT) == false)
                     throw new FeatureNotAvailableException(nameof(BucketCapabilities.SUBDOC_REVIVE_DOCUMENT));
                 docFlags |= SubdocDocFlags.ReviveDocument | SubdocDocFlags.AccessDeleted;
             }

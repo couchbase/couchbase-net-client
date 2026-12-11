@@ -88,7 +88,7 @@ namespace Couchbase
         /// </summary>
         /// <remarks>Volatile</remarks>
         public override ICouchbaseCollectionManager Collections =>
-            _collectionManager ??= _collectionManagerLazy.GetValueOrThrow().Create(Name, this.CurrentConfig);
+            _collectionManager ??= _collectionManagerLazy.GetValueOrThrow().Create(this);
 
         public override async Task ConfigUpdatedAsync(BucketConfig newConfig)
         {

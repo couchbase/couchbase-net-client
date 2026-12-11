@@ -1,4 +1,4 @@
-using Couchbase.Core.Configuration.Server;
+using Couchbase.Core;
 
 namespace Couchbase.Management.Collections
 {
@@ -10,9 +10,8 @@ namespace Couchbase.Management.Collections
         /// <summary>
         /// Creates an <see cref="ICouchbaseCollectionManager"/> for a given bucket.
         /// </summary>
-        /// <param name="bucketName">Name of the bucket.</param>
-        /// <param name="bucketConfig">The bucket's config.</param>
+        /// <param name="bucket">The bucket.</param>
         /// <returns>The <see cref="ICouchbaseCollectionManager"/>.</returns>
-        public ICouchbaseCollectionManager Create(string bucketName, BucketConfig bucketConfig);
+        public ICouchbaseCollectionManager Create(BucketBase bucket);
     }
 }
