@@ -8,6 +8,8 @@ using System.Text.RegularExpressions;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Test.Common.Configuration;
+using Couchbase.UnitTests.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Couchbase.UnitTests.Core.Configuration.Harness
@@ -150,6 +152,60 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             foreach (var network in networks)
             {
                 Assert.Equal(SdkView(Encoding.UTF8.GetBytes(expected.Json), network), SdkView(built, network));
+            }
+        }
+
+        public static TheoryData<string, string> CapellaExamples()
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var name in new[] { ClusterProfile.CapellaPublic, ClusterProfile.CapellaPrivateLink })
+            {
+                foreach (var example in ClusterProfile.Load(name).Examples) data.Add(name, example.FileName);
+            }
+            return data;
+        }
+
+        /// <summary>
+        /// The network pick on each captured Capella map, with the connection string that a client of that setup uses.
+        /// A public client connects to the node host names and stays on the default network. A Private Link client
+        /// connects to the endpoint host with no port. Every node lists that host as its external address, so the client
+        /// picks the external network. Both picks are the ones the SDK made before the pick compared seeds.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(CapellaExamples))]
+        public void CapellaExample_WithTheConnectionStringOfTheSetup_PicksTheNetworkOfTheSetup(string profile, string example)
+        {
+            var json = ClusterProfile.Load(profile).Example(example).Json;
+            var raw = JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig)!;
+            var defaultHosts = raw.NodesExt.Select(n => n.Hostname).ToList();
+            var privateLink = profile == ClusterProfile.CapellaPrivateLink;
+            var endpointHost = privateLink
+                ? Assert.Single(raw.NodesExt.Select(n => n.AlternateAddresses[NetworkResolution.External].Hostname).Distinct())
+                : null;
+            var options = new ClusterOptions
+            {
+                ConnectionString = privateLink ? $"couchbases://{endpointHost}" : $"couchbases://{string.Join(",", defaultHosts)}"
+            };
+            var selector = new NetworkSelector(options, NullLogger<NetworkSelector>.Instance, TestRedactor.None);
+
+            // The origin host only replaces $HOST, which the captures do not hold.
+            var config = ConfigParser.Parse(json, defaultHosts[0], selector);
+
+            var expected = privateLink ? NetworkResolution.External : NetworkResolution.Default;
+            Assert.NotNull(config);
+            Assert.Equal(expected, selector.Selected);
+            Assert.Equal(expected, config.NetworkResolution);
+            var nodes = config.GetNodes();
+            var defaultNodes = ConfigParser.Parse(json, defaultHosts[0], TestNetworkSelector.Create())!.GetNodes();
+            Assert.Equal(defaultNodes.Count, nodes.Count);
+            if (privateLink)
+            {
+                Assert.All(nodes, n => Assert.Equal(endpointHost, HostEndpointWithPort.Create(n, options).Host));
+            }
+            else
+            {
+                Assert.Equal(defaultNodes.Select(n => n.Hostname), nodes.Select(n => n.Hostname));
+                Assert.All(nodes, n => Assert.Contains(HostEndpointWithPort.Create(n, options).Host, defaultHosts));
             }
         }
 
