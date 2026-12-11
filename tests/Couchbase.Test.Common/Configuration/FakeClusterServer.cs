@@ -284,7 +284,15 @@ namespace Couchbase.Test.Common.Configuration
         /// <summary>
         /// The next data operation on the node gets not-my-vbucket, with the map as the body.
         /// </summary>
-        public void NotMyVBucket(string host, ClusterMapBuilder map)
+        public void NotMyVBucket(string host, ClusterMapBuilder map) => EnqueueNotMyVBucket(host, map.ToUtf8Bytes());
+
+        /// <summary>
+        /// The next data operation on the node gets not-my-vbucket with no body, like most replies of a server
+        /// during a rebalance.
+        /// </summary>
+        public void NotMyVBucket(string host) => EnqueueNotMyVBucket(host, []);
+
+        private void EnqueueNotMyVBucket(string host, byte[] body)
         {
             lock (_lock)
             {
@@ -293,7 +301,7 @@ namespace Couchbase.Test.Common.Configuration
                     bodies = new Queue<byte[]>();
                     _notMyVBucket[host] = bodies;
                 }
-                bodies.Enqueue(map.ToUtf8Bytes());
+                bodies.Enqueue(body);
             }
         }
 
@@ -688,7 +696,9 @@ namespace Couchbase.Test.Common.Configuration
 
             if (body is not null)
             {
-                return Response(request, ResponseStatus.VBucketBelongsToAnotherServer, DataType.Json, body);
+                return body.Length == 0
+                    ? Response(request, ResponseStatus.VBucketBelongsToAnotherServer)
+                    : Response(request, ResponseStatus.VBucketBelongsToAnotherServer, DataType.Json, body);
             }
 
             // The bucket holds no documents.
