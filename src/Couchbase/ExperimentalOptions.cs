@@ -26,7 +26,8 @@ namespace Couchbase
         public bool EnableHttpVersion2 { get; set; } = false;
 
         /// <summary>
-        /// Enables push config notification if supported by the server version, otherwise, polling is used as before.
+        /// When true (default), the server tells the SDK at once when a config changes (Server 7.6 and later).
+        /// When false, or with an older server, the SDK gets config changes from its config poll.
         /// </summary>
         [InterfaceStability(Level.Volatile)] public bool EnablePushConfig { get; set; } = true;
 

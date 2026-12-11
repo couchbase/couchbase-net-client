@@ -99,6 +99,62 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Same(clusterNode, handlerAtHello.Target);
         }
 
+        [Fact]
+        public async Task Hello_PushConfigOn_AsksForTheBriefPushAndNotTheFullPush()
+        {
+            var requested = await CaptureHelloFeaturesAsync(enablePushConfig: true);
+
+            Assert.Contains(ServerFeatures.Duplex, requested);
+            Assert.Contains(ServerFeatures.ClustermapChangeNotificationBrief, requested);
+            Assert.Contains(ServerFeatures.GetClusterConfigWithKnownVersion, requested);
+            Assert.Contains(ServerFeatures.DedupeNotMyVbucketClustermap, requested);
+            Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotification, requested);
+        }
+
+        [Fact]
+        public async Task Hello_PushConfigOff_AsksForTheConfigFeaturesButNoPush()
+        {
+            var requested = await CaptureHelloFeaturesAsync(enablePushConfig: false);
+
+            Assert.Contains(ServerFeatures.Duplex, requested);
+            Assert.Contains(ServerFeatures.GetClusterConfigWithKnownVersion, requested);
+            Assert.Contains(ServerFeatures.DedupeNotMyVbucketClustermap, requested);
+            Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotificationBrief, requested);
+            Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotification, requested);
+        }
+
+        private async Task<ServerFeatures[]> CaptureHelloFeaturesAsync(bool enablePushConfig)
+        {
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.Experiments.EnablePushConfig = enablePushConfig;
+            using var context = new ClusterContext(null, options);
+            using var clusterNode = CreateClusterNode(context, new Mock<IConnectionPool>().Object);
+
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ConnectionId).Returns(1UL);
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            ServerFeatures[] requested = null;
+            connection
+                .Setup(c => c.SendAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<IOperation>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((ReadOnlyMemory<byte> _, IOperation op, CancellationToken _) =>
+                {
+                    requested ??= Assert.IsType<Hello>(op).Content;
+
+                    // Ends the handshake at HELLO.
+                    op.HandleOperationCompleted(
+                        AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.InternalError));
+                    return default;
+                });
+
+            await Assert.ThrowsAsync<ConnectException>(() =>
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default)
+                    .WaitAsync(Deadline));
+
+            Assert.NotNull(requested);
+            return requested;
+        }
+
         // A pool can finish a connect after its node is disposed. That connection must not get SELECT_BUCKET
         // without HELLO and authentication.
         [Fact]
