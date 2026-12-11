@@ -29,14 +29,12 @@ namespace Couchbase.LoadTests.Core.Configuration
                 p => p.Mgmt(32091, 32191).Kv(32210, 32207));
 
         /// <summary>
-        /// Parses the map like <see cref="ClusterMapBuilder.Build"/>, then sets the network the way a fetch does on arrival.
+        /// Parses the map like <see cref="ClusterMapBuilder.Build"/>, then maps it on the network of the harness the way the
+        /// parser does on arrival.
         /// </summary>
-        internal static BucketConfig Arrived(ClusterMapBuilder map, ClusterOptions options)
-        {
-            var config = map.Build();
-            config.NetworkResolution = options.EffectiveNetworkResolution;
-            return config;
-        }
+        internal static BucketConfig Arrived(ClusterMapBuilder map, ConfigHarness harness) =>
+            harness.MapNetwork(map.Build())
+            ?? throw new InvalidOperationException($"The network selector ignored map {map.Name}.");
 
         private static ClusterMapBuilder WithNodes(ClusterMapBuilder map, int nodes, ulong rev,
             Action<int, NodeBuilder>? configure)

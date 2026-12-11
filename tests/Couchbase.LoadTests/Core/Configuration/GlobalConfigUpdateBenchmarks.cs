@@ -36,8 +36,8 @@ namespace Couchbase.LoadTests.Core.Configuration
             _map = BenchmarkMaps.Global(Nodes, rev: 1);
             // Real time keeps the fake clock bookkeeping out of the measured cost.
             _harness = ConfigHarness.Create(_map, clock: TimeProvider.System);
-            _bootstrapCopy = BenchmarkMaps.Arrived(_map, _harness.Options);
-            _latest = BenchmarkMaps.Arrived(_map.Rev(_rev), _harness.Options);
+            _bootstrapCopy = BenchmarkMaps.Arrived(_map, _harness);
+            _latest = BenchmarkMaps.Arrived(_map.Rev(_rev), _harness);
             await _harness.Context.ConfigUpdatedAsync(_latest);
         }
 
@@ -48,7 +48,7 @@ namespace Couchbase.LoadTests.Core.Configuration
             _nextRevs = new BucketConfig[InvocationsPerIteration];
             for (var i = 0; i < _nextRevs.Length; i++)
             {
-                _nextRevs[i] = BenchmarkMaps.Arrived(_map.Rev(++_rev), _harness.Options);
+                _nextRevs[i] = BenchmarkMaps.Arrived(_map.Rev(++_rev), _harness);
             }
             _next = 0;
         }

@@ -44,7 +44,7 @@ namespace Couchbase.LoadTests.Core.Configuration
         [IterationSetup(Target = nameof(VBucketMapChange))]
         public void PrepareVBucketMapChanges() => Prepare(changed =>
         {
-            var config = BenchmarkMaps.Arrived(_map.Rev(_rev), _harness.Options);
+            var config = BenchmarkMaps.Arrived(_map.Rev(_rev), _harness);
             if (changed)
             {
                 // Active and replica swap places on every vbucket.
@@ -59,7 +59,7 @@ namespace Couchbase.LoadTests.Core.Configuration
         // The last node starts and stops the query service, so the vbucket map stays the same.
         [IterationSetup(Target = nameof(NodeChange))]
         public void PrepareNodeChanges() => Prepare(changed =>
-            BenchmarkMaps.Arrived((changed ? _mapWithQueryNode : _map).Rev(_rev), _harness.Options));
+            BenchmarkMaps.Arrived((changed ? _mapWithQueryNode : _map).Rev(_rev), _harness));
 
         [GlobalCleanup]
         public Task Cleanup() => _harness.DisposeAsync().AsTask();

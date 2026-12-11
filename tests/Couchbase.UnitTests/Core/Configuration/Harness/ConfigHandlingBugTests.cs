@@ -305,14 +305,20 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(
                 WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 1, 2),
-                options => options.NetworkResolution = network);
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+                options =>
+                {
+                    options.NetworkResolution = network;
+                    options.ConnectionString = "couchbase://203.0.113.11:32210";
+                });
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
 
             var next = ClusterMapBuilder.Global().Rev(11).Node("node-0.example.com", n => n.Uuid("node-uuid-0"));
             harness.Publish(WithAlternateAddresses(next, 1, 2));
             await harness.DrainAsync();
 
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+            Assert.Equal(Rev(11), harness.GlobalVersion);
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(NetworkResolution.External, harness.Context.GlobalConfig.NetworkResolution);
         }
 
         // Bug 17
@@ -323,14 +329,20 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(
                 WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 0, 1),
-                options => options.NetworkResolution = network);
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+                options =>
+                {
+                    options.NetworkResolution = network;
+                    options.ConnectionString = "couchbase://203.0.113.10:32210";
+                });
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
 
             var next = ClusterMapBuilder.Global().Rev(11).Node("node-0.example.com", n => n.Uuid("node-uuid-0"));
             harness.Publish(WithAlternateAddresses(next, 1));
             await harness.DrainAsync();
 
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+            Assert.Equal(Rev(11), harness.GlobalVersion);
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(NetworkResolution.External, harness.Context.GlobalConfig.NetworkResolution);
         }
 
         // Bug 18
@@ -1817,15 +1829,19 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
         // NCBC-4415
         // The network is picked once, at the first bootstrap. The cluster config of a rebootstrap has a first node with
-        // no alternate address, and the SDK keeps the external network.
+        // no alternate address, and the SDK keeps the external network. With auto the DNS SRV records name the external
+        // addresses, as for a client outside the cluster network.
         [Theory]
         [InlineData(NetworkResolution.External)]
         [InlineData(NetworkResolution.Auto)]
         public async Task NCBC4415_RebootstrapWhereTheFirstNodeHasNoAlternateAddress_KeepsTheExternalNetwork(string network)
         {
             await using var harness = ConfigHarness.Create(WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 0, 1),
-                options => options.NetworkResolution = network, bootstrap: BootstrapMode.Sdk, dnsSrv: true);
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+                options => options.NetworkResolution = network, bootstrap: BootstrapMode.Sdk, dnsSrv: true,
+                dnsSrvRecords: network == NetworkResolution.Auto
+                    ? [new HostEndpoint("203.0.113.10", 32210), new HostEndpoint("203.0.113.11", 32210)]
+                    : null);
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
             var next = ClusterMapBuilder.Global().Rev(11).Node(Node0, n => n.Uuid("node-uuid-0"));
             harness.Server.SetMap(WithAlternateAddresses(next, 1));
 
@@ -1834,7 +1850,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(11), harness.GlobalVersion);
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
             Assert.Equal(NetworkResolution.External, harness.Context.GlobalConfig.NetworkResolution);
         }
 

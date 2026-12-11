@@ -85,7 +85,7 @@ internal static class RecordCommand
             recorder.Write("sdk", "bucket-open", new JsonObject
             {
                 ["bucket"] = bucket.Name,
-                ["networkResolution"] = options!.EffectiveNetworkResolution,
+                ["networkResolution"] = PickedNetwork(bucket),
             });
 
             // Each part starts on its own, so one that fails does not stop the others.
@@ -100,9 +100,9 @@ internal static class RecordCommand
 
             probe = TryStart(recorder, "probe", () =>
             {
-                var p = new ConfigProbe(recorder, tap, CreateProbeOptions(settings, probeLogs, tap, options), settings.Bucket,
+                var p = new ConfigProbe(recorder, tap, CreateProbeOptions(settings, probeLogs, tap, PickedNetwork(bucket)), settings.Bucket,
                     TimeSpan.FromMilliseconds(settings.ProbeIntervalMs),
-                    options.ConnectionStringValue!.GetBootstrapEndpoints(options.EffectiveEnableTls));
+                    options!.ConnectionStringValue!.GetBootstrapEndpoints(options.EffectiveEnableTls));
                 p.Start();
                 return p;
             });
@@ -199,7 +199,7 @@ internal static class RecordCommand
     /// configs that its nodes publish are dropped.
     /// </summary>
     private static ClusterOptions CreateProbeOptions(RecorderSettings settings, ILoggerFactory loggerFactory, TapHub tap,
-        ClusterOptions sdkOptions)
+        string? sdkNetwork)
     {
         var options = CreateOptions(settings, loggerFactory);
         options.NumKvConnections = 1;
@@ -207,11 +207,14 @@ internal static class RecordCommand
         options.EnableConfigPolling = false;
         options.AppTelemetry.Enabled = false;
         options.WithLoggingMeterOptions(o => o.Enabled(false));
-        options.EffectiveNetworkResolution = sdkOptions.EffectiveNetworkResolution;
+        // The probe asks for the network that the recorded SDK picked, so its configs map on the same addresses.
+        if (sdkNetwork is not null) options.NetworkResolution = sdkNetwork;
         options.AddClusterService<IConfigHandler, NullConfigHandler>();
         TappingConnectionFactory.Register(options, tap, TapHub.ProbeRole);
         return options;
     }
+
+    private static string? PickedNetwork(IBucket bucket) => (bucket as BucketBase)?.Context.NetworkSelector.Selected;
 
     private static T? TryStart<T>(Recorder recorder, string component, Func<T> start) where T : class
     {

@@ -117,7 +117,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(BootstrapMode.Sdk, scenario.Harness.Bootstrap);
             Assert.Equal($"couchbases://{Endpoint}", options.ConnectionString);
             Assert.True(options.EffectiveEnableTls);
-            Assert.Equal(NetworkResolution.External, options.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, scenario.Harness.PickedNetwork);
             var bootstrapFetch = scenario.Harness.Server.Fetches[0];
             Assert.Equal((Node0, true, null), (bootstrapFetch.Host, bootstrapFetch.Seed, bootstrapFetch.Bucket));
             Assert.Equal([Node0, Node1, Node2], scenario.View().Nodes);

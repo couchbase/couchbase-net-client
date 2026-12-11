@@ -75,7 +75,6 @@ namespace Couchbase.LoadTests.Core.Configuration
         public void Setup()
         {
             _config = BenchmarkMaps.Bucket(Nodes, rev: 1, configure: (i, n) => n.ServerGroup($"group-{i % 3}")).Build();
-            _config.NetworkResolution = NetworkResolution.Default;
             _cached = _config.ServerGroupNodeIndexes;
         }
 

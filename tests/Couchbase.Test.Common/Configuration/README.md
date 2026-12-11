@@ -95,12 +95,9 @@ The harness builds for .NET Framework 4.8, but it has never run on it or on Wind
 
 ## Read the result
 
-One test in `ConfigHandlingBugTests` fails on purpose on today's `master`.
-It has no skip marker.
+No test in `ConfigHandlingBugTests` fails on purpose on this branch.
 
-| Test | Why it fails |
-| --- | --- |
-| `ExternalNetwork_BucketMapWithNodeMissingAlternateAddress_IsApplied` | Open bug NCBC-4421. Network choice and alternate addresses do not follow RFC 39. |
+The bug test `ExternalNetwork_BucketMapWithNodeMissingAlternateAddress_IsApplied` passes with the NCBC-4421 fix and fails on a `master` without it.
 
 For any other failure, do these steps in order.
 
