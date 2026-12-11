@@ -432,6 +432,30 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(lookups, harness.DnsSrvLookups);
         }
 
+        // NCBC-4421, decision 3
+        // After the pick of the external network, a node refuses a Get with not-my-vbucket, and the map in the reply has
+        // no node with an external address. The SDK ignores that map and retries the Get as for a reply with no map.
+        [Fact]
+        public async Task NCBC4421_NotMyVBucketBodyWithNoNodeOnThePickedNetwork_IsIgnoredAndTheOperationRetries()
+        {
+            await using var harness = ConfigHarness.Create(External(ClusterMapBuilder.Global().Rev(10)),
+                options => options.NetworkResolution = NetworkResolution.External);
+            var bucket = await harness.OpenBucketAsync(External(ClusterMapBuilder.Bucket(BucketName).Rev(10)));
+            var key = KeyOn(bucket, "203.0.113.10");
+            harness.Server.NotMyVBucket(Node0, DefaultOnly(ClusterMapBuilder.Bucket(BucketName).Rev(11)).VBuckets(1024, replicas: 1));
+
+            var get = Record.ExceptionAsync(() => bucket.DefaultCollection().GetAsync(key));
+            Assert.True(await harness.AdvanceUntilAsync(() => get.IsCompleted, RetryLimit).WaitAsync(Timeout), "The Get did not finish.");
+            await harness.DrainAsync();
+
+            Assert.IsType<DocumentNotFoundException>(await get);
+            Assert.Equal(2, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(0, harness.Server.ReceivedCount(Node1, OpCode.Get));
+            Assert.False(harness.HasDispatched(BucketName, Rev(11)));
+            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
+            Assert.Equal(["203.0.113.10:32210", "203.0.113.11:32210"], bucket.CurrentConfig!.VBucketServerMap.ServerList);
+        }
+
         // Bug 11
         [Fact]
         public async Task BucketMap_WithOnlyServerGroupChange_UpdatesServerGroups()
