@@ -2024,14 +2024,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 $"The bucket step connected to {e}, not to an external address."));
         }
 
-        // NCBC-4415
-        // The network is picked once, at the first bootstrap. The cluster config of a rebootstrap has a first node with
-        // no alternate address, and the SDK keeps the external network. With auto the DNS SRV records name the external
-        // addresses, as for a client outside the cluster network.
+        // NCBC-4415, NCBC-4421
+        // The cluster config of a DNS SRV rebootstrap has a first node with no alternate address. The rebootstrap picks
+        // the network again and gets external, as node-1 still has an external address. With auto the DNS SRV records
+        // name the external addresses, as for a client outside the cluster network, and the record of node-1 matches.
         [Theory]
         [InlineData(NetworkResolution.External)]
         [InlineData(NetworkResolution.Auto)]
-        public async Task NCBC4415_RebootstrapWhereTheFirstNodeHasNoAlternateAddress_KeepsTheExternalNetwork(string network)
+        public async Task NCBC4415_RebootstrapWhereTheFirstNodeHasNoAlternateAddress_PicksExternalAgain(string network)
         {
             await using var harness = ConfigHarness.Create(WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 0, 1),
                 options => options.NetworkResolution = network, bootstrap: BootstrapMode.Sdk, dnsSrv: true,
