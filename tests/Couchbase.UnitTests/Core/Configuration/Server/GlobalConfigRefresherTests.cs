@@ -12,6 +12,7 @@ using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Test.Common.Utils;
 using Couchbase.UnitTests.Helpers;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 using Xunit.Abstractions;
@@ -50,6 +51,69 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         // Reaching the next sleep means the pass ran to completion.
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
         Assert.Equal(1, polls.Count);
+    }
+
+    [Fact]
+    public async Task RequestRefreshWithNoVersion_WhenNoNodeHasANewerConfig_RunsOnePassAndNoRetry()
+    {
+        var pollInterval = TimeSpan.FromSeconds(10);
+        var clock = new SteppableClock();
+        using var context = CreateContext(out var configHandler);
+        context.ClusterOptions.ConfigPollInterval = pollInterval;
+        var fetches = new AsyncCounter();
+        foreach (var host in new[] { "host1", "host2" })
+        {
+            AddNode(context, host, owner: null)
+                .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Callback(() => fetches.Increment())
+                .ReturnsAsync((BucketConfig)null!);
+        }
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh();
+
+        // The pass ends at the first node that answers, and a retry would sleep for the retry delay instead.
+        await fetches.WaitForAsync(1).WaitAsync(Deadline);
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        Assert.Equal(1, fetches.Count);
+    }
+
+    [Fact]
+    public async Task RequestRefreshWithNoVersion_ManyDuringAPass_GiveOneMorePass()
+    {
+        var pollInterval = TimeSpan.FromSeconds(10);
+        var clock = new SteppableClock();
+        using var context = CreateContext(out var configHandler);
+        context.ClusterOptions.ConfigPollInterval = pollInterval;
+        var fetches = new AsyncCounter();
+        var firstFetchMayEnd = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AddNode(context, "host1", owner: null)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                fetches.Increment();
+                return firstFetchMayEnd.Task;
+            });
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh();
+        await fetches.WaitForAsync(1).WaitAsync(Deadline);
+        for (var i = 0; i < 50; i++)
+        {
+            refresher.RequestRefresh();
+        }
+
+        firstFetchMayEnd.SetResult(null!);
+
+        await fetches.WaitForAsync(2).WaitAsync(Deadline);
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        Assert.Equal(2, fetches.Count);
     }
 
     [Fact]
@@ -383,6 +447,133 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal(0, dnsLookups.Count);
         // Two loop sleeps and two retry sleeps.
         Assert.Equal(4, clock.TimersCreated);
+    }
+
+    // NCBC-4422
+    [Fact]
+    public async Task Push_StormAtRisingRevisionsDuringAFetch_FetchesOnlyTheNewest()
+    {
+        // In a rebalance each bucket connection delivers each cluster push, and the revisions rise while the first
+        // fetch is out.
+        var clock = new SteppableClock();
+        using var context = CreateContext(out var configHandler, options => options.EnableConfigPolling = false);
+        var published = new List<ConfigVersion>();
+        var publishes = new AsyncCounter();
+        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
+        {
+            published.Add(config.ConfigVersion);
+            publishes.Increment();
+        });
+        var held = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fetches = new AsyncCounter();
+        AddNode(context, "host1", owner: null)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => fetches.Count == 0 ? held.Task : Task.FromResult(Version(60)))
+            .Callback(() => fetches.Increment());
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 11));
+        await fetches.WaitForAsync(1).WaitAsync(Deadline);
+        for (ulong rev = 12; rev <= 60; rev++)
+        {
+            await PushFromManyCallersAsync(refresher, new ConfigVersion(1, rev));
+        }
+
+        held.SetResult(Version(11));
+        await publishes.WaitForAsync(2).WaitAsync(Deadline);
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        // The held fetch, then one fetch for the newest pushed version.
+        Assert.Equal([new ConfigVersion(1, 11), new ConfigVersion(1, 60)], published);
+        Assert.Equal(2, fetches.Count);
+    }
+
+    /// <summary>
+    /// Pushes one version from 8 callers at once, as when several connections deliver the same push.
+    /// </summary>
+    private static async Task PushFromManyCallersAsync(ConfigRefresher refresher, ConfigVersion version)
+    {
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new AsyncCounter();
+        var callers = Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+        {
+            ready.Increment();
+            await gate.Task;
+            refresher.RequestRefresh(version);
+        })).ToArray();
+        await ready.WaitForAsync(callers.Length).WaitAsync(Deadline);
+        gate.SetResult(true);
+        await Task.WhenAll(callers).WaitAsync(Deadline);
+    }
+
+    // NCBC-4422
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Push_WithNoNodeToAsk_StopsAfterTheRetriesAndALaterPushIsFetched(bool nodeAwaitsFirstConnection)
+    {
+        // The poll is far away, so only the push runs passes. Without a node in its first connect, the cluster has no
+        // KV node at all.
+        var pollInterval = TimeSpan.FromMinutes(1);
+        var clock = new SteppableClock();
+        using var context = CreateContext(out var configHandler);
+        context.ClusterOptions.ConfigPollInterval = pollInterval;
+        var published = new List<ConfigVersion>();
+        var publishes = new AsyncCounter();
+        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
+        {
+            published.Add(config.ConfigVersion);
+            publishes.Increment();
+        });
+        var connected = false;
+        Mock<IClusterNode>? node = null;
+        if (nodeAwaitsFirstConnection)
+        {
+            node = AddNode(context, "host1", owner: null);
+            node.SetupGet(x => x.IsAwaitingFirstConnection).Returns(() => !connected);
+            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Version(3));
+        }
+
+        var logger = new WarningCounter();
+        using var refresher = new GlobalConfigRefresher(context, configHandler.Object, logger,
+            new Redactor(RedactionLevel.None), clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 3));
+        var retryDelays = TimeSpan.Zero;
+        for (var retry = 0; retry < ConfigRefresher.MaxNullConfigRetries; retry++)
+        {
+            var delay = ConfigRefresher.GetNullConfigRetryDelay(retry);
+            await clock.WaitForSleepAsync(delay).WaitAsync(Deadline);
+            clock.Advance(delay);
+            retryDelays += delay;
+        }
+
+        // After the last retry the loop gives up and sleeps until the poll.
+        await clock.WaitForSleepAsync(pollInterval - retryDelays).WaitAsync(Deadline);
+        node?.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        // Only the give up logs a warning.
+        Assert.Equal(1, logger.Warnings);
+
+        if (node is null)
+        {
+            node = AddNode(context, "host1", owner: null);
+            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Version(3));
+        }
+
+        connected = true;
+        refresher.RequestRefresh(new ConfigVersion(1, 3));
+        await publishes.WaitForAsync(1).WaitAsync(Deadline);
+
+        Assert.Equal([new ConfigVersion(1, 3)], published);
+        node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -939,4 +1130,27 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         TimeProvider clock) =>
         new(context, configHandler.Object, new TestOutputLogger(outputHelper, nameof(GlobalConfigRefresherTests)),
             new Redactor(RedactionLevel.None), clock);
+
+    /// <summary>
+    /// Counts the messages at Warning level and above.
+    /// </summary>
+    private sealed class WarningCounter : ILogger
+    {
+        private int _warnings;
+
+        public int Warnings => Volatile.Read(ref _warnings);
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => null!;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Warning)
+            {
+                Interlocked.Increment(ref _warnings);
+            }
+        }
+    }
 }

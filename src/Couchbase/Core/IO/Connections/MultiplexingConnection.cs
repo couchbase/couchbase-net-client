@@ -23,7 +23,7 @@ using IRequestSpan = Couchbase.Core.Diagnostics.Tracing.IRequestSpan;
 
 namespace Couchbase.Core.IO.Connections
 {
-    internal sealed class MultiplexingConnection : IConnection
+    internal sealed partial class MultiplexingConnection : IConnection
     {
         private static readonly WeakInstanceRegistry<MultiplexingConnection> _connections = new();
 
@@ -280,16 +280,16 @@ namespace Couchbase.Core.IO.Connections
                     while (TryReadOperation(ref buffer, out SlicedMemoryOwner<byte> operationResponse))
                     {
                         // Once Complete returns, the buffer belongs to the state (and the operation it queues),
-                        // so the catch below must not dispose it.
+                        // so the catch below must not dispose it. HandleServerRequest owns the buffer of a server
+                        // request in the same way.
                         var handedOff = false;
                         try
                         {
                             var magic = (Magic) operationResponse.Memory.Span[HeaderOffsets.Magic];
                             if (magic == Magic.ServerRequest)
                             {
-                                //This is the server sending a partial config request for CMCN
-                                //we want to publish it back to the ClusterNode to handle it
-                                OnClusterMapChangeNotification?.Invoke(operationResponse);
+                                handedOff = true;
+                                HandleServerRequest(operationResponse);
                             }
                             else
                             {
@@ -380,6 +380,29 @@ namespace Couchbase.Core.IO.Connections
                 _ = CloseAsync(InvalidatedCloseTimeout).AsTask();
             }
         }
+
+        /// <summary>
+        /// Passes a request of the server to <see cref="OnServerRequest"/> and frees its buffer. An error of the
+        /// handler is logged and the connection stays open, as it does not affect the operations in flight.
+        /// </summary>
+        internal void HandleServerRequest(SlicedMemoryOwner<byte> request)
+        {
+            try
+            {
+                OnServerRequest?.Invoke(request.Memory);
+            }
+            catch (Exception ex)
+            {
+                LogServerRequestFailed(ex, ContextId);
+            }
+            finally
+            {
+                request.Dispose();
+            }
+        }
+
+        [LoggerMessage(1, LogLevel.Warning, "Handling a request of the server on connection {cid} failed")]
+        private partial void LogServerRequestFailed(Exception exception, string cid);
 
         /// <summary>
         /// Parses the received data checking the buffer to see if a completed response has arrived.
@@ -489,11 +512,8 @@ namespace Couchbase.Core.IO.Connections
 
         public string LocalHost => _localHostString;
 
-        /// <summary>
-        /// Publishes any ClusterMapConfigNotification responses from the server to the subscriber
-        /// which in turn convert the response into a cluster map and possible publish to the ConfigHandler.
-        /// </summary>
-        public Action<SlicedMemoryOwner<byte>>? OnClusterMapChangeNotification { get; set; }
+        /// <inheritdoc />
+        public Action<ReadOnlyMemory<byte>>? OnServerRequest { get; set; }
 
         /// <summary>
         /// Test seam, always null in production: invoked in the receive loop after a state has taken a response's

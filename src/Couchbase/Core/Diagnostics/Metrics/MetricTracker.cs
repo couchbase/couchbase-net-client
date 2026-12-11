@@ -191,20 +191,34 @@ namespace Couchbase.Core.Diagnostics.Metrics
             /// Tracks the first attempt of an operation.
             /// </summary>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public static void TrackOperation(OperationBase operation, TimeSpan duration, Type? errorType)
+            public static void TrackOperation(OperationBase operation, TimeSpan duration, Type? errorType) =>
+                TrackOperation(operation.OpCode, operation.BucketName, operation.SName, operation.CName,
+                    operation.Span, duration, errorType);
+
+            /// <summary>
+            /// Tracks a request the server sent on a KV connection, such as a config push. It has no bucket, scope
+            /// or collection tag and no duration.
+            /// </summary>
+            public static void TrackServerRequest(OpCode opCode) =>
+                TrackOperation(opCode, bucketName: null, scopeName: null, collectionName: null, span: null,
+                    TimeSpan.Zero, errorType: null);
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static void TrackOperation(OpCode opCode, string? bucketName, string? scopeName,
+                string? collectionName, IRequestSpan? span, TimeSpan duration, Type? errorType)
             {
                 // Legacy metrics
                 var legacyTags = new TagList
                 {
                     { OuterRequestSpans.Attributes.Service, OuterRequestSpans.ServiceSpan.Kv.Name },
-                    { OuterRequestSpans.Attributes.Operation, operation.OpCode.ToMetricTag() },
-                    { OuterRequestSpans.Attributes.BucketName, operation.BucketName },
-                    { OuterRequestSpans.Attributes.ScopeName, operation.SName },
-                    { OuterRequestSpans.Attributes.CollectionName, operation.CName },
+                    { OuterRequestSpans.Attributes.Operation, opCode.ToMetricTag() },
+                    { OuterRequestSpans.Attributes.BucketName, bucketName },
+                    { OuterRequestSpans.Attributes.ScopeName, scopeName },
+                    { OuterRequestSpans.Attributes.CollectionName, collectionName },
                     { OuterRequestSpans.Attributes.Outcome, GetOutcome(errorType) },
                 };
 
-                legacyTags.AddClusterLabelsIfProvided(operation.Span);
+                legacyTags.AddClusterLabelsIfProvided(span);
 
                 LegacyOperations.Record(duration.ToMicroseconds(), legacyTags);
                 LegacyOperationCounts.Add(1, legacyTags);
@@ -214,14 +228,14 @@ namespace Couchbase.Core.Diagnostics.Metrics
                 {
                     { ModernAttributes.SystemName, ModernAttributes.SystemValue },
                     { ModernAttributes.Service, OuterRequestSpans.ServiceSpan.Kv.Name },
-                    { ModernAttributes.Operation, operation.OpCode.ToMetricTag() },
-                    { ModernAttributes.Namespace, operation.BucketName },
-                    { ModernAttributes.ScopeName, operation.SName },
-                    { ModernAttributes.CollectionName, operation.CName },
+                    { ModernAttributes.Operation, opCode.ToMetricTag() },
+                    { ModernAttributes.Namespace, bucketName },
+                    { ModernAttributes.ScopeName, scopeName },
+                    { ModernAttributes.CollectionName, collectionName },
                     { ModernAttributes.Outcome, GetOutcome(errorType) },
                 };
 
-                AddModernClusterLabels(ref modernTags, operation.Span);
+                AddModernClusterLabels(ref modernTags, span);
 
                 ModernOperations.Record(duration.TotalSeconds, modernTags);
             }

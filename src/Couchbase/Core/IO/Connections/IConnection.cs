@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Diagnostics;
-using Couchbase.Utils;
 
 #nullable enable
 
@@ -124,7 +123,11 @@ namespace Couchbase.Core.IO.Connections
 
         string LocalHost { get; }
 
-        Action<SlicedMemoryOwner<byte>>? OnClusterMapChangeNotification { get; set; }
+        /// <summary>
+        /// Handles each request the server sends on this connection, such as a config push. The connection owns the
+        /// frame and frees it when the handler returns.
+        /// </summary>
+        Action<ReadOnlyMemory<byte>>? OnServerRequest { get; set; }
     }
 }
 

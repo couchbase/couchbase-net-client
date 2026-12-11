@@ -6,7 +6,6 @@ using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Tracing;
-using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
@@ -43,19 +42,13 @@ namespace Couchbase.UnitTests.Core
         /// <summary>
         /// A context with no polling that records each config it publishes.
         /// </summary>
-        private protected static ClusterContext CreateContextThatRecordsConfigs(List<BucketConfig> published,
-            ICompressionAlgorithm compressionAlgorithm = null)
+        private protected static ClusterContext CreateContextThatRecordsConfigs(List<BucketConfig> published)
         {
             var configHandler = new Mock<IConfigHandler>();
             configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             options.EnableConfigPolling = false;
             options.AddClusterService(configHandler.Object);
-            if (compressionAlgorithm is not null)
-            {
-                options.WithCompressionAlgorithm(compressionAlgorithm);
-            }
-
             return new ClusterContext(null, options);
         }
 
