@@ -143,7 +143,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             var built = BuildLike(loaded, expected).ToUtf8Bytes();
 
-            foreach (var network in new[] { NetworkResolution.Default, NetworkResolution.External })
+            // The SDK ignores a config on the external network when no node has an external address.
+            var networks = expected.Json.Contains("\"alternateAddresses\"", StringComparison.Ordinal)
+                ? new[] { NetworkResolution.Default, NetworkResolution.External }
+                : new[] { NetworkResolution.Default };
+            foreach (var network in networks)
             {
                 Assert.Equal(SdkView(Encoding.UTF8.GetBytes(expected.Json), network), SdkView(built, network));
             }
@@ -376,7 +380,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         private static List<string> SdkView(byte[] json, string network)
         {
             var config = JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig)!;
-            config.NetworkResolution = network;
+            config.ApplyNetwork(network);
             var tls = new ClusterOptions { EnableTls = true };
             var plain = new ClusterOptions { EnableTls = false };
 

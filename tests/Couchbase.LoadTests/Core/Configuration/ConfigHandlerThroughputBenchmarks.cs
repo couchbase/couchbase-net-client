@@ -58,7 +58,7 @@ namespace Couchbase.LoadTests.Core.Configuration
             _configs = new BucketConfig[InvocationsPerIteration * ConfigsPerInvocation];
             for (var i = 0; i < _configs.Length; i++)
             {
-                _configs[i] = BenchmarkMaps.Arrived(_maps[i % Buckets].Rev(++_rev), _harness.Options);
+                _configs[i] = BenchmarkMaps.Arrived(_maps[i % Buckets].Rev(++_rev), _harness);
             }
             _next = 0;
         }

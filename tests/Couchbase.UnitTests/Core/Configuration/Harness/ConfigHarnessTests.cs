@@ -274,7 +274,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(start.AddSeconds(1), clock.GetUtcNow());
         }
 
-        // The network chosen at bootstrap must not depend on the order of nodesExt.
+        // The network chosen at bootstrap must not depend on the order of nodesExt. The seed is an external address, as
+        // for a client outside the cluster network, so auto picks external too.
         [Theory]
         [InlineData(NetworkResolution.External)]
         [InlineData(NetworkResolution.Auto)]
@@ -282,14 +283,20 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             var map = WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 1, 2)
                 .Node("node-0.example.com", n => n.Uuid("node-uuid-0"));
-            await using var harness = ConfigHarness.Create(map, options => options.NetworkResolution = network);
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+            await using var harness = ConfigHarness.Create(map, options =>
+            {
+                options.NetworkResolution = network;
+                options.ConnectionString = "couchbase://203.0.113.11:32210";
+            });
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
 
             var reordered = ClusterMapBuilder.Global().Rev(11).Node("node-0.example.com", n => n.Uuid("node-uuid-0"));
             harness.Publish(WithAlternateAddresses(reordered, 1, 2));
             await harness.DrainAsync();
 
-            Assert.Equal(NetworkResolution.External, harness.Options.EffectiveNetworkResolution);
+            Assert.Equal(Rev(11), harness.GlobalVersion);
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(NetworkResolution.External, harness.Context.GlobalConfig.NetworkResolution);
         }
     }
 }

@@ -146,6 +146,11 @@ namespace Couchbase.Test.Common.Configuration
         public ConfigVersion? GlobalVersion => Context.GlobalConfig?.ConfigVersion;
 
         /// <summary>
+        /// The network that the SDK picked for the cluster, or null while it has made no pick.
+        /// </summary>
+        public string? PickedNetwork => Context.NetworkSelector.Selected;
+
+        /// <summary>
         /// DNS SRV lookups so far. The bootstrap of a valid DNS SRV connection string makes one, and so does each
         /// rebootstrap that a failed config refresh starts.
         /// </summary>
@@ -197,11 +202,21 @@ namespace Couchbase.Test.Common.Configuration
         /// SRV returns no record. <see cref="DnsSrvLookups"/> counts the lookups in both cases.
         /// </param>
         /// <param name="release">The server release that <see cref="Server"/> plays.</param>
+        /// <param name="dnsSrvRecords">
+        /// The records that DNS SRV returns, in place of the connection string hosts. A record can have a port, which a
+        /// connection string for DNS SRV cannot. It needs <paramref name="dnsSrv"/>.
+        /// </param>
         public static ConfigHarness Create(ClusterMapBuilder globalMap, Action<ClusterOptions>? configure = null,
             TimeSpan? pollInterval = null, TimeProvider? clock = null, ConnectionMode mode = ConnectionMode.Fake,
             NetworkOptions? network = null, BootstrapMode bootstrap = BootstrapMode.Harness,
-            Action<FakeClusterServer>? prepare = null, bool dnsSrv = false, ServerRelease release = ServerRelease.Current)
+            Action<FakeClusterServer>? prepare = null, bool dnsSrv = false, ServerRelease release = ServerRelease.Current,
+            IReadOnlyList<HostEndpoint>? dnsSrvRecords = null)
         {
+            if (dnsSrvRecords is not null && !dnsSrv)
+            {
+                throw new ArgumentException($"DNS SRV records need {nameof(dnsSrv)}.", nameof(dnsSrvRecords));
+            }
+
             if (network is not null && mode != ConnectionMode.Real)
             {
                 throw new ArgumentException($"Network options need {nameof(ConnectionMode)}.{nameof(ConnectionMode.Real)}.", nameof(network));
@@ -223,7 +238,7 @@ namespace Couchbase.Test.Common.Configuration
             options.ConnectionString ??= $"couchbase://{config.GetNodes()[0].Hostname}";
             clock ??= new SteppableClock();
             options.AddClusterService<TimeProvider, TimeProvider>(clock);
-            var dns = new FakeDns(dnsSrv ? options.ConnectionStringValue!.Hosts.ToList() : []);
+            var dns = new FakeDns(dnsSrv ? dnsSrvRecords ?? options.ConnectionStringValue!.Hosts.ToList() : []);
             options.AddClusterService<IDnsResolver, FakeDns>(dns);
 
             var server = mode == ConnectionMode.Real ? new FakeClusterServer(network ?? new NetworkOptions()) : new FakeClusterServer();
@@ -255,7 +270,10 @@ namespace Couchbase.Test.Common.Configuration
                 else
                 {
                     // What BootstrapGlobalAsync does after the CCCP fetch, with the first KV node of the map as the seed.
-                    config.SetEffectiveNetworkResolution(options);
+                    if (MapNetwork(context.NetworkSelector, config) is null)
+                    {
+                        throw new InvalidOperationException("The network selector ignored the first global map.");
+                    }
                     var seedAdapter = config.GetClusterNodes().First(n => n.IsKvNode);
                     var seed = nodeFactory.Create(HostEndpointWithPort.Create(seedAdapter, options), null);
                     context.Topology.GlobalConfig = config;
@@ -389,7 +407,8 @@ namespace Couchbase.Test.Common.Configuration
             CouchbaseBucket bucket;
             try
             {
-                var config = await node.GetClusterMap().ConfigureAwait(false);
+                var config = await node.GetClusterMap().ConfigureAwait(false)
+                             ?? throw new InvalidOperationException($"The network selector ignored the bucket map from {endpoint}.");
                 node.NodesAdapter = config.GetNodes().Find(x => HostEndpointWithPort.Create(x, Options) == endpoint)
                                     ?? throw new InvalidOperationException($"The bucket map has no node for {endpoint}.");
                 bucket = (CouchbaseBucket)Context.ServiceProvider.GetRequiredService<IBucketFactory>()
@@ -434,9 +453,32 @@ namespace Couchbase.Test.Common.Configuration
             }
         }
 
-        public void Publish(ClusterMapBuilder map) => Publish(map.Build());
+        /// <summary>
+        /// Publishes the map to the config handler, as a config source does after the parse.
+        /// </summary>
+        /// <returns>False when the network selector ignored the map, which is then not published.</returns>
+        public bool Publish(ClusterMapBuilder map) => Publish(map.Build());
 
-        public void Publish(BucketConfig config) => Context.PublishConfig(config);
+        /// <inheritdoc cref="Publish(ClusterMapBuilder)"/>
+        public bool Publish(BucketConfig config)
+        {
+            if (MapNetwork(config) is null) return false;
+            Context.PublishConfig(config);
+            return true;
+        }
+
+        /// <summary>
+        /// Maps a config on the network of the cluster, as the config parser does for each config it reads.
+        /// </summary>
+        /// <returns>The config, or null when the network selector ignores it.</returns>
+        public BucketConfig? MapNetwork(BucketConfig config) => MapNetwork(Context.NetworkSelector, config);
+
+        private static BucketConfig? MapNetwork(NetworkSelector selector, BucketConfig config)
+        {
+            if (selector.Select(config) is not { } network) return null;
+            config.ApplyNetwork(network);
+            return config;
+        }
 
         /// <summary>
         /// Waits until the handler is done with every config published before this call. Every subscriber has
@@ -661,9 +703,8 @@ namespace Couchbase.Test.Common.Configuration
         /// </summary>
         public Task ApplyGlobalAsync(BucketConfig config)
         {
-            // The handler and the CCCP fetch both set this before a subscriber sees the config.
-            config.NetworkResolution = Options.EffectiveNetworkResolution;
-            return Context.ConfigUpdatedAsync(config);
+            // A subscriber only sees configs that the parser mapped and did not ignore.
+            return MapNetwork(config) is null ? Task.CompletedTask : Context.ConfigUpdatedAsync(config);
         }
 
         /// <summary>
@@ -671,8 +712,7 @@ namespace Couchbase.Test.Common.Configuration
         /// </summary>
         public Task ApplyBucketAsync(string bucketName, BucketConfig config)
         {
-            config.NetworkResolution = Options.EffectiveNetworkResolution;
-            return _buckets[bucketName].ConfigUpdatedAsync(config);
+            return MapNetwork(config) is null ? Task.CompletedTask : _buckets[bucketName].ConfigUpdatedAsync(config);
         }
 
         /// <summary>

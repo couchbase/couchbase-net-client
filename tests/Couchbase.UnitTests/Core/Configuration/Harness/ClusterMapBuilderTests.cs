@@ -50,7 +50,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal((32790, 32773, 32775, 32776, 0), (alternate.Ports.Mgmt, alternate.Ports.MgmtSsl,
                 alternate.Ports.Kv, alternate.Ports.KvSsl, alternate.Ports.N1Ql));
 
-            config.NetworkResolution = NetworkResolution.Default;
             Assert.Equal(
             [
                 "node-a.example.com mgmt=8091/18091 kv=11210/11207 views=8092/18092 query=8093/18093 search=0/0 analytics=0/0 eventing=0/0 uuid=uuid-a",
@@ -101,7 +100,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.True(config.HasClusterCap("n1ql.enhancedPreparedStatements"));
             Assert.Equal("cluster-uuid-1", config.ClusterUuid);
 
-            config.NetworkResolution = NetworkResolution.Default;
             Assert.Equal(
             [
                 "node-0.example.com mgmt=8091/18091 kv=11210/11207 views=8092/18092 query=8093/18093 search=0/0 analytics=0/0 eventing=0/0 uuid=node-uuid-0",
@@ -110,7 +108,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             // An alternate address with ports offers only those ports. Without ports it keeps the node ports.
             var external = builder.Build();
-            external.NetworkResolution = NetworkResolution.External;
+            external.ApplyNetwork(NetworkResolution.External);
             Assert.Equal(
             [
                 "198.51.100.10 mgmt=9091/19091 kv=9210/9207 views=0/0 query=9093/19093 search=0/0 analytics=0/0 eventing=0/0 uuid=node-uuid-0",
@@ -183,7 +181,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal("$HOST:8091", config.Nodes[0].Hostname);
             Assert.Equal("$HOST:11210", config.VBucketServerMap.ServerList[0]);
 
-            config = ConfigParser.Parse(builder.ToJson(), "10.0.0.5");
+            config = ConfigParser.Parse(builder.ToJson(), "10.0.0.5", TestNetworkSelector.Create())!;
 
             Assert.Equal("10.0.0.5", config.NodesExt[0].Hostname);
             Assert.Equal("10.0.0.5:8091", config.Nodes[0].Hostname);

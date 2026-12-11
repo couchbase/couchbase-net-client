@@ -7,7 +7,9 @@ using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
+using Couchbase.Core.Logging;
 using Couchbase.Test.Common.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Couchbase.LoadTests.Core.Configuration
 {
@@ -31,6 +33,7 @@ namespace Couchbase.LoadTests.Core.Configuration
 
         private ReadOnlyMemory<byte> _json;
         private string _bootstrapHost = string.Empty;
+        private NetworkSelector _selector = null!;
 
         [Params(3, 20, 100)]
         public int Nodes { get; set; }
@@ -53,21 +56,21 @@ namespace Couchbase.LoadTests.Core.Configuration
                 : BenchmarkMaps.Global(Nodes, rev: 1, external);
             _json = map.ToUtf8Bytes();
             _bootstrapHost = BenchmarkMaps.Host(0);
+            _selector = new NetworkSelector(
+                new ClusterOptions { ConnectionString = $"couchbase://{_bootstrapHost}", NetworkResolution = Network },
+                NullLogger<NetworkSelector>.Instance, new Redactor(RedactionLevel.None));
+            // The selector picks on the first config, so each measured parse maps on a network that is already picked.
+            ParseOnArrival();
         }
 
         // The return type is object because BucketConfig is internal.
         [Benchmark(Baseline = true)]
         public object Parse() => Decode();
 
-        // The parse and the step of ClusterNode.GetClusterMap after it.
+        // The parse of ClusterNode.GetClusterMap, which also fixes the host names and maps the config on the network.
         [Benchmark]
-        public object ParseOnArrival()
-        {
-            var config = ConfigParser.Parse(_json, DataType.Json, _bootstrapHost, _transcoder, null,
-                NoopRequestSpan.Instance)!;
-            config.NetworkResolution = Network;
-            return config;
-        }
+        public object ParseOnArrival() =>
+            ConfigParser.Parse(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector)!;
 
         private BucketConfig Decode() => _transcoder.Decode<BucketConfig>(_json, default, OpCode.GetClusterConfig)!;
     }

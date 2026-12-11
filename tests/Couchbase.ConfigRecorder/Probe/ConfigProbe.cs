@@ -61,7 +61,7 @@ internal sealed class ConfigProbe : IAsyncDisposable
         _recorder.Write(Stream, "start", new JsonObject
         {
             ["seeds"] = new JsonArray(_seeds.Select(s => (JsonNode?)JsonValue.Create(s.ToString())).ToArray()),
-            ["networkResolution"] = _options.EffectiveNetworkResolution,
+            ["networkResolution"] = _options.NetworkResolution,
             ["tls"] = _options.EffectiveEnableTls,
             ["intervalMs"] = _interval.TotalMilliseconds,
         });
@@ -183,12 +183,6 @@ internal sealed class ConfigProbe : IAsyncDisposable
     {
         lock (_lock)
         {
-            if (!_options.HasNetworkResolution && scope == "cluster")
-            {
-                // The recorded SDK had not decided yet, so decide like the SDK does at bootstrap.
-                config.SetEffectiveNetworkResolution(_options);
-            }
-
             var latest = scope == "cluster" ? _latestCluster : _latestBucket;
             if (latest is not null && config.ConfigVersion <= latest.ConfigVersion) return;
 
