@@ -345,7 +345,7 @@ internal sealed class ConfigProbe : IAsyncDisposable
                 }
 
                 _fetches++;
-                var config = await _node.GetClusterMap(_known, token).ConfigureAwait(false);
+                var config = await _node.GetClusterMap(_known, cancellationToken: token).ConfigureAwait(false);
                 OnAnswer();
 
                 if (config is not null && config.ConfigVersion != _known)
