@@ -39,11 +39,7 @@ namespace Couchbase.UnitTests.Core
             // Arrange
 
             var config = ResourceHelper.ReadResource(configPath, InternalSerializationContext.Default.BucketConfig);
-            var options = new ClusterOptions
-            {
-                NetworkResolution = NetworkResolution.External
-            };
-            config.SetEffectiveNetworkResolution(options);
+            config.ApplyNetwork(NetworkResolution.External);
 
             var nodeAdapter = new NodeAdapter(null, config.NodesExt.First(), config);
             var clusterNode = CreateMockedNode("localhost", 11210, nodeAdapter);

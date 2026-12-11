@@ -412,7 +412,7 @@ public class BucketConfigExtensionTests
     public void GetNodes_AlternateNetwork_EntryPastTheEndHasNoKv()
     {
         var config = KvConfig(["10.0.0.1", "10.0.0.2"], nodesList: ["10.0.0.1"]);
-        config.NetworkResolution = NetworkResolution.External;
+        config.ApplyNetwork(NetworkResolution.External);
         foreach (var nodeExt in config.NodesExt)
         {
             nodeExt.AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
@@ -1466,8 +1466,8 @@ public class BucketConfigExtensionTests
         config.NodesExt[0].AlternateAddresses = ExternalAddress(nodeAHost);
         config.NodesExt[1].AlternateAddresses = ExternalAddress("extB");
 
-        // Set as ConfigHandler does. It also moves the vbucket servers to the external hosts.
-        config.NetworkResolution = NetworkResolution.External;
+        // Set as the parser does. It also moves the vbucket servers to the external hosts.
+        config.ApplyNetwork(NetworkResolution.External);
         return config;
     }
 

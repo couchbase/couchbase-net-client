@@ -390,7 +390,8 @@ namespace Couchbase.Core
                 Opaque = SequenceGenerator.GetNext(),
                 EndPoint = EndPoint,
                 Span = rootSpan,
-                Timeout = timeout ?? _context.ClusterOptions.KvTimeout
+                Timeout = timeout ?? _context.ClusterOptions.KvTimeout,
+                NetworkSelector = _context.NetworkSelector
             };
 
             //This is necessary for compression
@@ -431,11 +432,6 @@ namespace Couchbase.Core
                 cancellationToken)
                 .ConfigureAwait(false);
 
-            if (config is not null)
-            {
-                config.NetworkResolution = _context.ClusterOptions.EffectiveNetworkResolution;
-            }
-
             return config;
         }
 
@@ -448,7 +444,7 @@ namespace Couchbase.Core
             BucketConfig config;
             try
             {
-                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host);
+                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector);
             }
             catch (Exception e)
             {

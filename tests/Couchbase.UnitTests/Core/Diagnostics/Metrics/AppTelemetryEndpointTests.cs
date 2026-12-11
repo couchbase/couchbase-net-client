@@ -406,8 +406,11 @@ public class AppTelemetryEndpointTests
                 ["other"] = new Dictionary<string, string> { ["hostname"] = "example.com" }
             }
         };
-        return Deserialize(new Dictionary<string, object>
+        // On the external network the URI lookup reads an external address that the node does not have, and throws.
+        var config = Deserialize(new Dictionary<string, object>
             { ["rev"] = rev, ["name"] = name, ["nodesExt"] = new[] { nodeExt } });
+        config.ApplyNetwork(NetworkResolution.External);
+        return config;
     }
 
     private static BucketConfig Deserialize(Dictionary<string, object> config) =>

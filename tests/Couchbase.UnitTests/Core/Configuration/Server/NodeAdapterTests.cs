@@ -17,7 +17,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
                 InternalSerializationContext.Default.BucketConfig);
-            config.NetworkResolution = "external";
+            config.ApplyNetwork(NetworkResolution.External);
 
             var nodes = config.GetNodes();
             Assert.True(nodes[0].IsQueryNode);
@@ -47,6 +47,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ResourceHelper.ReadResource("global-config-with-alt-addresses.json",
                 InternalSerializationContext.Default.BucketConfig);
+            config.ApplyNetwork(NetworkResolution.External);
 
             var nodeAdapters = config.GetNodes();
             Assert.NotNull(nodeAdapters);
@@ -164,10 +165,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                     ["external"] = new() { Hostname = "external" }
                 }
             };
-            var bucketConfig = new BucketConfig
-            {
-                Name = "default", NetworkResolution = networkResolution, NodesExt = [nodeExt]
-            };
+            var bucketConfig = new BucketConfig { Name = "default", NodesExt = [nodeExt] };
+            bucketConfig.ApplyNetwork(networkResolution);
             var adapter = new NodeAdapter(new Node { Hostname = "internal:8091" }, nodeExt, bucketConfig);
             var logger = new ListLogger();
 
@@ -232,7 +231,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         }
 
         [Theory]
-        [InlineData(NetworkResolution.Auto, "external")]
         [InlineData(NetworkResolution.External, "external")]
         [InlineData(NetworkResolution.Default, "default")]
         public void When_NodeExt_Has_Alternate_Network_Configured_Use_External_Hostname(string networkType, string expected)
@@ -252,10 +250,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 }
             };
 
-            var bucketConfig = new BucketConfig
-            {
-                NetworkResolution = networkType
-            };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork(networkType);
 
             var adapter = new NodeAdapter(node, nodeExt, bucketConfig);
 
@@ -263,7 +259,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         }
 
         [Theory]
-        [InlineData(NetworkResolution.Auto, "external")]
         [InlineData(NetworkResolution.External, "external")]
         [InlineData(NetworkResolution.Default, "default")]
         public void When_NodeExt_Has_Alternate_Network_With_Ports_Configured_Use_External_Ports(string networkType, string expected)
@@ -312,10 +307,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 }
             };
 
-            var bucketConfig = new BucketConfig
-            {
-                NetworkResolution = networkType,
-            };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork(networkType);
 
             var adapter = new NodeAdapter(node, nodeExt, bucketConfig);
             VerifyServices(expected == "external" ? externalServices : defaultServices, adapter);

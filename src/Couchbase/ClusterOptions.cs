@@ -1082,8 +1082,6 @@ namespace Couchbase
         /// </summary>
         /// <remarks>The default is "Auto"; Alternative addresses will be used if available.</remarks>
         public string NetworkResolution { get; set; } = Couchbase.NetworkResolution.Auto;
-        [CanBeNull] internal string? EffectiveNetworkResolution { get; set; }
-        internal bool HasNetworkResolution => !string.IsNullOrWhiteSpace(EffectiveNetworkResolution);
 
         /// <summary>
         /// Enables compression for key/value operations.

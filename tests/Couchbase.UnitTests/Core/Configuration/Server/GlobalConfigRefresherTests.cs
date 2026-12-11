@@ -12,6 +12,7 @@ using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Test.Common.Utils;
 using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -734,6 +735,91 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal(0, dnsLookups.Count);
     }
 
+    // The selector picked external, and no node of the config that the node returns has an external address. A poll
+    // treats the ignored config as no new config and signals no failed refresh.
+    [Fact]
+    public async Task Poll_WhenTheNodeReturnsAnIgnoredConfig_PublishesNothingAndSignalsNothing()
+    {
+        var pollInterval = TimeSpan.FromSeconds(10);
+        var clock = new SteppableClock();
+        var dnsLookups = new AsyncCounter();
+        var fetches = new AsyncCounter();
+        using var context = CreateContext(out var configHandler, options =>
+        {
+            UseDnsSrv(options, dnsLookups, pollInterval);
+            options.NetworkResolution = NetworkResolution.External;
+        });
+        context.NetworkSelector.Select(ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
+            InternalSerializationContext.Default.BucketConfig));
+        var ignored = Version(5);
+        ignored.NodesExt = [new NodesExt { Hostname = "host0", Services = new Services { Kv = 11210 } }];
+        var node = AddNode(context, "host0", owner: null);
+        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => fetches.Increment())
+            .Returns(() => Task.FromResult(context.NetworkSelector.Map(ignored)!));
+        // A node with no push support, so the loop polls.
+        node.SetupGet(x => x.ServerFeatures).Returns(ServerFeatureSet.Empty);
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        clock.Advance(pollInterval);
+        // Reaching the next sleep means the pass ran to completion.
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
+
+        Assert.Equal(1, fetches.Count);
+        configHandler.Verify(x => x.Publish(It.IsAny<BucketConfig>()), Times.Never);
+        Assert.Equal(0, dnsLookups.Count);
+    }
+
+    // The selector picked external, and no node of the config that each node returns has an external address. The
+    // parse ignores that config, and each node answers with no config. The pass for the pushed version asks every node,
+    // asks again with the retry delays, and gives up with no signal of a failed refresh.
+    [Fact]
+    public async Task Push_WhenEveryNodeReturnsAnIgnoredConfig_RetriesThenGivesUpAndSignalsNothing()
+    {
+        var pollInterval = TimeSpan.FromSeconds(10);
+        var clock = new SteppableClock();
+        var dnsLookups = new AsyncCounter();
+        var fetches = new AsyncCounter();
+        using var context = CreateContext(out var configHandler, options =>
+        {
+            UseDnsSrv(options, dnsLookups, pollInterval);
+            options.NetworkResolution = NetworkResolution.External;
+        });
+        context.NetworkSelector.Select(ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
+            InternalSerializationContext.Default.BucketConfig));
+        var ignored = Version(5);
+        ignored.NodesExt = [new NodesExt { Hostname = "host0", Services = new Services { Kv = 11210 } }];
+        var nodes = new[] { AddNode(context, "host0", owner: null), AddNode(context, "host1", owner: null) };
+        foreach (var node in nodes)
+        {
+            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Callback(() => fetches.Increment())
+                .Returns(() => Task.FromResult(context.NetworkSelector.Map(ignored)!));
+        }
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        refresher.RequestRefresh(new ConfigVersion(1, 5));
+        for (var retry = 0; retry < ConfigRefresher.MaxNullConfigRetries; retry++)
+        {
+            var delay = ConfigRefresher.GetNullConfigRetryDelay(retry);
+            await clock.WaitForSleepAsync(delay).WaitAsync(Deadline);
+            clock.Advance(delay);
+        }
+
+        // After the last retry the loop gives up and sleeps until the next poll.
+        await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);
+        await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
+
+        Assert.Equal(nodes.Length * (ConfigRefresher.MaxNullConfigRetries + 1), fetches.Count);
+        configHandler.Verify(x => x.Publish(It.IsAny<BucketConfig>()), Times.Never);
+        Assert.Equal(0, dnsLookups.Count);
+    }
+
     // NCBC-4423. Nodes that never connected push nothing, so with polling off the refresher polls to find the failed
     // first connects. Each pass asks no node and signals. The 10 s interval lets each signal start a rebootstrap.
     [Fact]
@@ -919,7 +1005,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
 
         var config = Version(1);
         config.NodesExt = [new NodesExt { Hostname = "host1", Services = new Services { Kv = 11210 } }];
-        config.SetEffectiveNetworkResolution(context.ClusterOptions);
+        context.NetworkSelector.Map(config);
         context.Topology.UpdateClusterNodesConfig(config, replace: true);
         await context.Topology.AddBootstrapNodesAsync(null!, CancellationToken.None).WaitAsync(Deadline);
         await clock.WaitForSleepAsync(pollInterval).WaitAsync(Deadline);

@@ -13,8 +13,14 @@ using Couchbase.Utils;
 namespace Couchbase.Core.Configuration.Server
 {
     /// <summary>
-    /// Turns a config from the network into a <see cref="BucketConfig"/>.
+    /// Turns a config from the network into a <see cref="BucketConfig"/> and maps it on the network of the cluster.
     /// </summary>
+    /// <remarks>
+    /// The parser keeps two results apart. A config that the SDK cannot read throws a parse error, as for a config
+    /// with no nodesExt list. A config that the SDK can read, and in which no node has an address on the picked
+    /// network, is ignored. The parser returns null for it and throws nothing, and each caller treats that as no new
+    /// config.
+    /// </remarks>
     internal static class ConfigParser
     {
         private const string HostPlaceholder = "$HOST";
@@ -36,11 +42,13 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="transcoder">The transcoder that deserializes the config.</param>
         /// <param name="compressor">The compressor for a Snappy body.</param>
         /// <param name="span">The parent span of the decompression.</param>
-        /// <returns>The config, or null when the body is empty.</returns>
+        /// <param name="selector">The network selector of the cluster.</param>
+        /// <returns>The config, or null when the body is empty or the config is ignored.</returns>
         public static BucketConfig? Parse(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
-            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span)
+            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span, NetworkSelector selector)
         {
             ThrowIfNoOriginHost(originHost);
+            ThrowIfNoSelector(selector);
 
             BucketConfig? config;
             if ((dataType & DataType.Snappy) != DataType.None)
@@ -59,7 +67,7 @@ namespace Couchbase.Core.Configuration.Server
                 config = transcoder.Decode<BucketConfig>(body, JsonFlags, OpCode.GetClusterConfig);
             }
 
-            return config is null ? null : FixHostNames(config, originHost);
+            return config is null ? null : ApplyNetwork(FixHostNames(config, originHost), selector);
         }
 
         /// <summary>
@@ -67,12 +75,15 @@ namespace Couchbase.Core.Configuration.Server
         /// </summary>
         /// <param name="json">The config as JSON text.</param>
         /// <param name="originHost">The host of the node that sent the config.</param>
-        public static BucketConfig Parse(string json, string originHost)
+        /// <param name="selector">The network selector of the cluster.</param>
+        /// <returns>The config, or null when the config is ignored.</returns>
+        public static BucketConfig? Parse(string json, string originHost, NetworkSelector selector)
         {
             ThrowIfNoOriginHost(originHost);
+            ThrowIfNoSelector(selector);
 
             var config = JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig);
-            return FixHostNames(config, originHost);
+            return ApplyNetwork(FixHostNames(config, originHost), selector);
         }
 
         /// <summary>
@@ -80,16 +91,31 @@ namespace Couchbase.Core.Configuration.Server
         /// </summary>
         /// <param name="stream">The body of the reply.</param>
         /// <param name="originHost">The host of the node that sent the config.</param>
+        /// <param name="selector">The network selector of the cluster.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
-        public static async Task<BucketConfig> ParseAsync(Stream stream, string originHost,
+        /// <returns>The config, or null when the config is ignored.</returns>
+        public static async Task<BucketConfig?> ParseAsync(Stream stream, string originHost, NetworkSelector selector,
             CancellationToken cancellationToken)
         {
             ThrowIfNoOriginHost(originHost);
+            ThrowIfNoSelector(selector);
 
             var config = await JsonSerializer
                 .DeserializeAsync(stream, InternalSerializationContext.Default.BucketConfig, cancellationToken)
                 .ConfigureAwait(false);
-            return FixHostNames(config, originHost);
+            return ApplyNetwork(FixHostNames(config, originHost), selector);
+        }
+
+        private static BucketConfig? ApplyNetwork(BucketConfig config, NetworkSelector selector)
+        {
+            var network = selector.Select(config);
+            if (network is null)
+            {
+                return null;
+            }
+
+            config.ApplyNetwork(network);
+            return config;
         }
 
         private static void ThrowIfNoOriginHost(string originHost)
@@ -98,6 +124,14 @@ namespace Couchbase.Core.Configuration.Server
             {
                 ThrowHelper.ThrowArgumentException("A config needs the host of the node that sent it.",
                     nameof(originHost));
+            }
+        }
+
+        private static void ThrowIfNoSelector(NetworkSelector selector)
+        {
+            if (selector is null)
+            {
+                ThrowHelper.ThrowArgumentNullException(nameof(selector));
             }
         }
 

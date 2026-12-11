@@ -13,7 +13,6 @@ namespace Couchbase.Core.Configuration.Server
     internal class BucketConfig : IEquatable<BucketConfig>, IJsonOnDeserialized
     {
         internal const string GlobalBucketName = "CLUSTER";
-        private string _networkResolution = Couchbase.NetworkResolution.Auto;
         private List<string> _bucketCaps = new();
         private Dictionary<string, IEnumerable<string>> _clusterCaps = new();
         internal ClusterLabels ClusterLabels = new();
@@ -60,30 +59,38 @@ namespace Couchbase.Core.Configuration.Server
             VBucketServerMap = new VBucketServerMapDto();
         }
 
-        public string NetworkResolution
-        {
-            get => _networkResolution;
-            set
-            {
-                _networkResolution = value;
-
-                // UseAlternateAddresses depends on the network resolution, and bootstrap sets it twice: first to the
-                // value not yet chosen, then to the chosen one. Clear the cached value so it is computed again.
-                _useAlternateAddresses = null;
-
-                //After setting the network resolution we need to update the
-                //servers used for VBucketMapping so the correct addresses are used.
-                ResolveHostName();
-            }
-        }
+        /// <summary>
+        /// The network that the server list is mapped on. It is never <see cref="Couchbase.NetworkResolution.Auto"/>.
+        /// </summary>
+        public string NetworkResolution { get; private set; } = Couchbase.NetworkResolution.Default;
 
         /// <summary>
-        /// Sets the "effective" network resolution to be used for alternate addresses, picked by <see cref="NetworkSelector"/>.
+        /// Stores <paramref name="network"/> and maps the vBucket server list on it.
         /// </summary>
-        /// <param name="options">THe <see cref="ClusterOptions"/> for configuration.</param>
-        public void SetEffectiveNetworkResolution(ClusterOptions options)
+        /// <remarks>
+        /// ServerList[i] belongs to NodesExt[i] (RFC 48). An entry whose node has no address on the network, or that
+        /// has no node, keeps the text that the server sent. No node has that endpoint, which means an operation for
+        /// its vBuckets finds no node and is retried. The parser calls this before the config is used, so nothing
+        /// built from the server list exists yet.
+        /// </remarks>
+        internal void ApplyNetwork(string network)
         {
-            NetworkResolution = options.EffectiveNetworkResolution = NetworkSelector.Select(this, options.NetworkResolution);
+            NetworkResolution = network;
+            if (network == Couchbase.NetworkResolution.Default || NodesExt is null
+                || VBucketServerMap?.ServerList is not { } serverList)
+            {
+                return;
+            }
+
+            var count = Math.Min(serverList.Length, NodesExt.Count);
+            for (var i = 0; i < count; i++)
+            {
+                if (NodeNetworkAddress.TryResolve(NodesExt[i], network, out var host, out var ports))
+                {
+                    var port = ports.Kv > 0 ? ports.Kv : ports.KvSsl;
+                    serverList[i] = $"{host}:{port}";
+                }
+            }
         }
 
         /// <summary>
@@ -302,54 +309,9 @@ namespace Couchbase.Core.Configuration.Server
             return !Equals(left, right);
         }
 
-        /// <summary>
-        /// Replaces each vBucket server address with the alternate address of its node, when the config uses an
-        /// alternate network.
-        /// </summary>
-        /// <remarks>
-        /// serverList[i] is the KV address of nodes[i], and the nodes of the bucket come first in nodesExt, in the
-        /// same order (RFC 48). So serverList[i] is the node of nodesExt[i]. A host name match is not used:
-        /// "10.0.0.1" is a substring of "10.0.0.10:11210", and on a shared host every entry matches. The result
-        /// comes from nodesExt alone, so a second call gives the same list.
-        /// </remarks>
-        public void ResolveHostName()
-        {
-            if (NodesExt is null || !UseAlternateAddresses)
-            {
-                return;
-            }
-
-            var serverList = VBucketServerMap.ServerList;
-            var count = Math.Min(serverList.Length, NodesExt.Count);
-            for (var i = 0; i < count; i++)
-            {
-                // A node with no alternate address on this network throws. A config update is then logged and
-                // dropped by the config handler, and a bootstrap fails.
-                var alternateAddress = NodesExt[i].AlternateAddresses[NetworkResolution];
-                var port = alternateAddress.Ports.Kv > 0 ? alternateAddress.Ports.Kv : alternateAddress.Ports.KvSsl;
-                serverList[i] = $"{alternateAddress.Hostname}:{port}";
-            }
-        }
-
-        private bool? _useAlternateAddresses;
         private Dictionary<string, int[]> _serverGroupNodeIndexes;
         private HashSet<string> _bucketCapsSet;
         private HashSet<string> _clusterCapsSet;
-
-        public bool UseAlternateAddresses
-        {
-            get
-            {
-                // One read of the field, as the NetworkResolution setter can clear it between two reads.
-                var useAlternateAddresses = _useAlternateAddresses;
-                if (useAlternateAddresses is null)
-                {
-                    useAlternateAddresses = NodesExt?.Any(x => x.HasAlternateAddress && NetworkResolution == Couchbase.NetworkResolution.External) ?? false;
-                    _useAlternateAddresses = useAlternateAddresses;
-                }
-                return useAlternateAddresses.Value;
-            }
-        }
     }
 }
 

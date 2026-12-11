@@ -43,7 +43,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config1 = ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
                 InternalSerializationContext.Default.BucketConfig);
-            config1.NetworkResolution = "external";
+            config1.ApplyNetwork(NetworkResolution.External);
 
             Assert.Contains("11209", config1.VBucketServerMap.ServerList[0]);
             Assert.Contains("11210", config1.VBucketServerMap.ServerList[1]);
@@ -283,39 +283,109 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         [InlineData("10.0.0.1", "10.0.0.10", 11210, 11210)]
         [InlineData("10.0.0.10", "10.0.0.1", 11210, 11210)]
         [InlineData("127.0.0.1", "127.0.0.1", 12000, 12002)]
-        public void ResolveHostName_EachServerTakesTheAlternateAddressOfItsOwnNode(string host0, string host1,
+        public void ApplyNetwork_External_EachServerTakesTheAlternateAddressOfItsOwnNode(string host0, string host1,
             int kv0, int kv1)
         {
             var config = AlternateAddressConfig((host0, kv0, "ext-a", 31000), (host1, kv1, "ext-b", 31001));
 
-            config.NetworkResolution = NetworkResolution.External;
+            config.ApplyNetwork(NetworkResolution.External);
 
+            Assert.Equal(NetworkResolution.External, config.NetworkResolution);
             Assert.Equal(["ext-a:31000", "ext-b:31001"], config.VBucketServerMap.ServerList);
         }
 
-        // Setting the network resolution again gives the same server list.
         [Fact]
-        public void ResolveHostName_SecondCall_GivesTheSameServerList()
+        public void NetworkResolution_NewConfig_IsDefault()
         {
-            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000), ("10.0.0.10", 11210, "ext-b", 31001));
-
-            config.NetworkResolution = NetworkResolution.External;
-            config.NetworkResolution = NetworkResolution.External;
-
-            Assert.Equal(["ext-a:31000", "ext-b:31001"], config.VBucketServerMap.ServerList);
+            Assert.Equal(NetworkResolution.Default, new BucketConfig().NetworkResolution);
         }
 
-        // Bootstrap sets the network resolution of a global config (no vBucket servers) twice: first to the value not
-        // yet chosen, then to "external". The second value must decide UseAlternateAddresses.
         [Fact]
-        public void UseAlternateAddresses_NetworkResolutionSetAgain_UsesTheNewValue()
+        public void ApplyNetwork_Default_StoresTheNameAndKeepsTheServerList()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000), ("10.0.0.2", 11210, "ext-b", 31001));
+
+            config.ApplyNetwork(NetworkResolution.Default);
+
+            Assert.Equal(NetworkResolution.Default, config.NetworkResolution);
+            Assert.Equal(["10.0.0.1:11210", "10.0.0.2:11210"], config.VBucketServerMap.ServerList);
+        }
+
+        [Fact]
+        public void ApplyNetwork_External_NodeWithNoAlternateAddressKeepsTheServerText()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000), ("10.0.0.2", 11210, "ext-b", 31001),
+                ("10.0.0.3", 11210, "ext-c", 31002));
+            config.NodesExt[1].AlternateAddresses = null;
+
+            config.ApplyNetwork(NetworkResolution.External);
+
+            Assert.Equal(["ext-a:31000", "10.0.0.2:11210", "ext-c:31002"], config.VBucketServerMap.ServerList);
+        }
+
+        [Fact]
+        public void ApplyNetwork_AlternateAddressWithNoPorts_UsesTheDefaultKvPort()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000), ("10.0.0.2", 11210, "ext-b", 31001));
+            config.NodesExt[1].AlternateAddresses[NetworkResolution.External].Ports = null;
+
+            config.ApplyNetwork(NetworkResolution.External);
+
+            Assert.Equal(["ext-a:31000", "ext-b:11210"], config.VBucketServerMap.ServerList);
+        }
+
+        [Fact]
+        public void ApplyNetwork_NoKvPort_UsesTheTlsKvPort()
         {
             var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000));
-            config.VBucketServerMap.ServerList = [];
+            config.NodesExt[0].AlternateAddresses[NetworkResolution.External].Ports =
+                new Couchbase.Core.Configuration.Server.Services { KvSsl = 31207 };
 
-            config.NetworkResolution = null;
-            config.NetworkResolution = NetworkResolution.External;
-            Assert.True(config.UseAlternateAddresses);
+            config.ApplyNetwork(NetworkResolution.External);
+
+            Assert.Equal(["ext-a:31207"], config.VBucketServerMap.ServerList);
+        }
+
+        [Fact]
+        public void ApplyNetwork_CustomNetworkName_RewritesTheServerList()
+        {
+            const string network = "custom-net";
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000), ("10.0.0.2", 11210, "ext-b", 31001));
+            foreach (var nodeExt in config.NodesExt)
+            {
+                var external = nodeExt.AlternateAddresses[NetworkResolution.External];
+                nodeExt.AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [network] = new() { Hostname = "custom-" + external.Hostname, Ports = external.Ports }
+                };
+            }
+
+            config.ApplyNetwork(network);
+
+            Assert.Equal(network, config.NetworkResolution);
+            Assert.Equal(["custom-ext-a:31000", "custom-ext-b:31001"], config.VBucketServerMap.ServerList);
+        }
+
+        [Fact]
+        public void ApplyNetwork_MoreServersThanNodesExt_KeepsTheExtraServers()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000));
+            config.VBucketServerMap.ServerList = ["10.0.0.1:11210", "10.0.0.2:11210"];
+
+            config.ApplyNetwork(NetworkResolution.External);
+
+            Assert.Equal(["ext-a:31000", "10.0.0.2:11210"], config.VBucketServerMap.ServerList);
+        }
+
+        [Fact]
+        public void ApplyNetwork_NoVBucketServerMap_StoresTheName()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000));
+            config.VBucketServerMap = null;
+
+            config.ApplyNetwork(NetworkResolution.External);
+
+            Assert.Equal(NetworkResolution.External, config.NetworkResolution);
         }
 
         private static BucketConfig AlternateAddressConfig(
@@ -351,7 +421,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\config-alternate-addresses.json",
                 InternalSerializationContext.Default.BucketConfig);
-            config.NetworkResolution = NetworkResolution.Auto;
 
             Assert.Equal(3, config.Nodes.Count);
             Assert.Equal(3, config.NodesExt.Count);
@@ -369,6 +438,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\config-alternate-addresses2.json",
                 InternalSerializationContext.Default.BucketConfig);
+            config.ApplyNetwork(NetworkResolution.External);
 
             var nodes = config.GetNodes();
             var nodesExt = config.NodesExt;
@@ -386,12 +456,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         [Theory]
         [InlineData(NetworkResolution.External, 32178, 31903)]
         [InlineData(NetworkResolution.Default, 8093, 18093)]
-        [InlineData(NetworkResolution.Auto, 32178, 31903)]
         public void Test_NetworkResolution(string networkResolution, int n1qlPort, int n1qlSslPort)
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-query.json",
                 InternalSerializationContext.Default.BucketConfig);
-            config.NetworkResolution = networkResolution;
+            config.ApplyNetwork(networkResolution);
 
             var nodes = config.GetNodes();
             var query = nodes.FirstOrDefault(x => x.IsQueryNode);
@@ -407,6 +476,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var clusterOptions = new ClusterOptions().WithConnectionString("couchbase://UNIT_TEST_NO_SUCH_HOST").WithPasswordAuthentication("username", "password");
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-management.json",
                 InternalSerializationContext.Default.BucketConfig);
+            config.ApplyNetwork(NetworkResolution.External);
             var clusterContext = new ClusterContext(new CancellationTokenSource(), new ClusterOptions().WithPasswordAuthentication("username", "password"));
             clusterContext.Topology.GlobalConfig = config;
             Assert.Contains(config.NodesExt, n => n.Services.Mgmt == 0
@@ -432,20 +502,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             {
                 Assert.NotNull(serviceUriProvider.GetRandomManagementUri());
             }
-        }
-
-        [Theory]
-        [InlineData(NetworkResolution.Auto, NetworkResolution.External, @"Documents\Configs\missing-query.json")]
-        [InlineData(NetworkResolution.External, NetworkResolution.External, @"Documents\Configs\missing-query.json")]
-        [InlineData(NetworkResolution.Auto, NetworkResolution.Default, @"Documents\Configs\config-integration-tests.json")]
-        public void Test_SetNetworkResolution(string networkResolution, string effectiveResolution, string configPath)
-        {
-            var options = new ClusterOptions {NetworkResolution = networkResolution};
-
-            var config = ResourceHelper.ReadResource(configPath, InternalSerializationContext.Default.BucketConfig);
-            config.SetEffectiveNetworkResolution(options);
-
-            Assert.Equal(effectiveResolution, options.EffectiveNetworkResolution);
         }
 
         [Fact]
@@ -732,7 +788,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 NodeExt(1, "group-2", external: true),
                 NodeExt(2, "group-1", external: true)
             ]);
-            config.NetworkResolution = NetworkResolution.External;
+            config.ApplyNetwork(NetworkResolution.External);
             Assert.Equal(["203.0.113.10:32210", "203.0.113.11:32210", "203.0.113.12:32210"],
                 config.VBucketServerMap.ServerList);
 

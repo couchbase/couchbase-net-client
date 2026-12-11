@@ -425,20 +425,6 @@ namespace Couchbase
             try
             {
                 Logger.LogInformation("Bootstrapping: server negotiation started for {name}.", Redactor.MetaData(Name));
-                if (Context.ClusterOptions.HasNetworkResolution)
-                {
-                    //Network resolution determined at the GCCCP level
-#pragma warning disable CS8602 // Dereference of a possibly null reference.
-                    CurrentConfig.NetworkResolution = Context.ClusterOptions.EffectiveNetworkResolution;
-#pragma warning restore CS8602 // Dereference of a possibly null reference.
-                }
-                else
-                {
-                    //A non-GCCCP cluster
-#pragma warning disable CS8602 // Dereference of a possibly null reference.
-                    CurrentConfig.SetEffectiveNetworkResolution(Context.ClusterOptions);
-#pragma warning restore CS8602 // Dereference of a possibly null reference.
-                }
                 if (SupportsCollections)
                 {
                     Manifest = await node.GetManifest().ConfigureAwait(false);

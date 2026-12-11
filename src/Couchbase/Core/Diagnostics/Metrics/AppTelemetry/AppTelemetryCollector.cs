@@ -137,9 +137,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
             return false;
         }
 
-        // Configs from the HTTP rebootstrap path keep the default resolution, so prefer the one chosen at bootstrap.
-        var networkResolution = ClusterContext?.ClusterOptions.EffectiveNetworkResolution ?? config.NetworkResolution;
-        var uris = config.GetAppTelemetryUris(TlsEnabled, networkResolution);
+        var uris = config.GetAppTelemetryUris(TlsEnabled, config.NetworkResolution);
 
         _configUris[name] = (config.ConfigVersion, uris);
         return RecomputeRemotesLocked();

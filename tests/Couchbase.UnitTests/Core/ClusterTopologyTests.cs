@@ -105,16 +105,18 @@ namespace Couchbase.UnitTests.Core
             var current = CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2);
             AddExternalAddress(current, GlobalHost1);
             using var context = CreateContextWithGlobalConfig(current, networkResolution);
-            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
 
             var incoming = CreateGlobalConfig(11, vectorSearch: false, GlobalHost1, GlobalHost2);
             AddExternalAddress(incoming, GlobalHost1);
             incoming.NodesExt.Reverse();
+            context.NetworkSelector.Map(incoming);
 
             await context.ConfigUpdatedAsync(incoming);
 
             Assert.Same(incoming, context.GlobalConfig);
-            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
+            Assert.Equal(NetworkResolution.External, context.GlobalConfig.NetworkResolution);
         }
 
         // A new cluster node joins at once and connects in the background, so a connect that fails later cannot hold
@@ -167,7 +169,7 @@ namespace Couchbase.UnitTests.Core
             config.RevEpoch = revEpoch;
             config.Rev = rev;
             config.Name = BucketConfig.GlobalBucketName;
-            // Real global configs omit the vBucket map. The fixture sets it to null, which breaks SetEffectiveNetworkResolution.
+            // Real global configs omit the vBucket map, and the fixture sets it to null.
             config.VBucketServerMap = new VBucketServerMapDto();
             config.NodesExt = config.NodesExt.Where(nodeExt => hosts.Contains(nodeExt.Hostname)).ToList();
 
@@ -194,7 +196,7 @@ namespace Couchbase.UnitTests.Core
             options.AddClusterService<IClusterNodeFactory>(nodeFactory ?? new Mock<IClusterNodeFactory>(MockBehavior.Strict).Object);
             var context = new ClusterContext(new CancellationTokenSource(), options);
 
-            globalConfig.SetEffectiveNetworkResolution(options);
+            context.NetworkSelector.Map(globalConfig);
             context.Topology.GlobalConfig = globalConfig;
             context.Topology.UpdateClusterCapsConfig(globalConfig);
             // A node gets its adapter at bootstrap. The prune skips a node with no adapter, as a bootstrap still uses it.

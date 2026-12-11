@@ -40,6 +40,37 @@ namespace Couchbase.UnitTests.Core
         private const string ConfigWithFfMapsPath = @"Documents\Configs\config-with-ffmaps.json";
         private const string ConfigLocalhostPath = @"Documents\Configs\config-localhost.json";
         private const string OriginHost = "10.0.0.5";
+        private const string PrivateLinkPath = @"Documents\Configs\private-link.json";
+        private const string PrivateLinkHost = "private-endpoint.ui0cn1dkh45zmrb.cloud.couchbase.com";
+
+        /// <summary>
+        /// A pool that answers a config fetch with success and the given body.
+        /// </summary>
+        private static IConnectionPool PoolThatServesConfig(byte[] body)
+        {
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken _) =>
+                {
+                    op.HandleOperationCompleted(ResponseFrame(op.Opaque, ResponseStatus.Success, DataType.Json, body));
+                    return Task.FromResult(true);
+                });
+            return pool.Object;
+        }
+
+        /// <summary>
+        /// Makes the selector of <paramref name="context"/> pick the external network.
+        /// </summary>
+        private static void PickExternal(ClusterContext context) =>
+            context.NetworkSelector.Select(ResourceHelper.ReadResource(PrivateLinkPath,
+                InternalSerializationContext.Default.BucketConfig));
+
+        private static void AssertOnPrivateLinkExternal(BucketConfig config)
+        {
+            Assert.Equal(NetworkResolution.External, config.NetworkResolution);
+            Assert.Equal(new[] { $"{PrivateLinkHost}:11209", $"{PrivateLinkHost}:11210", $"{PrivateLinkHost}:11208" },
+                config.VBucketServerMap.ServerList);
+        }
 
         private static readonly IOperationCompressor SnappyCompressor =
             new OperationCompressor(new SnappierCompression(), new ClusterOptions(), NullLogger<OperationCompressor>.Instance);
@@ -299,6 +330,66 @@ namespace Couchbase.UnitTests.Core
                     It.Is<Exception>(e => e is JsonException && e.Message.Contains("nodesExt")),
                     It.IsAny<Func<It.IsAnyType, Exception, string>>()),
                 Times.Once);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_WithAConfigBody_PublishesItOnTheNetworkOfTheSelector()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published,
+                networkResolution: NetworkResolution.External);
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(PrivateLinkPath));
+            using var clusterNode = CreateClusterNode(context, PoolThatReplies(DataType.Json, body), host: OriginHost);
+
+            using var op = new Get<object> { Key = "key" };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op).WaitAsync(Deadline));
+
+            AssertOnPrivateLinkExternal(Assert.Single(published));
+        }
+
+        // The selector picked external, and no node of the config in the body has an external address.
+        [Fact]
+        public async Task NotMyVBucket_WithAnIgnoredConfig_PublishesNothingAndThrowsNothing()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published,
+                networkResolution: NetworkResolution.External);
+            PickExternal(context);
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            using var clusterNode = CreateClusterNode(context, PoolThatReplies(DataType.Json, body), host: OriginHost);
+
+            using var op = new Get<object> { Key = "key" };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op).WaitAsync(Deadline));
+
+            Assert.Empty(published);
+        }
+
+        [Fact]
+        public async Task GetClusterMap_GivesTheConfigOnTheNetworkOfTheSelector()
+        {
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(PrivateLinkPath));
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.NetworkResolution = NetworkResolution.External;
+            using var context = new ClusterContext(null, options);
+            using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
+
+            var config = await clusterNode.GetClusterMap().WaitAsync(Deadline);
+
+            AssertOnPrivateLinkExternal(config);
+            Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
+        }
+
+        [Fact]
+        public async Task GetClusterMap_WithAnIgnoredConfig_GivesNull()
+        {
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.NetworkResolution = NetworkResolution.External;
+            using var context = new ClusterContext(null, options);
+            PickExternal(context);
+            using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
+
+            Assert.Null(await clusterNode.GetClusterMap().WaitAsync(Deadline));
         }
 
         [Fact]

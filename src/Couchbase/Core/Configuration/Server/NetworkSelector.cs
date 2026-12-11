@@ -108,6 +108,14 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
+        /// <summary>
+        /// Creates the error of a fetch from <paramref name="host"/> whose config the SDK ignored, which fails that
+        /// host so that the next host is tried.
+        /// </summary>
+        internal CouchbaseException CreateConfigIgnoredException(HostEndpointWithPort host) =>
+            new($"The config from {_redactor.SystemData(host)} has no node with an address on network {Selected}, " +
+                "which the SDK picked. The SDK ignores it.");
+
         private string? CheckPickedNetwork(BucketConfig config, string network)
         {
             var nodes = config.NodesExt;
@@ -305,38 +313,6 @@ namespace Couchbase.Core.Configuration.Server
         private sealed class LoggedVersion(ConfigVersion version)
         {
             public ConfigVersion Version { get; } = version;
-        }
-
-        /// <summary>
-        /// Returns the network name for <paramref name="config"/>. It reads only its arguments and writes nothing.
-        /// </summary>
-        /// <param name="config">The config to read the alternate addresses from.</param>
-        /// <param name="requested">The network the user set in <see cref="ClusterOptions.NetworkResolution"/>.</param>
-        public static string Select(BucketConfig config, string requested)
-        {
-            if (config.NodesExt.FirstOrDefault()!.HasAlternateAddress)
-            {
-                //Use heuristic to derive the network resolution from auto
-                if (requested == NetworkResolution.Auto)
-                {
-                    foreach (var nodesExt in config.NodesExt)
-                    {
-                        if (nodesExt.AlternateAddresses.Any())
-                        {
-                            return NetworkResolution.External;
-                        }
-                    }
-
-                    //We detect internal or "default" should be used
-                    return NetworkResolution.Default;
-                }
-
-                //use whatever the caller wants to use
-                return requested;
-            }
-
-            //we don't have any alt addresses so just use the internal address
-            return NetworkResolution.Default;
         }
     }
 

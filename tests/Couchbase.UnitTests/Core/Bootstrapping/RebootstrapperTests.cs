@@ -252,24 +252,31 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         // A DNS SRV record that no node of the cluster config has.
         private const string DnsOnlyHost = "10.1.0.99";
 
-        // NCBC-4415. The first bootstrap picks the network once. The config of a rebootstrap has a first node with no
-        // alternate address, and the rebootstrap keeps the external network.
+        // A DNS SRV record that matches no node address but leads to a node, as a load balancer does.
+        private const string LoadBalancerHost = "10.1.0.98";
+
+        // NCBC-4415. The first bootstrap picks the network once. The seed matches no node address and the nodes have
+        // external addresses, so the pick is external. The config of a rebootstrap has a first node with no alternate
+        // address, and the rebootstrap keeps the external network.
         [Fact]
         public async Task DnsSrvRebootstrap_FirstNodeWithNoAlternateAddress_KeepsTheExternalNetwork()
         {
-            var clusterConfig = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            var clusterConfig = RawDockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            ClusterContext context = null;
             var factory = RebootstrapFactory(() => clusterConfig, (_, _) =>
-                Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused)));
-            using var context = DnsSrvContext(factory.Object, DockerHost(0));
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused)),
+                () => context);
+            context = DnsSrvContext(factory.Object, LoadBalancerHost);
+            using var disposeContext = context;
             await context.BootstrapGlobalAsync().WaitAsync(Deadline);
-            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
-            clusterConfig = DockerConfig(2, PlainNode(0, kv: true), DockerNode(1, kv: true));
+            Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
+            clusterConfig = RawDockerConfig(2, PlainNode(0, kv: true), DockerNode(1, kv: true));
 
             context.SignalConfigRefreshFailed();
             await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(2ul, context.GlobalConfig.Rev);
-            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
             Assert.Equal(NetworkResolution.External, context.GlobalConfig.NetworkResolution);
         }
 
@@ -528,16 +535,19 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// <summary>
         /// A strict factory. A cluster connect to <see cref="DnsOnlyHost"/> is refused, and a cluster connect to any
         /// other host returns a seed that serves the config of <paramref name="clusterConfig"/> at that time. A bucket
-        /// node connect runs <paramref name="connectBucketNode"/> with the endpoint and the bucket name.
+        /// node connect runs <paramref name="connectBucketNode"/> with the endpoint and the bucket name. With
+        /// <paramref name="context"/> the seed maps its config with the network selector of that context.
         /// </summary>
         private static Mock<IClusterNodeFactory> RebootstrapFactory(Func<BucketConfig> clusterConfig,
-            Func<HostEndpointWithPort, string, Task<IClusterNode>> connectBucketNode)
+            Func<HostEndpointWithPort, string, Task<IClusterNode>> connectBucketNode, Func<ClusterContext> context = null)
         {
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
                 .Returns((HostEndpointWithPort endPoint, CancellationToken _) => endPoint.Host == DnsOnlyHost
                     ? Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused))
-                    : Task.FromResult(SeedNode(endPoint, clusterConfig()).Object));
+                    : Task.FromResult((context is null
+                        ? SeedNode(endPoint, clusterConfig())
+                        : SeedNode(endPoint, clusterConfig(), context)).Object));
             factory.Setup(f => f.CreateClusterNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>()))
                 .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter) => CreateGlobalNode(endPoint, nodeAdapter));
             factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
