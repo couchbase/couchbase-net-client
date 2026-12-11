@@ -14,6 +14,7 @@ using Couchbase.Core.IO.Authentication.Authenticators;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Test.Common.Utils;
+using Couchbase.UnitTests.Helpers;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 using Moq;

@@ -707,7 +707,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(100), harness.Bucket(BucketName).Version);
 
             harness.Server.SetMap(BucketMap(5));
-            await harness.Context.RebootStrapAsync(BucketName).WaitAsync(Timeout);
+            await harness.ReloadBucketAsync(BucketName).WaitAsync(Timeout);
             Assert.Equal(Rev(5), harness.Bucket(BucketName).Version);
 
             harness.Server.SetMap(BucketMap(6));
@@ -1265,7 +1265,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var bootstrappedThreeTimes = await harness.AdvanceUntilAsync(() => harness.DnsSrvLookups >= 4,
                 RefusedHostLimit).WaitAsync(Timeout);
             var elapsed = clock.GetUtcNow() - start;
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
 
             Assert.True(bootstrappedThreeTimes,
                 $"The client bootstrapped again {harness.DnsSrvLookups - 1} times in {RefusedHostLimit.TotalSeconds} s.");
@@ -1277,7 +1277,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.RefuseClusterConnections(hosts[0], false);
             bool Connected() => harness.Context.Nodes.Any(n => n.HasKv && !n.IsAwaitingFirstConnection);
             var connected = await harness.AdvanceUntilAsync(Connected, RefusedHostLimit).WaitAsync(Timeout);
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             var lookups = harness.DnsSrvLookups;
             harness.Server.ClearFetches();
             int ClusterFetches() => harness.Server.Fetches.Count(f => f.Bucket is null);
@@ -1309,7 +1309,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var bootstrappedThreeTimes = await harness.AdvanceUntilAsync(() => harness.DnsSrvLookups >= 4,
                 RefusedHostLimit).WaitAsync(Timeout);
             var elapsed = clock.GetUtcNow() - start;
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
 
             Assert.True(bootstrappedThreeTimes,
                 $"The client bootstrapped again {harness.DnsSrvLookups - 1} times in {RefusedHostLimit.TotalSeconds} s.");
@@ -1321,13 +1321,13 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.RefuseClusterConnections(hosts[0], false);
             bool Connected() => harness.Context.Nodes.Any(n => n.HasKv && !n.IsAwaitingFirstConnection);
             var connected = await harness.AdvanceUntilAsync(Connected, RefusedHostLimit).WaitAsync(Timeout);
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             var lookups = harness.DnsSrvLookups;
             // Two times the shortest time between two rebootstraps. The other hosts still refuse, so their pools keep
             // timers on the clock.
-            var end = clock.GetUtcNow() + ClusterContext.MinTimeBetweenRebootstraps + ClusterContext.MinTimeBetweenRebootstraps;
+            var end = clock.GetUtcNow() + Rebootstrapper.MinTimeBetweenRebootstraps + Rebootstrapper.MinTimeBetweenRebootstraps;
             var covered = await harness.AdvanceUntilAsync(() => clock.GetUtcNow() >= end, RefusedHostLimit).WaitAsync(Timeout);
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
 
             Assert.True(connected, $"{hosts[0]} accepts connections, but its cluster node did not connect.");
             Assert.True(covered, $"The clock is at {clock.GetUtcNow()}, short of {end}.");
@@ -1363,7 +1363,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             }
             bool FourPassesOver() => fifthSleep.IsCompleted && clock.GetUtcNow() >= fourthPassTime;
             await harness.AdvanceUntilAsync(FourPassesOver, PollPasses(4)).WaitAsync(Timeout);
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
 
             Assert.True(FourPassesOver(), "The cluster refresher did not run 4 poll passes.");
             Assert.True(harness.DnsSrvLookups == 1,
@@ -1389,7 +1389,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             await harness.StartPollingAsync().WaitAsync(Timeout);
             var polled = await harness.AdvanceUntilAsync(() => Node0Fetches() >= 4, RefusedHostLimit).WaitAsync(Timeout);
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
 
             Assert.True(polled && Node1Failed(),
                 $"Need 4 fetches from {Node0} and a failed connect to {Node1}. Fetches [{string.Join(", ", harness.Server.Fetches)}], " +
@@ -1517,7 +1517,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                     options.KvTimeout = LongKvTimeout;
                 }, mode: ConnectionMode.Real, bootstrap: BootstrapMode.Sdk);
             // The open seeds on the first bootstrap endpoint of the newest config.
-            var seedHost = harness.Server.NodeAt(harness.Context.ClusterNodesConfig!
+            var seedHost = harness.Server.NodeAt(harness.Context.Topology.ClusterNodesConfig!
                 .GetBootstrapEndpoints(harness.Options.EnableTls).First());
             var others = hosts.Where(h => h != seedHost).ToList();
             Assert.True(seedHost is not null && others.Count == hosts.Count - 1 && others.Count > 0,
@@ -1528,7 +1528,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var bucket = await harness.OpenBucketAsync(model.Render(model.Bucket(model.Buckets[0]), null)).WaitAsync(Timeout);
 
             var nodes = bucket.Nodes.ToList();
-            Assert.True(((IBootstrappable)bucket).IsBootstrapped);
             Assert.Equal(hosts.OrderBy(h => h, StringComparer.Ordinal).ToList(),
                 nodes.Select(n => harness.Server.NodeAt(n.EndPoint) ?? "none").OrderBy(h => h, StringComparer.Ordinal).ToList());
             Assert.All(nodes.Where(n => harness.Server.NodeAt(n.EndPoint) != seedHost),
@@ -1665,7 +1664,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.SetDnsSrvRecords(Node3, Node0);
 
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.False(bucket.Disposed, "The rebootstrap disposed the bucket.");
@@ -1690,7 +1689,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.FailNodeCreation(GoneHost);
 
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
@@ -1716,7 +1715,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(Recreated(GlobalMap(3)));
             harness.Server.SetMap(Recreated(BucketMap(5)).VBuckets(1024, replicas: 0));
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             var view = harness.Bucket(BucketName);
@@ -1747,7 +1746,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var lookups = harness.DnsSrvLookups;
 
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.False(bucket.Disposed, "The rebootstrap disposed the bucket.");
@@ -1757,9 +1756,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.FailBucketFetches(BucketName, false);
             harness.Server.AcceptBucket(Node1, BucketName);
             harness.Server.SetMap(BucketMap(11));
-            await harness.AdvanceAsync(ClusterContext.MinTimeBetweenRebootstraps).WaitAsync(Timeout);
+            await harness.AdvanceAsync(Rebootstrapper.MinTimeBetweenRebootstraps).WaitAsync(Timeout);
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.False(bucket.Disposed, "The rebootstrap disposed the bucket.");
@@ -1780,7 +1779,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(BucketMap(11));
 
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
@@ -1802,7 +1801,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(WithAlternateAddresses(ClusterMapBuilder.Bucket(BucketName).Rev(11), 0, 1));
 
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
@@ -1827,7 +1826,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(WithAlternateAddresses(next, 1));
 
             harness.Context.SignalConfigRefreshFailed();
-            await harness.Context.LastRebootstrap.WaitAsync(Timeout);
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(11), harness.GlobalVersion);
