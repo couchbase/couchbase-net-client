@@ -28,8 +28,9 @@ namespace Couchbase.Test.Common.Configuration
     /// <remarks>
     /// A host is a node name, the hostname of the node in nodesExt. Every method that takes a host takes that name.
     /// The server finds the node of a connection from the endpoint the SDK connects to. Read <see cref="NodeAt"/>.
-    /// HELLO grants every feature the SDK asks for. A connection serves the map of the bucket it selected,
-    /// or the global map when it selected none.
+    /// HELLO grants what a server from 7.6 on grants. Read <see cref="Hellos"/>. A connection serves the map of the
+    /// bucket it selected, or the global map when it selected none. <see cref="Serve(string, ServedMap, bool)"/> pushes a
+    /// map change like a server, so a cluster map change also reaches the bucket connections.
     /// </remarks>
     internal sealed partial class FakeClusterServer
     {
@@ -45,6 +46,7 @@ namespace Couchbase.Test.Common.Configuration
         private readonly Dictionary<string, HostState> _hosts = new(StringComparer.Ordinal);
         private readonly List<ConfigFetch> _fetches = new();
         private readonly List<ServerRequest> _received = new();
+        private readonly List<HelloRequest> _hellos = new();
         private readonly List<Session> _sessions = new();
 
         // The nodes that left the cluster, with their reply to SELECT_BUCKET.
@@ -169,6 +171,17 @@ namespace Couchbase.Test.Common.Configuration
             lock (state.Lock)
             {
                 return new HostCounters(state, state.Sessions.Where(s => !s.IsClosed).ToList());
+            }
+        }
+
+        /// <summary>
+        /// Every HELLO the nodes answered, in order. <see cref="ClearFetches"/> keeps them.
+        /// </summary>
+        public IReadOnlyList<HelloRequest> Hellos
+        {
+            get
+            {
+                lock (_lock) return _hellos.ToList();
             }
         }
 
@@ -325,6 +338,11 @@ namespace Couchbase.Test.Common.Configuration
         /// The node pushes only the version, to each connection that negotiated brief notifications.
         /// It does not change the map the node serves.
         /// </summary>
+        /// <remarks>
+        /// Each connection gets the key of the map it uses, which is the bucket name or empty. So one call reaches the
+        /// cluster refresher and each bucket refresher. A server does not push this way. Read
+        /// <see cref="PushBrief(string, string, ulong, ulong)"/> for the server rule.
+        /// </remarks>
         public void PushBrief(string host, ulong epoch, ulong rev)
         {
             foreach (var connection in ConnectionsOn(host))
@@ -336,9 +354,35 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
-        /// The node serves the map from now on, then tells its connections that use the map. A connection uses a bucket
-        /// map when it selected that bucket, and the global map when it selected none. It gets a brief notification when it
-        /// negotiated brief ones, else a full one when it negotiated full ones, else none.
+        /// The node pushes only the version with this key, like a server. An empty key is a cluster map push, and it goes
+        /// to every connection that negotiated brief notifications, bucket connections included. A bucket name goes only
+        /// to the connections that selected that bucket. It does not change the map the node serves.
+        /// </summary>
+        public void PushBrief(string host, string key, ulong epoch, ulong rev)
+        {
+            foreach (var connection in ConnectionsOn(host))
+            {
+                if (key.Length == 0 || connection.Bucket == key) PushBrief(connection, key, epoch, rev);
+            }
+        }
+
+        /// <summary>
+        /// Pushes only the version with this key on one connection, whatever bucket the connection selected. It sends
+        /// nothing when the connection did not negotiate brief notifications.
+        /// </summary>
+        public void PushBrief(Session connection, string key, ulong epoch, ulong rev)
+        {
+            if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)) return;
+
+            Notify(connection, Notification(new ConfigVersion(epoch, rev), key, DataType.None, []));
+        }
+
+        /// <summary>
+        /// The node serves the map from now on, then pushes it like a server. A global map change goes to every
+        /// connection, whatever bucket it selected, with an empty key. A bucket map change goes to the connections that
+        /// selected the bucket, with the bucket name as key, and skips a connection that already got this version or a
+        /// newer one by a push or a fetch. A connection gets a brief notification when it negotiated brief ones, else a
+        /// full one when it negotiated full ones, else none.
         /// </summary>
         public void Serve(string host, ClusterMapBuilder map) => Serve(host, ServedMap.From(map));
 
@@ -354,7 +398,9 @@ namespace Couchbase.Test.Common.Configuration
             var bucket = map.Name == BucketConfig.GlobalBucketName ? null : map.Name;
             foreach (var connection in ConnectionsOn(host))
             {
-                if (connection.Bucket != bucket) continue;
+                if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)
+                    && !connection.Has(ServerFeatures.ClustermapChangeNotification)) continue;
+                if (bucket is not null && (connection.Bucket != bucket || !connection.TakeBucketVersion(map.Version))) continue;
 
                 if (connection.Has(ServerFeatures.ClustermapChangeNotificationBrief))
                 {
@@ -588,10 +634,12 @@ namespace Couchbase.Test.Common.Configuration
             switch (request.OpCode)
             {
                 case OpCode.Helo:
-                    var features = new byte[request.Value.Length];
-                    request.Value.CopyTo(features);
-                    session.Negotiate(features);
-                    return Response(request, ResponseStatus.Success, DataType.None, features);
+                    var asked = ReadFeatures(request.Value);
+                    var granted = Grant(asked);
+                    lock (_lock) _hellos.Add(new HelloRequest(session.Host, session.Id, asked, granted ?? []));
+                    if (granted is null) return Response(request, ResponseStatus.InvalidArguments);
+                    session.Negotiate(granted);
+                    return Response(request, ResponseStatus.Success, DataType.None, WriteFeatures(granted));
                 case OpCode.GetErrorMap:
                     return Response(request, ResponseStatus.Success, DataType.Json, ErrorMap);
                 case OpCode.SaslList:
@@ -612,6 +660,39 @@ namespace Couchbase.Test.Common.Configuration
                 default:
                     return DataOperation(session, request);
             }
+        }
+
+        private static List<ServerFeatures> ReadFeatures(ReadOnlySpan<byte> value)
+        {
+            var features = new List<ServerFeatures>();
+            for (var i = 0; i + 1 < value.Length; i += 2)
+            {
+                features.Add((ServerFeatures)BinaryPrimitives.ReadUInt16BigEndian(value.Slice(i)));
+            }
+            return features;
+        }
+
+        private static byte[] WriteFeatures(IReadOnlyList<ServerFeatures> features)
+        {
+            var value = new byte[features.Count * 2];
+            for (var i = 0; i < features.Count; i++)
+            {
+                BinaryPrimitives.WriteUInt16BigEndian(value.AsSpan(i * 2), (ushort)features[i]);
+            }
+            return value;
+        }
+
+        // Like a server from 7.6 on. A push feature needs Duplex in the same HELLO or the HELLO fails, and the brief push
+        // takes the place of the full one when both are asked. Null means the HELLO fails.
+        private static List<ServerFeatures>? Grant(List<ServerFeatures> asked)
+        {
+            var brief = asked.Contains(ServerFeatures.ClustermapChangeNotificationBrief);
+            if (!asked.Contains(ServerFeatures.Duplex) && (brief || asked.Contains(ServerFeatures.ClustermapChangeNotification)))
+            {
+                return null;
+            }
+
+            return asked.Distinct().Where(f => !(brief && f == ServerFeatures.ClustermapChangeNotification)).ToList();
         }
 
         private ResponseStatus? SelectBucketStatus(string host, string bucket)
@@ -663,6 +744,7 @@ namespace Couchbase.Test.Common.Configuration
 
                 // Like the server, answer with no map when the client already has this version or a newer one.
                 var newer = known is null || map.Version > known.Value;
+                if (newer && connection.Bucket is not null) connection.TakeBucketVersion(map.Version);
                 _fetches.Add(new ConfigFetch(connection.Host, connection.Bucket, known, newer ? map.Version : null, connection.IsSeed));
                 return newer
                     ? Response(request, ResponseStatus.Success, DataType.Json, map.Json)
@@ -709,8 +791,8 @@ namespace Couchbase.Test.Common.Configuration
             DataType dataType = DataType.None, ReadOnlySpan<byte> value = default) =>
             Frame(Magic.ClientResponse, (byte)request.OpCode, (short)status, request.Opaque, dataType, [], [], value);
 
-        // The key is the bucket name, empty for the global map. The extras hold the epoch and the revision.
-        private static SlicedMemoryOwner<byte> Notification(ConfigVersion version, string? bucket, DataType dataType,
+        // A server uses the bucket name as key, and an empty key for the global map. The extras hold the epoch and the revision.
+        private static SlicedMemoryOwner<byte> Notification(ConfigVersion version, string? key, DataType dataType,
             ReadOnlySpan<byte> value)
         {
             Span<byte> extras = stackalloc byte[16];
@@ -718,7 +800,7 @@ namespace Couchbase.Test.Common.Configuration
             BinaryPrimitives.WriteUInt64BigEndian(extras.Slice(8), version.Revision);
             const byte clusterMapChangeNotification = 0x01;
             return Frame(Magic.ServerRequest, clusterMapChangeNotification, 0, 0, dataType, extras,
-                Encoding.UTF8.GetBytes(bucket ?? string.Empty), value);
+                Encoding.UTF8.GetBytes(key ?? string.Empty), value);
         }
 
         private static SlicedMemoryOwner<byte> Frame(Magic magic, byte opCode, short status, uint opaque, DataType dataType,
@@ -919,6 +1001,8 @@ namespace Couchbase.Test.Common.Configuration
 
             private volatile HashSet<ServerFeatures> _features = new();
             private string? _bucket;
+            private readonly object _versionLock = new();
+            private ConfigVersion? _bucketVersion;
 
             protected Session(string host, HostEndpointWithPort address, bool isSeed)
             {
@@ -976,14 +1060,19 @@ namespace Couchbase.Test.Common.Configuration
 
             internal bool Has(ServerFeatures feature) => _features.Contains(feature);
 
-            internal void Negotiate(byte[] features)
+            internal void Negotiate(IEnumerable<ServerFeatures> granted) => _features = new HashSet<ServerFeatures>(granted);
+
+            /// <summary>
+            /// Notes that the connection got this version of its bucket map. False when it already got it or a newer one.
+            /// </summary>
+            internal bool TakeBucketVersion(ConfigVersion version)
             {
-                var negotiated = new HashSet<ServerFeatures>();
-                for (var i = 0; i + 1 < features.Length; i += 2)
+                lock (_versionLock)
                 {
-                    negotiated.Add((ServerFeatures)BinaryPrimitives.ReadUInt16BigEndian(features.AsSpan(i)));
+                    if (_bucketVersion is { } sent && sent >= version) return false;
+                    _bucketVersion = version;
+                    return true;
                 }
-                _features = negotiated;
             }
 
             /// <summary>
@@ -1125,6 +1214,32 @@ namespace Couchbase.Test.Common.Configuration
 
         public override string ToString() =>
             $"{Host}{(Seed ? " seed" : "")} bucket={Bucket ?? "none"} known={KnownVersion?.ToString() ?? "none"} served={Served?.ToString() ?? "none"}";
+    }
+
+    /// <summary>
+    /// One HELLO a node answered.
+    /// </summary>
+    internal sealed class HelloRequest(string host, int session, IReadOnlyList<ServerFeatures> asked,
+        IReadOnlyList<ServerFeatures> granted)
+    {
+        public string Host { get; } = host;
+
+        /// <summary>
+        /// The <see cref="FakeClusterServer.Session.Id"/> of the connection.
+        /// </summary>
+        public int Session { get; } = session;
+
+        /// <summary>
+        /// The features the SDK asked for, in its order.
+        /// </summary>
+        public IReadOnlyList<ServerFeatures> Asked { get; } = asked;
+
+        /// <summary>
+        /// The features the node granted. Empty when the HELLO failed.
+        /// </summary>
+        public IReadOnlyList<ServerFeatures> Granted { get; } = granted;
+
+        public override string ToString() => $"{Host} #{Session} asked=[{string.Join(", ", Asked)}] granted=[{string.Join(", ", Granted)}]";
     }
 
     /// <summary>
