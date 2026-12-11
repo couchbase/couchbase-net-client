@@ -116,16 +116,17 @@ namespace Couchbase.Core.IO.Connections
                 IO.Operations.ServerFeatures.JSON,
                 IO.Operations.ServerFeatures.SubDocReplicaRead,
                 IO.Operations.ServerFeatures.SubdocBinaryXattr,
-                IO.Operations.ServerFeatures.Collections
+                IO.Operations.ServerFeatures.Collections,
+                IO.Operations.ServerFeatures.Duplex,
+                IO.Operations.ServerFeatures.GetClusterConfigWithKnownVersion,
+                IO.Operations.ServerFeatures.DedupeNotMyVbucketClustermap
             };
 
+            // The SDK never asks for the full config push. A server older than 7.6 knows only that one,
+            // which means it sends no push and the config poll picks up its changes.
             if (_clusterOptions.Experiments.EnablePushConfig)
             {
-                features.Add(IO.Operations.ServerFeatures.ClustermapChangeNotification);
                 features.Add(IO.Operations.ServerFeatures.ClustermapChangeNotificationBrief);
-                features.Add(IO.Operations.ServerFeatures.Duplex);
-                features.Add(IO.Operations.ServerFeatures.GetClusterConfigWithKnownVersion);
-                features.Add(IO.Operations.ServerFeatures.DedupeNotMyVbucketClustermap);
             }
 
             if (_clusterOptions.EnableMutationTokens)

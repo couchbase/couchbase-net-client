@@ -323,6 +323,43 @@ namespace Couchbase.UnitTests.Core
         }
 
         [Fact]
+        public async Task GetClusterMap_PushConfigOffAndKnownVersionGranted_SendsTheVersionTheClientHas()
+        {
+            byte[] request = null;
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken _) =>
+                {
+                    var configOp = Assert.IsType<Config>(op);
+                    using var builder = new OperationBuilder();
+                    builder.AdvanceToSegment(OperationSegment.Extras);
+                    configOp.WriteExtras(builder);
+                    builder.AdvanceToSegment(OperationSegment.Key);
+                    builder.AdvanceToSegment(OperationSegment.Body);
+                    builder.WriteHeader(configOp.CreateHeader(DataType.None));
+                    request = builder.GetBuffer().ToArray();
+
+                    // The server has nothing newer than the version the client sent.
+                    op.HandleOperationCompleted(ResponseFrame(op.Opaque, ResponseStatus.Success, DataType.Json, []));
+                    return Task.FromResult(true);
+                });
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.Experiments.EnablePushConfig = false;
+            using var context = new ClusterContext(null, options);
+            using var clusterNode = CreateClusterNode(context, pool.Object);
+            ((IKvHandshakeNode)clusterNode).SetServerFeatures(
+                new ServerFeatureSet([ServerFeatures.GetClusterConfigWithKnownVersion]));
+
+            var config = await clusterNode.GetClusterMap(new ConfigVersion(0x42, 0x0102030405060708)).WaitAsync(Deadline);
+
+            Assert.Null(config);
+            Assert.NotNull(request);
+            Assert.Equal(16, request[HeaderOffsets.ExtrasLength]);
+            Assert.Equal(0x42UL, ByteConverter.ToUInt64(request.AsSpan(HeaderOffsets.HeaderLength), useNbo: true));
+            Assert.Equal(0x0102030405060708UL, ByteConverter.ToUInt64(request.AsSpan(HeaderOffsets.HeaderLength + 8), useNbo: true));
+        }
+
+        [Fact]
         public async Task GetClusterMap_WithAFailedStatus_Throws()
         {
             // A null config means the server has nothing newer, so a failure must not return one.
