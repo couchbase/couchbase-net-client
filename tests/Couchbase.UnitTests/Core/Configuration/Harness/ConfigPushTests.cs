@@ -73,25 +73,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
         }
 
-        // A server from 7.6 on grants only the brief push when the SDK asks for both, so the full push needs an older server.
-        [Fact]
-        public async Task FullPush_AppliesMap()
-        {
-            await using var harness = ConfigHarness.Create(GlobalMap(), release: ServerRelease.Before76);
-            var bucket = await harness.OpenBucketAsync(BucketMap());
-            harness.Server.ClearFetches();
-
-            harness.Server.PushFull(Node1, BucketMap(11).VBuckets(1024, replicas: 2));
-            await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
-            await harness.DrainAsync();
-
-            Assert.Empty(harness.Server.Fetches);
-            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
-            Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
-            Assert.Equal([Node0, Node1], harness.Bucket(BucketName).Nodes);
-        }
-
-        // A server before 7.6 grants no brief push, so the SDK polls the bucket and finds a map that came with no push.
+        // The SDK asks only for the brief push, which a server before 7.6 does not know. So that server grants no push,
+        // and the SDK polls the bucket and finds a map that came with no push.
         [Fact]
         public async Task ServerBefore76_GetsConfigByPoll()
         {
@@ -110,6 +93,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             // The server did not grant the fetch with a known version, so no fetch sends one.
             Assert.All(harness.Server.Fetches, f => Assert.Null(f.KnownVersion));
             Assert.All(harness.Server.Hellos, h => Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotificationBrief, h.Granted));
+            Assert.All(harness.Server.Hellos, h => Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotification, h.Granted));
         }
 
         [Fact]
