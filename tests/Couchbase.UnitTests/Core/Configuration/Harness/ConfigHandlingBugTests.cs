@@ -309,6 +309,54 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(["203.0.113.10:32210", "203.0.113.11:32210"], bucket.CurrentConfig!.VBucketServerMap.ServerList);
         }
 
+        // NCBC-4421, decision 3
+        // After the pick of the external network, the polled maps have no node with an external address. The SDK ignores
+        // them, keeps its config and its nodes, and keeps polling. An ignored map is not a failed fetch, so no rebootstrap
+        // starts, which the DNS SRV connection string would show as a new lookup. A later map on the external network
+        // applies. With auto the DNS SRV records name the external addresses, as for a client outside the network.
+        [Theory]
+        [InlineData(NetworkResolution.External)]
+        [InlineData(NetworkResolution.Auto)]
+        public async Task NCBC4421_PolledMapsWithNoNodeOnThePickedNetwork_AreIgnoredAndStartNoRebootstrap(string network)
+        {
+            await using var harness = ConfigHarness.Create(External(ClusterMapBuilder.Global().Rev(10)),
+                options => options.NetworkResolution = network, pollInterval: PollInterval, bootstrap: BootstrapMode.Sdk,
+                dnsSrv: true, dnsSrvRecords: network == NetworkResolution.Auto ? ExternalDnsSrvRecords : null);
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+            var bucket = await harness.OpenBucketAsync(External(ClusterMapBuilder.Bucket(BucketName).Rev(10)))
+                .WaitAsync(Timeout);
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            var lookups = harness.DnsSrvLookups;
+            harness.Server.ClearFetches();
+
+            harness.Server.SetMap(DefaultOnly(ClusterMapBuilder.Global().Rev(11)));
+            harness.Server.SetMap(DefaultOnly(ClusterMapBuilder.Bucket(BucketName).Rev(11)));
+            await harness.AdvanceAsync(PollPasses(4)).WaitAsync(Timeout);
+
+            var fetches = harness.Server.Fetches;
+            Assert.True(fetches.Count(f => f.Bucket is null && f.Served == Rev(11)) >= 3,
+                $"The cluster refresher did not keep polling. Fetches [{string.Join(", ", fetches)}].");
+            Assert.Contains(fetches, f => f.Bucket == BucketName && f.Served == Rev(11));
+            Assert.Equal(lookups, harness.DnsSrvLookups);
+            Assert.True(harness.Context.Rebootstrapper.LastRebootstrap.IsCompleted, "A rebootstrap is running.");
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(Rev(10), harness.GlobalVersion);
+            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
+            Assert.Equal([Node0, Node1], harness.Nodes.Select(n => n.Name).Distinct());
+            Assert.All(harness.Nodes, n => Assert.True(IsExternal(n.EndPoint), $"Node {n.Name} moved to {n.EndPoint}."));
+            Assert.Equal(["203.0.113.10:32210", "203.0.113.11:32210"], bucket.CurrentConfig!.VBucketServerMap.ServerList);
+
+            harness.Server.SetMap(External(ClusterMapBuilder.Global().Rev(12)));
+            harness.Server.SetMap(External(ClusterMapBuilder.Bucket(BucketName).Rev(12)));
+            var applied = await harness.AdvanceUntilAsync(
+                () => harness.GlobalVersion == Rev(12) && harness.Bucket(BucketName).Version == Rev(12),
+                PollPasses(4)).WaitAsync(Timeout);
+
+            Assert.True(applied, $"The SDK is at cluster {harness.GlobalVersion} and bucket {harness.Bucket(BucketName).Version}.");
+            Assert.Equal(lookups, harness.DnsSrvLookups);
+            Assert.All(harness.Nodes, n => Assert.True(IsExternal(n.EndPoint), $"Node {n.Name} moved to {n.EndPoint}."));
+        }
+
         // Bug 11
         [Fact]
         public async Task BucketMap_WithOnlyServerGroupChange_UpdatesServerGroups()
@@ -1888,9 +1936,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(WithAlternateAddresses(ClusterMapBuilder.Global().Rev(10), 0, 1),
                 options => options.NetworkResolution = network, bootstrap: BootstrapMode.Sdk, dnsSrv: true,
-                dnsSrvRecords: network == NetworkResolution.Auto
-                    ? [new HostEndpoint("203.0.113.10", 32210), new HostEndpoint("203.0.113.11", 32210)]
-                    : null);
+                dnsSrvRecords: network == NetworkResolution.Auto ? ExternalDnsSrvRecords : null);
             Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
             var next = ClusterMapBuilder.Global().Rev(11).Node(Node0, n => n.Uuid("node-uuid-0"));
             harness.Server.SetMap(WithAlternateAddresses(next, 1));
@@ -2195,6 +2241,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         private static ClusterMapBuilder WithServerGroups(ClusterMapBuilder map) => map
             .Node("node-0.example.com", n => n.ServerGroup("group-1"))
             .Node("node-1.example.com", n => n.ServerGroup("group-2"));
+
+        // DNS SRV records of the external addresses that External gives node-0 and node-1.
+        private static readonly HostEndpoint[] ExternalDnsSrvRecords =
+            [new HostEndpoint("203.0.113.10", 32210), new HostEndpoint("203.0.113.11", 32210)];
 
         private static ClusterMapBuilder DefaultOnly(ClusterMapBuilder map) => map
             .Node("node-0.example.com", n => n.Uuid("node-uuid-0"))
