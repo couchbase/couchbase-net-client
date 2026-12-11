@@ -1,18 +1,312 @@
 #nullable enable
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Couchbase.Core.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Core.Configuration.Server
 {
     /// <summary>
-    /// Picks the network name to use for alternate addresses with this heuristic.
-    /// "internal": The SDK should be using the normal addresses/ports as specified in the config.
-    /// "external": The SDK should be using the "external" alternate-address address/ports as specified in the config.
-    /// "auto" (default): The SDK should be making a determination based on the heuristic that is in the RFC at bootstrap
-    /// time only, and then once this determination has been made, the network resolution mode should be unambiguously
-    /// set to "internal" or "external".
+    /// Picks the network of the cluster once and gives the network that each config must be mapped on.
     /// </summary>
-    internal static class NetworkSelector
+    /// <remarks>
+    /// With <see cref="NetworkResolution.Auto"/> the pick compares each seed host of the connection string with
+    /// every address of every node. A match picks the network of that address. With no match the pick is
+    /// <see cref="NetworkResolution.External"/> when a node has an external address, and
+    /// <see cref="NetworkResolution.Default"/> if not. An explicit network is picked on the first config in which
+    /// a node has an address on it. Once picked, the network never changes.
+    /// </remarks>
+    internal sealed partial class NetworkSelector
     {
+        private readonly ClusterOptions _options;
+        private readonly ILogger<NetworkSelector> _logger;
+        private readonly Redactor _redactor;
+
+        private string? _selected;
+
+        // The last config version logged for each kind of repeated log, as the parse runs on every
+        // not-my-vbucket reply and every poll.
+        private LoggedVersion? _lastMissingNetworkWarning;
+        private LoggedVersion? _lastIgnoredConfigError;
+        private LoggedVersion? _lastNodesWithoutAddressError;
+
+        /// <summary>
+        /// Creates the selector of one cluster.
+        /// </summary>
+        /// <remarks>
+        /// The options are read at pick time and not here, as the DNS SRV lookup replaces the connection string
+        /// after the cluster context is built.
+        /// </remarks>
+        public NetworkSelector(ClusterOptions options, ILogger<NetworkSelector> logger, Redactor redactor)
+        {
+            _options = options ?? throw new ArgumentNullException(nameof(options));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
+        }
+
+        /// <summary>
+        /// The picked network, or null until a pick is made.
+        /// </summary>
+        public string? Selected => Volatile.Read(ref _selected);
+
+        /// <summary>
+        /// Returns the network that <paramref name="config"/> must be mapped on, or null when the SDK must ignore
+        /// the config as no node has an address on the picked network.
+        /// </summary>
+        public string? Select(BucketConfig config)
+        {
+            var selected = Volatile.Read(ref _selected);
+            if (selected is null)
+            {
+                var requested = Requested;
+                var tls = _options.EffectiveEnableTls;
+                var seeds = requested == NetworkResolution.Auto
+                    ? NetworkSeed.FromConnectionString(_options.ConnectionStringValue, tls)
+                    : Array.Empty<NetworkSeed>();
+
+                var picked = Pick(config, requested, seeds, tls, out var seedMatched);
+                if (picked is null)
+                {
+                    if (ShouldLog(ref _lastMissingNetworkWarning, config.ConfigVersion, LogLevel.Warning))
+                    {
+                        LogRequestedNetworkMissing(requested);
+                    }
+
+                    return NetworkResolution.Default;
+                }
+
+                // Two configs can be parsed at once before a pick is stored. One wins and the other uses its pick.
+                var winner = Interlocked.CompareExchange(ref _selected, picked, null);
+                if (winner is null)
+                {
+                    LogNetworkPicked(picked, requested, seedMatched);
+                    selected = picked;
+                }
+                else
+                {
+                    selected = winner;
+                }
+            }
+
+            if (selected == NetworkResolution.Default)
+            {
+                return NetworkResolution.Default;
+            }
+
+            return CheckPickedNetwork(config, selected);
+        }
+
+        private string Requested
+        {
+            get
+            {
+                var requested = _options.NetworkResolution;
+                return string.IsNullOrWhiteSpace(requested) ? NetworkResolution.Auto : requested;
+            }
+        }
+
+        private string? CheckPickedNetwork(BucketConfig config, string network)
+        {
+            var nodes = config.NodesExt;
+            var found = 0;
+            var missing = 0;
+            if (nodes is not null)
+            {
+                foreach (var node in nodes)
+                {
+                    if (NodeNetworkAddress.TryResolve(node, network, out _, out _))
+                    {
+                        found++;
+                    }
+                    else
+                    {
+                        missing++;
+                    }
+                }
+            }
+
+            if (found == 0)
+            {
+                if (ShouldLog(ref _lastIgnoredConfigError, config.ConfigVersion, LogLevel.Error))
+                {
+                    LogConfigIgnored(network);
+                }
+
+                return null;
+            }
+
+            if (missing > 0 && ShouldLog(ref _lastNodesWithoutAddressError, config.ConfigVersion, LogLevel.Error))
+            {
+                LogNodesWithoutAddress(_redactor.SystemData(JoinNodesWithoutAddress(nodes!, network)), network);
+            }
+
+            return network;
+        }
+
+        private static string JoinNodesWithoutAddress(List<NodesExt> nodes, string network) =>
+            string.Join(", ", nodes
+                .Where(node => !NodeNetworkAddress.TryResolve(node, network, out _, out _))
+                .Select(node => node.Hostname));
+
+        private bool ShouldLog(ref LoggedVersion? lastLogged, ConfigVersion version, LogLevel level)
+        {
+            if (!_logger.IsEnabled(level))
+            {
+                return false;
+            }
+
+            // A race can log the same version twice, which is fine.
+            var last = Volatile.Read(ref lastLogged);
+            if (last is not null && version <= last.Version)
+            {
+                return false;
+            }
+
+            Volatile.Write(ref lastLogged, new LoggedVersion(version));
+            return true;
+        }
+
+        /// <summary>
+        /// The pick rule. It returns null for an explicit network that no node has an address on.
+        /// </summary>
+        /// <param name="config">The config to pick from.</param>
+        /// <param name="requested">The network the user asked for.</param>
+        /// <param name="seeds">The seed hosts of the connection string, used only for <see cref="NetworkResolution.Auto"/>.</param>
+        /// <param name="tls">True when the SDK connects with TLS, which selects the ports to compare.</param>
+        internal static string? Pick(BucketConfig config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls) =>
+            Pick(config, requested, seeds, tls, out _);
+
+        internal static string? Pick(BucketConfig config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls,
+            out bool seedMatched)
+        {
+            seedMatched = false;
+            if (requested == NetworkResolution.Default)
+            {
+                return NetworkResolution.Default;
+            }
+
+            var nodes = config.NodesExt;
+            if (requested != NetworkResolution.Auto)
+            {
+                return AnyNodeHas(nodes, requested) ? requested : null;
+            }
+
+            if (nodes is null)
+            {
+                return NetworkResolution.Default;
+            }
+
+            foreach (var node in nodes)
+            {
+                if (SeedMatches(seeds, node.Hostname, node.Services, tls))
+                {
+                    seedMatched = true;
+                    return NetworkResolution.Default;
+                }
+
+                if (node.AlternateAddresses is null)
+                {
+                    continue;
+                }
+
+                foreach (var network in node.AlternateAddresses.Keys)
+                {
+                    if (NodeNetworkAddress.TryResolve(node, network, out var host, out var ports)
+                        && SeedMatches(seeds, host, ports, tls))
+                    {
+                        seedMatched = true;
+                        return network;
+                    }
+                }
+            }
+
+            return AnyNodeHas(nodes, NetworkResolution.External)
+                ? NetworkResolution.External
+                : NetworkResolution.Default;
+        }
+
+        private static bool AnyNodeHas(List<NodesExt>? nodes, string network)
+        {
+            if (nodes is null)
+            {
+                return false;
+            }
+
+            foreach (var node in nodes)
+            {
+                if (NodeNetworkAddress.TryResolve(node, network, out _, out _))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool SeedMatches(IReadOnlyList<NetworkSeed> seeds, string? host, Services? ports, bool tls)
+        {
+            if (string.IsNullOrEmpty(host) || ports is null)
+            {
+                return false;
+            }
+
+            var kvPort = tls ? ports.KvSsl : ports.Kv;
+            var managerPort = tls ? ports.MgmtSsl : ports.Mgmt;
+            for (var i = 0; i < seeds.Count; i++)
+            {
+                var seed = seeds[i];
+                if (seed.Host is null || !HostsEqual(seed.Host, host!))
+                {
+                    continue;
+                }
+
+                // A port that the config does not list is 0 and matches no seed.
+                if ((kvPort > 0 && seed.KvPort == kvPort) || (managerPort > 0 && seed.ManagerPort == managerPort))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The seed host has no brackets. A config host can hold an IPv6 address in brackets.
+        private static bool HostsEqual(string seedHost, string configHost)
+        {
+            if (configHost.Length > 2 && configHost[0] == '[' && configHost[configHost.Length - 1] == ']')
+            {
+                return seedHost.Length == configHost.Length - 2
+                       && string.Compare(seedHost, 0, configHost, 1, seedHost.Length,
+                           StringComparison.OrdinalIgnoreCase) == 0;
+            }
+
+            return string.Equals(seedHost, configHost, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [LoggerMessage(0, LogLevel.Information,
+            "The SDK picked network {network} for the requested network {requested}, seed match {seedMatched}.")]
+        private partial void LogNetworkPicked(string network, string requested, bool seedMatched);
+
+        [LoggerMessage(1, LogLevel.Warning,
+            "Network {network} was asked and no node has an address on it. The SDK uses the default addresses for this config.")]
+        private partial void LogRequestedNetworkMissing(string network);
+
+        [LoggerMessage(2, LogLevel.Error,
+            "The config has no node with an address on network {network}. The SDK ignores it and keeps its current config.")]
+        private partial void LogConfigIgnored(string network);
+
+        [LoggerMessage(3, LogLevel.Error,
+            "Nodes {nodes} have no address on network {network}. The SDK creates no connection to them.")]
+        private partial void LogNodesWithoutAddress(Redacted<string> nodes, string network);
+
+        private sealed class LoggedVersion(ConfigVersion version)
+        {
+            public ConfigVersion Version { get; } = version;
+        }
+
         /// <summary>
         /// Returns the network name for <paramref name="config"/>. It reads only its arguments and writes nothing.
         /// </summary>
@@ -44,6 +338,77 @@ namespace Couchbase.Core.Configuration.Server
             //we don't have any alt addresses so just use the internal address
             return NetworkResolution.Default;
         }
+    }
+
+    /// <summary>
+    /// A seed host of the connection string with the ports that it can match on a node address.
+    /// </summary>
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly struct NetworkSeed
+    {
+        private const int DefaultKvPort = 11210;
+        private const int DefaultKvTlsPort = 11207;
+        private const int DefaultManagerPort = 8091;
+        private const int DefaultManagerTlsPort = 18091;
+
+        public NetworkSeed(string host, int? kvPort, int? managerPort)
+        {
+            Host = StripBrackets(host);
+            KvPort = kvPort;
+            ManagerPort = managerPort;
+        }
+
+        /// <summary>
+        /// The host name or IP address, with no brackets around an IPv6 address.
+        /// </summary>
+        public string Host { get; }
+
+        public int? KvPort { get; }
+
+        public int? ManagerPort { get; }
+
+        /// <summary>
+        /// Builds the seeds of <paramref name="connectionString"/>.
+        /// </summary>
+        /// <remarks>
+        /// A host with no port gets the default KV and manager ports for the TLS mode. A host with a port keeps it
+        /// as its KV port, or as its manager port with the http scheme.
+        /// </remarks>
+        public static IReadOnlyList<NetworkSeed> FromConnectionString(ConnectionString? connectionString, bool tls)
+        {
+            if (connectionString is null || connectionString.Hosts.Count == 0)
+            {
+                return Array.Empty<NetworkSeed>();
+            }
+
+            var hosts = connectionString.Hosts;
+            var seeds = new NetworkSeed[hosts.Count];
+            for (var i = 0; i < hosts.Count; i++)
+            {
+                var host = hosts[i];
+                if (host.Port is null)
+                {
+                    seeds[i] = new NetworkSeed(host.Host,
+                        tls ? DefaultKvTlsPort : DefaultKvPort,
+                        tls ? DefaultManagerTlsPort : DefaultManagerPort);
+                }
+                else if (connectionString.Scheme == Scheme.Http)
+                {
+                    seeds[i] = new NetworkSeed(host.Host, null, host.Port);
+                }
+                else
+                {
+                    seeds[i] = new NetworkSeed(host.Host, host.Port, null);
+                }
+            }
+
+            return seeds;
+        }
+
+        private static string StripBrackets(string host) =>
+            host.Length > 2 && host[0] == '[' && host[host.Length - 1] == ']'
+                ? host.Substring(1, host.Length - 2)
+                : host;
     }
 }
 

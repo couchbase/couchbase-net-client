@@ -73,6 +73,8 @@ namespace Couchbase.Core
 
             _logger = ServiceProvider.GetRequiredService<ILogger<ClusterContext>>();
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
+            NetworkSelector = new NetworkSelector(options,
+                ServiceProvider.GetRequiredService<ILogger<NetworkSelector>>(), _redactor);
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
             var clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
 
@@ -110,6 +112,11 @@ namespace Couchbase.Core
         /// The cluster config and the cluster nodes.
         /// </summary>
         internal ClusterTopology Topology { get; }
+
+        /// <summary>
+        /// Picks the network of the cluster and gives the network that each config is mapped on.
+        /// </summary>
+        internal NetworkSelector NetworkSelector { get; }
 
         /// <summary>
         /// Bootstraps again when no node returns a config, and reloads the open buckets.
