@@ -63,7 +63,7 @@ namespace Couchbase.KeyValue
             _bufferCleanup = mutation.ParseCommandValues();
 
             _specs = mutation.MutateCommands.OrderBy(spec => spec.OriginalIndex).ToList();
-            Cas = mutation.Cas;
+            Cas = mutation.ReplyCas;
             MutationToken = mutation.MutationToken ?? MutationToken.Empty;
             Serializer = mutation.Transcoder.Serializer;
         }

@@ -125,8 +125,15 @@ namespace Couchbase.Core.IO.Operations
         /// <inheritdoc />
         public uint Opaque { get; set; }
 
-        /// <inheritdoc />
-        public ulong Cas { get; set; }
+        /// <summary>
+        /// The CAS that the caller sent with the request. No reply changes it.
+        /// </summary>
+        public ulong Cas { get; init; }
+
+        /// <summary>
+        /// The CAS of the last reply that the operation read, which the server sets only when the operation succeeded.
+        /// </summary>
+        public ulong ReplyCas => Header.Cas;
 
         /// <inheritdoc />
         public short? VBucketId { get; set; }
@@ -226,7 +233,7 @@ namespace Couchbase.Core.IO.Operations
         #region Public Properties
 
         /// <summary>
-        /// Expiration to apply for mutation operations, and returns the expiration after the operation is completed.
+        /// Expiration to send with the request.
         /// </summary>
         public uint Expires { get; set; }
 
@@ -373,8 +380,14 @@ namespace Couchbase.Core.IO.Operations
 
             var span = buffer.Memory.Span;
             Header = OperationHeader.Read(span);
-            Cas = Header.Cas;
             _data = buffer;
+
+            if (Header.Status == ResponseStatus.VBucketBelongsToAnotherServer)
+            {
+                // The body of this reply holds a config or nothing, meaning there are no extras to read.
+                TryReadServerDuration(span);
+                return;
+            }
 
             ReadExtras(span);
         }
@@ -384,8 +397,6 @@ namespace Couchbase.Core.IO.Operations
             if (buffer.Length > Header.ExtrasOffset)
             {
                 Flags = Flags.Read(buffer.Slice(Header.ExtrasOffset));
-
-                Expires = ByteConverter.ToUInt32(buffer.Slice(25));
 
                 TryReadServerDuration(buffer);
             }

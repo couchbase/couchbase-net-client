@@ -370,7 +370,7 @@ namespace Couchbase.KeyValue
                 var result = new GetResult(getOp.ExtractBody(), getOp.Transcoder, _getLogger, _fallbackTypeSerializerProvider, status)
                 {
                     Id = getOp.Key,
-                    Cas = getOp.Cas,
+                    Cas = getOp.ReplyCas,
                     OpCode = getOp.OpCode,
                     Flags = getOp.Flags,
                     Header = getOp.Header,
@@ -419,7 +419,7 @@ namespace Couchbase.KeyValue
             return new GetResult(lookupOp.ExtractBody(), lookupOp.Transcoder, _getLogger, _fallbackTypeSerializerProvider, specs, projectList)
             {
                 Id = lookupOp.Key,
-                Cas = lookupOp.Cas,
+                Cas = lookupOp.ReplyCas,
                 OpCode = lookupOp.OpCode,
                 Flags = lookupOp.Flags,
                 Header = lookupOp.Header,
@@ -448,7 +448,7 @@ namespace Couchbase.KeyValue
 
             return new ExistsResult
             {
-                Cas = getMetaOp.Cas,
+                Cas = getMetaOp.ReplyCas,
                 Exists = !result.Deleted && status == ResponseStatus.Success
             };
         }
@@ -473,7 +473,7 @@ namespace Couchbase.KeyValue
             };
             using var ctp = await PrepareAsync(insertOp, options).ConfigureAwait(false);
             await _bucket.RetryAsync(insertOp, ctp.TokenPair).ConfigureAwait(false);
-            return new MutationResult(insertOp.Cas, null, insertOp.MutationToken);
+            return new MutationResult(insertOp.ReplyCas, null, insertOp.MutationToken);
         }
 
         #endregion
@@ -506,7 +506,7 @@ namespace Couchbase.KeyValue
             };
             using var ctp = await PrepareAsync(replaceOp, options).ConfigureAwait(false);
             var status = await _bucket.RetryAsync(replaceOp, ctp.TokenPair).ConfigureAwait(false);
-            return new MutationResult(replaceOp.Cas, null, replaceOp.MutationToken, status);
+            return new MutationResult(replaceOp.ReplyCas, null, replaceOp.MutationToken, status);
         }
 
         #endregion
@@ -597,7 +597,7 @@ namespace Couchbase.KeyValue
             var status = await _bucket.RetryAsync(touchOp, ctp.TokenPair).ConfigureAwait(false);
             options.Status = status;
             return status == ResponseStatus.Success
-                ? new MutationResult(touchOp.Cas, null, touchOp.MutationToken, status)
+                ? new MutationResult(touchOp.ReplyCas, null, touchOp.MutationToken, status)
                 : null;
         }
 
@@ -621,7 +621,7 @@ namespace Couchbase.KeyValue
             return new  GetResult(getAndTouchOp.ExtractBody(), getAndTouchOp.Transcoder, _getLogger, _fallbackTypeSerializerProvider)
             {
                 Id = getAndTouchOp.Key,
-                Cas = getAndTouchOp.Cas,
+                Cas = getAndTouchOp.ReplyCas,
                 Flags = getAndTouchOp.Flags,
                 Header = getAndTouchOp.Header,
                 OpCode = getAndTouchOp.OpCode
@@ -649,7 +649,7 @@ namespace Couchbase.KeyValue
             return new GetResult(getAndLockOp.ExtractBody(), getAndLockOp.Transcoder, _getLogger, _fallbackTypeSerializerProvider, status)
             {
                 Id = getAndLockOp.Key,
-                Cas = getAndLockOp.Cas,
+                Cas = getAndLockOp.ReplyCas,
                 Flags = getAndLockOp.Flags,
                 Header = getAndLockOp.Header,
                 OpCode = getAndLockOp.OpCode
@@ -686,7 +686,7 @@ namespace Couchbase.KeyValue
 
             using var ctp = await PrepareAsync(upsertOp, options).ConfigureAwait(false);
             await _bucket.RetryAsync(upsertOp, ctp.TokenPair).ConfigureAwait(false);
-            return new MutationResult(upsertOp.Cas, null, upsertOp.MutationToken);
+            return new MutationResult(upsertOp.ReplyCas, null, upsertOp.MutationToken);
         }
 
         #endregion
@@ -1017,7 +1017,7 @@ namespace Couchbase.KeyValue
             };
             using var ctp = await PrepareAsync(op, options).ConfigureAwait(false);
             await _bucket.RetryAsync(op, ctp.TokenPair).ConfigureAwait(false);
-            return new MutationResult(op.Cas, null, op.MutationToken);
+            return new MutationResult(op.ReplyCas, null, op.MutationToken);
         }
 
         #endregion
@@ -1038,7 +1038,7 @@ namespace Couchbase.KeyValue
             };
             using var ctp = await PrepareAsync(op, options).ConfigureAwait(false);
             await _bucket.RetryAsync(op, ctp.TokenPair).ConfigureAwait(false);
-            return new MutationResult(op.Cas, null, op.MutationToken);
+            return new MutationResult(op.ReplyCas, null, op.MutationToken);
         }
 
         #endregion
@@ -1060,7 +1060,7 @@ namespace Couchbase.KeyValue
             };
             using var ctp = await PrepareAsync(op, options).ConfigureAwait(false);
             await _bucket.RetryAsync(op, ctp.TokenPair).ConfigureAwait(false);
-            return new CounterResult(op.GetValue(), op.Cas, null, op.MutationToken);
+            return new CounterResult(op.GetValue(), op.ReplyCas, null, op.MutationToken);
         }
 
         #endregion
@@ -1082,7 +1082,7 @@ namespace Couchbase.KeyValue
             };
             using var ctp = await PrepareAsync(op, options).ConfigureAwait(false);
             await _bucket.RetryAsync(op, ctp.TokenPair).ConfigureAwait(false);
-            return new CounterResult(op.GetValue(), op.Cas, null, op.MutationToken);
+            return new CounterResult(op.GetValue(), op.ReplyCas, null, op.MutationToken);
         }
 
         #endregion
@@ -1134,7 +1134,7 @@ namespace Couchbase.KeyValue
             return new GetReplicaResult(getOp.ExtractBody(), getOp.Transcoder, _getLogger, _fallbackTypeSerializerProvider)
             {
                 Id = getOp.Key,
-                Cas = getOp.Cas,
+                Cas = getOp.ReplyCas,
                 OpCode = getOp.OpCode,
                 Flags = getOp.Flags,
                 Header = getOp.Header,
@@ -1369,7 +1369,7 @@ namespace Couchbase.KeyValue
             return new GetReplicaResult(getOp.ExtractBody(), getOp.Transcoder, _getLogger, _fallbackTypeSerializerProvider)
             {
                 Id = getOp.Key,
-                Cas = getOp.Cas,
+                Cas = getOp.ReplyCas,
                 OpCode = getOp.OpCode,
                 Flags = getOp.Flags,
                 Header = getOp.Header,
@@ -1392,7 +1392,7 @@ namespace Couchbase.KeyValue
             return new GetReplicaResult(getOp.ExtractBody(), getOp.Transcoder, _getLogger, _fallbackTypeSerializerProvider)
             {
                 Id = getOp.Key,
-                Cas = getOp.Cas,
+                Cas = getOp.ReplyCas,
                 OpCode = getOp.OpCode,
                 Flags = getOp.Flags,
                 Header = getOp.Header,
