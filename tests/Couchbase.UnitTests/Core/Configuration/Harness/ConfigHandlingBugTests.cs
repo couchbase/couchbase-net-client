@@ -357,6 +357,81 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.All(harness.Nodes, n => Assert.True(IsExternal(n.EndPoint), $"Node {n.Name} moved to {n.EndPoint}."));
         }
 
+        // NCBC-4421, decision 3
+        // After the pick of the external network, a node pushes a new version, and the map of that version has no node
+        // with an external address. Each fetch of it is ignored, which the refresher reads as "the server has nothing
+        // newer". So it asks every node again with a growing delay, a bounded number of times, then gives up with no
+        // rebootstrap. A later version on the external network applies.
+        // The delay to the next pass starts when a pass ends. With only the bucket map ignored, the bucket refresher has
+        // the only due timers, the clock moves only between its passes, and the time of the give up is exact. With the
+        // cluster map ignored too, the clock can move to a timer of the cluster refresher while a bucket pass still runs
+        // on its thread, and that pass then ends at a later clock time. So that row only checks that neither refresher
+        // gives up sooner than the sum of the delays. Both rows check the same fetches.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task NCBC4421_PushedVersionWhoseMapHasNoNodeOnThePickedNetwork_IsRetriedThenDropped(bool clusterMapIgnoredToo)
+        {
+            await using var harness = ConfigHarness.Create(External(ClusterMapBuilder.Global().Rev(10)),
+                options => options.NetworkResolution = NetworkResolution.External, bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            await harness.OpenBucketAsync(External(ClusterMapBuilder.Bucket(BucketName).Rev(10))).WaitAsync(Timeout);
+            var lookups = harness.DnsSrvLookups;
+            harness.Server.ClearFetches();
+            // A pass asks each of the two bucket nodes, and the refresher runs one pass and then its retries.
+            var fetchesUntilGiveUp = (ConfigRefresher.MaxNullConfigRetries + 1) * 2;
+            var timeUntilGiveUp = TimeSpan.FromTicks(Enumerable.Range(0, ConfigRefresher.MaxNullConfigRetries)
+                .Sum(retry => ConfigRefresher.GetNullConfigRetryDelay(retry).Ticks));
+            int IgnoredBucketFetches() => harness.Server.Fetches.Count(f => f.Bucket == BucketName && f.Served == Rev(11));
+            int IgnoredClusterFetches() => harness.Server.Fetches.Count(f => f.Bucket is null && f.Served == Rev(11));
+            // The cluster has the same two nodes, and its refresher can end its last pass after the bucket refresher.
+            bool GaveUp() => IgnoredBucketFetches() == fetchesUntilGiveUp
+                             && (!clusterMapIgnoredToo || IgnoredClusterFetches() == fetchesUntilGiveUp);
+            // Each refresher can fall behind the timers of the other, at most by the whole schedule of the other.
+            var lateWork = clusterMapIgnoredToo ? timeUntilGiveUp : TimeSpan.FromSeconds(1);
+
+            harness.Server.SetMap(clusterMapIgnoredToo
+                ? DefaultOnly(ClusterMapBuilder.Global().Rev(11))
+                : External(ClusterMapBuilder.Global().Rev(11)));
+            harness.Server.SetMap(DefaultOnly(ClusterMapBuilder.Bucket(BucketName).Rev(11)));
+            var clusterVersion = clusterMapIgnoredToo ? Rev(10) : Rev(11);
+            var pushed = harness.Clock.GetUtcNow();
+            harness.Server.PushBrief(Node0, 1, 11);
+            var gaveUp = await harness.AdvanceUntilAsync(GaveUp, timeUntilGiveUp + lateWork).WaitAsync(Timeout);
+
+            Assert.True(gaveUp, $"Rev 11 was fetched {IgnoredBucketFetches()} times for the bucket and {IgnoredClusterFetches()} times "
+                                + $"for the cluster, not {fetchesUntilGiveUp}.");
+            if (clusterMapIgnoredToo)
+            {
+                Assert.InRange(harness.Clock.GetUtcNow() - pushed, timeUntilGiveUp, timeUntilGiveUp + lateWork);
+            }
+            else
+            {
+                Assert.Equal(pushed + timeUntilGiveUp, harness.Clock.GetUtcNow());
+            }
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket is null && f.Served == Rev(11));
+
+            harness.Server.ClearFetches();
+            await harness.AdvanceAsync(TimeSpan.FromSeconds(10)).WaitAsync(Timeout);
+
+            Assert.True(harness.Server.Fetches.Count == 0,
+                $"The refreshers kept fetching after they gave up. Fetches [{string.Join(", ", harness.Server.Fetches)}].");
+            Assert.Equal(lookups, harness.DnsSrvLookups);
+            Assert.False(harness.HasDispatched(BucketName, Rev(11)));
+            Assert.Equal(clusterVersion, harness.GlobalVersion);
+            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
+
+            harness.Server.SetMap(External(ClusterMapBuilder.Global().Rev(12)));
+            harness.Server.SetMap(External(ClusterMapBuilder.Bucket(BucketName).Rev(12)));
+            harness.Server.PushBrief(Node0, 1, 12);
+            await harness.WaitForPublishedAsync(BucketConfig.GlobalBucketName, Rev(12), Timeout);
+            await harness.WaitForPublishedAsync(BucketName, Rev(12), Timeout);
+            await harness.DrainAsync();
+
+            Assert.Equal(Rev(12), harness.GlobalVersion);
+            Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
+            Assert.Equal(lookups, harness.DnsSrvLookups);
+        }
+
         // Bug 11
         [Fact]
         public async Task BucketMap_WithOnlyServerGroupChange_UpdatesServerGroups()
