@@ -105,7 +105,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(connection.Object);
 
             var pool = new ConnectionPoolMock(connectionInitializer.Object, connectionFactory.Object, new Mock<ILogger<IConnectionPool>>().Object);
@@ -133,7 +133,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(connection.Object);
 
             var pool = new ConnectionPoolMock(connectionInitializer.Object, connectionFactory.Object, new Mock<ILogger<IConnectionPool>>().Object);
@@ -145,7 +145,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             // Assert
 
             connectionInitializer.Verify(
-                m => m.InitializeConnectionAsync(connection.Object, It.IsAny<CancellationToken>()),
+                m => m.InitializeConnectionAsync(connection.Object, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()),
                 Times.Once);
         }
 
@@ -165,7 +165,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(ipEndPoint, It.IsAny<CancellationToken>()))
+                .Setup(m => m.CreateAndConnectAsync(ipEndPoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(connection.Object);
 
             var pool = new ConnectionPoolMock(connectionInitializer.Object, connectionFactory.Object, new Mock<ILogger<IConnectionPool>>().Object);
@@ -195,7 +195,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(connection.Object);
 
             var pool = new ConnectionPoolMock(connectionInitializer.Object, connectionFactory.Object, new Mock<ILogger<IConnectionPool>>().Object,
@@ -301,7 +301,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             connectionInitializer.SetupGet(m => m.EndPoint).Returns(_hostEndpoint);
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .Returns(() => refuse
                     ? Task.FromException<IConnection>(new SocketException((int)SocketError.ConnectionRefused))
                     : Task.FromResult(connection.Object));
@@ -332,8 +332,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             connectionInitializer.SetupGet(m => m.EndPoint).Returns(_hostEndpoint);
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
-                .Returns((HostEndpointWithPort _, CancellationToken token) => connection is not null
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort _, KvConnectAttempt _, CancellationToken token) => connection is not null
                     ? Task.FromResult(connection)
                     : Task.FromException<IConnection>(new SocketException(token.IsCancellationRequested
                         ? (int)SocketError.TimedOut

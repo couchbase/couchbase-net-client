@@ -37,6 +37,12 @@ namespace Couchbase.Core.IO.Authentication
         /// </summary>
         public MechanismType MechanismType { get; internal set; }
 
+        /// <summary>
+        /// The username that the mechanism presents, for the log line when the server rejects it. Null for a
+        /// credential with no username, such as a JWT.
+        /// </summary>
+        protected virtual string? Username => null;
+
         public abstract Task AuthenticateAsync(IConnection connection,
             CancellationToken cancellationToken = default);
 
@@ -88,8 +94,10 @@ namespace Couchbase.Core.IO.Authentication
 
             if (status != ResponseStatus.Success && status != ResponseStatus.AuthenticationContinue)
             {
-                throw new AuthenticationFailureException(
-                    $"Cannot authenticate the user. Reason: {status}, Context: {SafeServerReply(op.GetValue()?.ToString())}");
+                var reply = op.GetValue()?.ToString();
+                throw new SaslAuthenticationFailedException(
+                    $"Cannot authenticate the user. Reason: {status}, Context: {SafeServerReply(reply)}",
+                    Username, MechanismType.GetDescription() ?? MechanismType.ToString(), status, reply);
             }
 
             if (status == ResponseStatus.Success)

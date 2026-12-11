@@ -68,7 +68,7 @@ namespace Couchbase.Core.IO.Connections.Channels
 
         #region Logging
 
-        [LoggerMessage(LoggingEvents.ChannelConnectionEvent, LogLevel.Information, "Using the {type}ConnectionPool.")]
+        [LoggerMessage(LoggingEvents.ChannelConnectionEvent, LogLevel.Debug, "Using the {type}ConnectionPool.")]
         private partial void LogUsingConnectionPool(string type);
 
         #endregion

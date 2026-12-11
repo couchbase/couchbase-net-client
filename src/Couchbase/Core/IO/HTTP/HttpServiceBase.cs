@@ -63,7 +63,7 @@ namespace Couchbase.Core.IO.HTTP
             var httpClient = HttpClientFactory.Create();
 
             // set custom header for client / connection ID
-            httpClient.DefaultRequestHeaders.Add(ConnectionIdHeaderName, ClientIdentifier.FormatConnectionString(ConnectionId));
+            httpClient.DefaultRequestHeaders.Add(ConnectionIdHeaderName, HttpClientFactory.InstanceId.FormatConnectionId(ConnectionId));
 
             if (timeout != null)
             {

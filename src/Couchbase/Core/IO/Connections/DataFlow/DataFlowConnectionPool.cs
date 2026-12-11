@@ -47,6 +47,13 @@ namespace Couchbase.Core.IO.Connections.DataFlow
         /// <inheritdoc />
         public sealed override int PendingSends => _sendQueue.Count;
 
+        /// <inheritdoc />
+        /// <remarks>
+        /// Once the pool is disposed, for example because the config no longer lists the node, a connect that then
+        /// fails was abandoned, and is not logged (RFC 0087).
+        /// </remarks>
+        protected override bool IsDisposed => _cts.IsCancellationRequested;
+
         /// <summary>
         /// Creates a new DataFlowConnectionPool.
         /// </summary>
@@ -226,6 +233,7 @@ namespace Couchbase.Core.IO.Connections.DataFlow
                     foreach (var p in toShrink.OrderByDescending(p => p.index))
                     {
                         _connections.RemoveAt(p.index);
+                        p.connection.Connection.SetEnding(KvConnectionEnding.PoolShrunk);
 
                         // Don't wait for close, let it happen in the background. AsTask()
                         // because abandoning a ValueTask is not safe, but abandoning a Task is.
@@ -279,7 +287,7 @@ namespace Couchbase.Core.IO.Connections.DataFlow
                 // Dispose of the connections
                 foreach (var connection in _connections)
                 {
-                    connection.Connection.Dispose();
+                    CloseForDispose(connection.Connection);
                 }
 
                 _connections.Clear();
@@ -454,7 +462,7 @@ namespace Couchbase.Core.IO.Connections.DataFlow
 
                 if (deadCount > 0)
                 {
-                    _logger.LogInformation("Connection pool for {endpoint} has {size} dead connections, removing.",
+                    _logger.LogDebug("Connection pool for {endpoint} has {size} dead connections, removing.",
                         _redactor.SystemData(EndPoint), deadCount);
                 }
 
@@ -466,7 +474,7 @@ namespace Couchbase.Core.IO.Connections.DataFlow
                     {
                         await AddConnectionsAsync(needToRestart, _cts.Token).ConfigureAwait(false);
 
-                        _logger.LogInformation("Restarted {size} connections for {endpoint}.",
+                        _logger.LogDebug("Restarted {size} connections for {endpoint}.",
                             needToRestart, _redactor.SystemData(EndPoint));
                     }
                     catch (Exception ex)

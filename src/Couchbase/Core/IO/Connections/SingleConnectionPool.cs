@@ -178,7 +178,7 @@ namespace Couchbase.Core.IO.Connections
             else if (!stored)
             {
                 // Dispose ran during the connect.
-                connection!.Dispose();
+                CloseForDispose(connection!);
                 connecting.TrySetException(new SocketNotAvailableException(nameof(SingleConnectionPool)));
             }
             else
@@ -201,7 +201,10 @@ namespace Couchbase.Core.IO.Connections
                 _connection = null;
             }
 
-            connection?.Dispose();
+            if (connection is not null)
+            {
+                CloseForDispose(connection);
+            }
         }
     }
 }

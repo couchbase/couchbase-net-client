@@ -125,6 +125,8 @@ namespace Couchbase.UnitTests.Diagnostics
             public bool HasEventing { get; internal set; } = false;
             public bool HasManagement { get; internal set; } = false;
 
+            public void Dispose(Couchbase.Core.IO.Connections.KvConnectionEnding ending) => Dispose();
+
             public void Dispose()
             {
                 throw new NotImplementedException();

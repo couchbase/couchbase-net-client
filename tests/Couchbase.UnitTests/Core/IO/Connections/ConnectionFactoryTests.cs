@@ -83,12 +83,33 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Equal(5, new ClusterOptions().Experiments.MaxKvConnectAttempts);
         }
 
+        // NCBC-4454. Once TCP connects, the factory records the local address and the ID that the connection sends
+        // in HELLO, so a later failure in the attempt can name them.
+        [Fact]
+        public async Task HealthyNode_RecordsTheLocalAddressAndTheHelloId()
+        {
+            var factory = Factory();
+            var attempt = new KvConnectAttempt(1, _clock);
+
+            using var connection = await factory.CreateAndConnectAsync(EndPoint, attempt).WaitAsync(Deadline);
+            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+
+            Assert.Equal(KvConnectStage.Tcp, attempt.Stage);
+            Assert.False(attempt.UsesTls);
+            Assert.Equal(connection.LocalEndPoint, attempt.LocalEndPoint);
+            Assert.Equal(connection.ConnectionId, attempt.ConnectionId);
+
+            // The ID carries the SDK instance that made the connection, as HELLO sends it.
+            Assert.Equal(_instanceId.FormatConnectionId(connection.ConnectionId), connection.ContextId);
+            Assert.Equal(connection.ContextId, attempt.ContextId);
+        }
+
         [Fact]
         public async Task HealthyNode_MakesOneTcpConnectionAndLeavesNoTimer()
         {
             var factory = Factory();
 
-            using var connection = await factory.CreateAndConnectAsync(EndPoint).WaitAsync(Deadline);
+            using var connection = await factory.CreateAndConnectAsync(EndPoint, null).WaitAsync(Deadline);
             using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
 
             Assert.IsType<MultiplexingConnection>(connection);
@@ -103,7 +124,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         {
             using var deadline = PoolDeadline(ConnectTimeout);
             var factory = new ScriptedFactory(this);
-            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null, deadline.Token);
             for (var attempt = 2; attempt <= 5; attempt++)
             {
                 await StepToAttempt(factory, attempt);
@@ -126,7 +147,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             _options.Experiments.MaxKvConnectAttempts = 2;
             using var deadline = PoolDeadline(ConnectTimeout);
             var factory = new ScriptedFactory(this);
-            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null, deadline.Token);
             await StepToAttempt(factory, 2);
 
             _clock.Advance(ConnectTimeout - Interval);
@@ -142,7 +163,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             _options.KvConnectTimeout = Interval;
             using var deadline = PoolDeadline(Interval);
             var factory = new ScriptedFactory(this);
-            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null, deadline.Token);
             await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
 
             _clock.Advance(Interval);
@@ -156,7 +177,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         public async Task SecondAttemptWins_UsesItAndLogsIt()
         {
             var factory = new ScriptedFactory(this) { Connects = attempt => attempt == 2 };
-            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null);
             await StepToAttempt(factory, 2);
 
             using var connection = await connect.WaitAsync(Deadline);
@@ -174,7 +195,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             _options.KvConnectTimeout = Interval;
             using var deadline = PoolDeadline(Interval);
             var factory = new ScriptedFactory(this) { CloseThrows = true };
-            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null, deadline.Token);
             await factory.Started.WaitForAsync(1).WaitAsync(Deadline);
 
             _clock.Advance(Interval);
@@ -206,7 +227,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         {
             using var cts = new CancellationTokenSource();
             var factory = new ScriptedFactory(this);
-            var connect = factory.CreateAndConnectAsync(EndPoint, cts.Token);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null, cts.Token);
             await StepToAttempt(factory, 2);
 
             cts.Cancel();
@@ -224,7 +245,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var factory = Factory();
 
             var error = await Assert.ThrowsAsync<SocketException>(() =>
-                factory.CreateAndConnectAsync(new HostEndpointWithPort("localhost", port)).WaitAsync(Deadline));
+                factory.CreateAndConnectAsync(new HostEndpointWithPort("localhost", port), null).WaitAsync(Deadline));
 
             Assert.Equal(SocketError.ConnectionRefused, error.SocketErrorCode);
             Assert.Equal(0, _clock.LiveTimers);
@@ -238,7 +259,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             UseTls(authenticatorIgnoresToken);
             using var deadline = PoolDeadline(ConnectTimeout);
             var factory = Factory();
-            var connect = factory.CreateAndConnectAsync(EndPoint, deadline.Token);
+            var attempt = new KvConnectAttempt(1, _clock);
+            var connect = factory.CreateAndConnectAsync(EndPoint, attempt, deadline.Token);
             using var accepted = await AcceptClientHello();
 
             _clock.Advance(ConnectTimeout);
@@ -252,6 +274,11 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             }
             Assert.Contains(_sslLogger.Messages, m => m.StartsWith("The TLS handshake with localhost was cancelled"));
             Assert.Equal(0, _clock.LiveTimers);
+            // NCBC-4454. The attempt failed in stage tls, after TCP connected, so it has the local address and an ID.
+            Assert.Equal(KvConnectStage.Tls, attempt.Stage);
+            Assert.True(attempt.UsesTls);
+            Assert.NotNull(attempt.LocalEndPoint);
+            Assert.NotNull(attempt.ConnectionId);
         }
 
         [Theory]
@@ -262,7 +289,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             UseTls(authenticatorIgnoresToken);
             using var cts = new CancellationTokenSource();
             var factory = Factory();
-            var connect = factory.CreateAndConnectAsync(EndPoint, cts.Token);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null, cts.Token);
             using var accepted = await AcceptClientHello();
 
             cts.Cancel();
@@ -276,7 +303,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         {
             UseTls(authenticatorIgnoresToken: false);
             var factory = Factory();
-            var connect = factory.CreateAndConnectAsync(EndPoint);
+            var connect = factory.CreateAndConnectAsync(EndPoint, null);
             var accepted = await AcceptClientHello();
 
             // A peer that closes during the handshake fails it with an error that is not a timeout.
@@ -302,15 +329,46 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var factory = Factory();
 
             await Assert.ThrowsAsync<AuthenticationException>(() =>
-                factory.CreateAndConnectAsync(EndPoint).WaitAsync(Deadline));
+                factory.CreateAndConnectAsync(EndPoint, null).WaitAsync(Deadline));
 
             using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
             await AssertClosedByPeer(accepted);
             Assert.Equal(0, _clock.LiveTimers);
         }
 
+#if NET7_0_OR_GREATER
+        // NCBC-4454. RFC 0087: the connected line has the TLS protocol version and the cipher suite that the
+        // handshake negotiated.
+        [Fact]
+        public async Task TlsHandshake_RecordsTheProtocolAndTheCipherSuite()
+        {
+            UseTls(authenticatorIgnoresToken: false);
+            using var certificate = Couchbase.UnitTests.Core.IO.Authentication.X509.Helpers.TlsTestPki
+                .CreateServerLeaf("localhost", "localhost");
+            var factory = Factory();
+            var attempt = new KvConnectAttempt(1, _clock);
+
+            var connect = factory.CreateAndConnectAsync(EndPoint, attempt);
+            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            using var server = new SslStream(new NetworkStream(accepted, ownsSocket: false));
+            await server.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = certificate,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            }).WaitAsync(Deadline);
+            using var connection = await connect.WaitAsync(Deadline);
+
+            Assert.True(connection.IsSecure);
+            Assert.Equal($"{KvConnectAttempt.ProtocolName(server.SslProtocol)}, {server.NegotiatedCipherSuite}",
+                attempt.TlsDetail);
+            Assert.StartsWith("TLSv1.", attempt.TlsDetail);
+        }
+#endif
+
         private ConnectionFactory Factory() => new(_options, new LoopbackEndPoints(), _logger, _sslLogger,
-            new Redactor(RedactionLevel.None), CallbackFactory(), _clock);
+            new Redactor(RedactionLevel.None), CallbackFactory(), _clock, _instanceId);
+
+        private readonly Couchbase.Core.SdkInstanceId _instanceId = new(0x00000f0c1a2b3c4d);
 
         private static ICertificateValidationCallbackFactory CallbackFactory()
         {
@@ -397,7 +455,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             public ScriptedFactory(ConnectionFactoryTests test)
                 : base(test._options, new LoopbackEndPoints(), test._logger, test._sslLogger,
-                    new Redactor(RedactionLevel.None), CallbackFactory(), test._clock)
+                    new Redactor(RedactionLevel.None), CallbackFactory(), test._clock, test._instanceId)
             {
             }
 

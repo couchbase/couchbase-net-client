@@ -14,6 +14,7 @@ using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
+using Couchbase.UnitTests.Helpers;
 using Couchbase.Test.Common.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -22,6 +23,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 using Xunit.Abstractions;
+using static Couchbase.UnitTests.Core.ClusterContextTestHelpers;
 
 namespace Couchbase.UnitTests.Core;
 /// <summary>
@@ -73,7 +75,9 @@ public class ClusterNodeReauthenticationTests
             .Returns(mockMechanism.Object);
 
         var jwtAuthenticator = new JwtAuthenticator("test-jwt-token");
-        var clusterNode = CreateClusterNode(mockConnectionPool.Object, mockSaslMechanismFactory.Object, jwtAuthenticator);
+        var nodeLogger = new ListLogger<ClusterNode>();
+        var clusterNode = CreateClusterNode(mockConnectionPool.Object, mockSaslMechanismFactory.Object, jwtAuthenticator,
+            logger: nodeLogger);
 
         // Act
         await clusterNode.ReauthenticateKvConnectionsAsync();
@@ -82,6 +86,10 @@ public class ClusterNodeReauthenticationTests
         mockSaslMechanismFactory.Verify(
             f => f.CreateOAuthBearerMechanism(It.Is<string>(t => t == "test-jwt-token")),
             Times.Exactly(3));
+
+        // NCBC-4454. RFC 0087: the update logs one INFO line, from the cluster, so each node's successful
+        // reauthentication logs nothing above DEBUG.
+        Assert.DoesNotContain(nodeLogger.Entries, e => e.Level > LogLevel.Debug);
         mockMechanism.Verify(
             m => m.AuthenticateAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()),
             Times.Exactly(3));
@@ -194,12 +202,49 @@ public class ClusterNodeReauthenticationTests
         mockConnection.Verify(c => c.CloseAsync(It.Is<TimeSpan>(ts => ts > TimeSpan.Zero)), Times.Once);
         // Verify Dispose was not called directly
         mockConnection.Verify(c => c.Dispose(), Times.Never);
+
+        // NCBC-4454. RFC 0087: the SDK closes it in response to an error, so it is an unexpected disconnect, and the
+        // failed reauthentication is the reason.
+        mockConnection.Verify(c => c.SetEnding(It.Is<KvConnectionEnding>(e =>
+            e.IsUnexpected && e.Reason == "reauthentication failed: Auth failed")), Times.Once);
     }
 
     /// <summary>
     /// NCBC-4448. SASL has no fixed timeout of its own, so KvTimeout bounds the reauthentication of an open
     /// connection. A reauthentication that gets no reply closes the connection, as a failed one does.
     /// </summary>
+    [Fact]
+    public async Task ReauthenticateKvConnectionsAsync_ServerRejectsTheJwt_TheDisconnectGivesTheAuthenticationFacts()
+    {
+        // NCBC-4454. RFC 0087: a failed reauthentication is logged on the disconnect line of the connection it closes,
+        // with the identity, the mechanism, the status and the server's ref.
+        var mockConnection = CreateMockConnection(1);
+        var mockConnectionPool = new Mock<IConnectionPool>();
+        mockConnectionPool.Setup(p => p.GetConnections()).Returns(new[] { mockConnection.Object });
+        mockConnectionPool.SetupGet(p => p.Size).Returns(1);
+        SetupPoolRefillDefaults(mockConnectionPool);
+        var mockMechanism = new Mock<ISaslMechanism>();
+        mockMechanism
+            .Setup(m => m.AuthenticateAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SaslAuthenticationFailedException("Cannot authenticate the user.", null, "OAUTHBEARER",
+                ResponseStatus.AuthenticationError, "{\"error\":{\"ref\":\"51c2d3e4\"}}"));
+        var mockSaslMechanismFactory = new Mock<ISaslMechanismFactory>();
+        mockSaslMechanismFactory
+            .Setup(f => f.CreateOAuthBearerMechanism(It.IsAny<string>()))
+            .Returns(mockMechanism.Object);
+        var nodeLogger = new ListLogger<ClusterNode>();
+        var clusterNode = CreateClusterNode(mockConnectionPool.Object, mockSaslMechanismFactory.Object,
+            new JwtAuthenticator("test-jwt-token"), logger: nodeLogger);
+
+        await AssertCompleted(clusterNode.ReauthenticateKvConnectionsAsync());
+
+        // The node logs nothing above DEBUG: the connection gives the failure, once, on its disconnect line.
+        Assert.DoesNotContain(nodeLogger.Entries, e => e.Level > LogLevel.Debug);
+        mockConnection.Verify(c => c.SetEnding(It.Is<KvConnectionEnding>(e => e.IsUnexpected &&
+            e.Reason == "reauthentication failed for JWT using OAUTHBEARER: AUTH_ERROR (0x20), server ref 51c2d3e4")),
+            Times.Once);
+    }
+
     [Fact]
     public async Task ReauthenticateKvConnectionsAsync_NoReply_ClosesTheConnectionAfterKvTimeout()
     {
@@ -497,7 +542,8 @@ public class ClusterNodeReauthenticationTests
         ISaslMechanismFactory saslMechanismFactory,
         IAuthenticator authenticator,
         TimeSpan? kvTimeout = null,
-        TimeProvider clock = null)
+        TimeProvider clock = null,
+        ILogger<ClusterNode> logger = null)
     {
         var clusterOptions = new ClusterOptions()
             .WithConnectionString("couchbases://localhost");
@@ -514,7 +560,7 @@ public class ClusterNodeReauthenticationTests
         var context = new ClusterContext(null, clusterOptions);
         var pool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy());
         var loggerFactory = new TestOutputLoggerFactory(_outputHelper);
-        var logger = new Logger<ClusterNode>(loggerFactory);
+        logger ??= new Logger<ClusterNode>(loggerFactory);
 
         var mockConnectionPoolFactory = new Mock<IConnectionPoolFactory>();
         mockConnectionPoolFactory

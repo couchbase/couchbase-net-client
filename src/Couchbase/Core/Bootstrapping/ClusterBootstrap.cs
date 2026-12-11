@@ -2,6 +2,7 @@ using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Operations;
+using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using DnsClient;
@@ -176,7 +177,7 @@ namespace Couchbase.Core.Bootstrapping
                         //the alt-address, so we will recreate this node.
                         if (bootstrappedFromDnsSrv && config.UseAlternateAddresses)
                         {
-                            node.Dispose();
+                            node.Dispose(KvConnectionEnding.Closed("reconnecting to the alternate address"));
                             node = null;
                         }
 

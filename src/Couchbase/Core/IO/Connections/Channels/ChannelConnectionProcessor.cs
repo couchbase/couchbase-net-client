@@ -228,7 +228,7 @@ namespace Couchbase.Core.IO.Connections.Channels
 
         #region Logging
 
-        [LoggerMessage(201, LogLevel.Information, "Done processing operations on {cid}, IsDead: {isDead}")]
+        [LoggerMessage(201, LogLevel.Debug, "Done processing operations on {cid}, IsDead: {isDead}")]
         private partial void LogDoneProcessingOperations(string cid, bool isDead);
 
         [LoggerMessage(202, LogLevel.Trace, "{status} operation {opaque} on {cid}.")]

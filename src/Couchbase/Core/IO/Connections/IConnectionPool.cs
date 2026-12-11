@@ -124,6 +124,11 @@ namespace Couchbase.Core.IO.Connections
         /// Not freezing first so will have unexpected results.
         /// </remarks>
         Task ScaleAsync(int delta);
+
+        /// <summary>
+        /// Disposes the pool, giving the reason that its connections are closed (RFC 0087).
+        /// </summary>
+        void Dispose(KvConnectionEnding ending);
     }
 }
 

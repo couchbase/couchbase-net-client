@@ -135,6 +135,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             AssertNodePerMapNode(context, config);
             Assert.Contains(context.Nodes, node => ReferenceEquals(node, seed.Object));
             seed.Verify(node => node.Dispose(), Times.Never);
+            seed.Verify(node => node.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
             Assert.Equal(DockerKvPort(1), Assert.Single(created).EndPoint.Port);
         }
 
@@ -184,6 +185,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.All(context.Nodes, node => Assert.Contains(node, nodes));
             secondSeed.Verify(node => node.Dispose(), Times.Once);
             seed.Verify(node => node.Dispose(), Times.Never);
+            seed.Verify(node => node.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
             Assert.Equal(2, created.Count);
         }
 
@@ -210,6 +212,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, neverConnected));
             Assert.True(neverConnected.IsDead);
             seed.Verify(node => node.Dispose(), Times.Never);
+            seed.Verify(node => node.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
             Assert.Equal(DockerHost(0), seed.Object.NodesAdapter.CanonicalHostname);
             Assert.Contains(context.Nodes, node => ReferenceEquals(node, nodes.Single(n => n.EndPoint.Port == DockerKvPort(1))));
             Assert.Empty(created);
@@ -239,7 +242,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.True(context.GlobalConfig.UseAlternateAddresses);
             AssertNodePerMapNode(context, config);
             Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, seed.Object));
-            seed.Verify(node => node.Dispose(), Times.Once);
+            seed.Verify(node => node.Dispose(It.Is<KvConnectionEnding>(e => !e.IsUnexpected && e.Reason == "reconnecting to the alternate address")), Times.Once);
             Assert.Equal(2, created.Count);
         }
 

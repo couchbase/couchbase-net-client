@@ -9,6 +9,7 @@ using Couchbase.Core;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO;
 using Couchbase.Core.IO.Authentication;
+using Couchbase.Core.Logging;
 using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
@@ -20,6 +21,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ObjectPool;
 using Moq;
 using Xunit;
+using static Couchbase.UnitTests.Core.ClusterContextTestHelpers;
 
 namespace Couchbase.UnitTests.Core.IO.Authentication
 {
@@ -157,10 +159,19 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
                                  "\"ref\":\"0b2f1e4c-3d9a-4f7e-9c1b-8a6d5e2f4a10\"}}";
             var server = new ScriptedServer(Rfc5802Sha1.ServerFirst, reply, ResponseStatus.AuthenticationError);
 
-            var ex = await Assert.ThrowsAsync<AuthenticationFailureException>(() =>
-                Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None));
+            var authenticate = AssertCompleted(Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None));
+            var ex = await Assert.ThrowsAsync<SaslAuthenticationFailedException>(() => authenticate);
 
             Assert.Contains(reply, ex.Message);
+
+            // NCBC-4454. RFC 0087: the log line gives the identity, the mechanism, the status and the server's error
+            // ref and context, and never the password.
+            Assert.Equal("0b2f1e4c-3d9a-4f7e-9c1b-8a6d5e2f4a10", ex.ServerRef);
+            Assert.Equal("Authentication failed.", ex.ServerContext);
+            Assert.Equal(
+                "user [<ud>user</ud>] using SCRAM-SHA1: AUTH_ERROR (0x20), server ref 0b2f1e4c-3d9a-4f7e-9c1b-8a6d5e2f4a10, server context \"Authentication failed.\"",
+                ex.Describe(new Redactor(RedactionLevel.Full)));
+            Assert.DoesNotContain("pencil", ex.Describe(new Redactor(RedactionLevel.None)));
         }
 
         [Fact]
@@ -169,12 +180,16 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
             var server = new ScriptedServer(Rfc5802Sha1.ServerFirst, "denied\r\n[INFO] forged\u2028line",
                 ResponseStatus.AuthenticationError);
 
-            var ex = await Assert.ThrowsAsync<AuthenticationFailureException>(() =>
-                Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None));
+            var authenticate = AssertCompleted(Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None));
+            var ex = await Assert.ThrowsAsync<SaslAuthenticationFailedException>(() => authenticate);
 
             Assert.Contains("denied??[INFO] forged?line", ex.Message);
             Assert.DoesNotContain("\n", ex.Message);
             Assert.DoesNotContain("\u2028", ex.Message);
+
+            // A reply that is not a KV error has no ref or context to log.
+            Assert.Null(ex.ServerRef);
+            Assert.Null(ex.ServerContext);
         }
 
         [Fact]
@@ -183,8 +198,8 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
             var server = new ScriptedServer(Rfc5802Sha1.ServerFirst, new string('x', 10_000),
                 ResponseStatus.AuthenticationError);
 
-            var ex = await Assert.ThrowsAsync<AuthenticationFailureException>(() =>
-                Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None));
+            var authenticate = AssertCompleted(Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None));
+            var ex = await Assert.ThrowsAsync<SaslAuthenticationFailedException>(() => authenticate);
 
             Assert.Contains(new string('x', 512) + "...(truncated)", ex.Message);
             Assert.DoesNotContain(new string('x', 513), ex.Message);

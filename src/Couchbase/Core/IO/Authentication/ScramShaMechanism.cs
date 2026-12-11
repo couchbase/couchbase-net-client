@@ -65,6 +65,9 @@ namespace Couchbase.Core.IO.Authentication
         private readonly string _username;
         private readonly string _password;
 
+        /// <inheritdoc />
+        protected override string Username => _username;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="ScramShaMechanism"/> class.
         /// </summary>

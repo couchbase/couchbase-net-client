@@ -290,12 +290,12 @@ namespace Couchbase.UnitTests.Diagnostics
         {
             var connection = new Mock<IConnection>();
             connection.SetupGet(c => c.ConnectionId).Returns(0xa1b2c3d4UL);
-            connection.SetupGet(c => c.ContextId).Returns(ClientIdentifier.FormatConnectionString(0xa1b2c3d4UL));
+            connection.SetupGet(c => c.ContextId).Returns("00000f0c1a2b3c4d/00000000a1b2c3d4");
             connection.SetupGet(c => c.EndPoint).Returns(new IPEndPoint(IPAddress.Loopback, 11210));
 
             var health = DiagnosticsReportProvider.CreateEndpointHealth("default", DateTime.UtcNow, connection.Object, ping: true);
 
-            Assert.Equal($"{ClientIdentifier.InstanceId:x16}/00000000a1b2c3d4", health.Id);
+            Assert.Equal("00000f0c1a2b3c4d/00000000a1b2c3d4", health.Id);
         }
 
         private static MockHttpClientFactory CreateFactory(Func<HttpRequestMessage, HttpResponseMessage> handler) =>

@@ -19,6 +19,27 @@ namespace Couchbase.UnitTests.Helpers
 
         public void Feed(byte[] packet) => _packets.Writer.TryWrite(packet);
 
+        /// <summary>
+        /// Ends the stream, as when the server closes the connection: the next read returns 0.
+        /// </summary>
+        public void End() => _packets.Writer.TryComplete();
+
+        /// <summary>
+        /// Makes the next read throw the error, as when the network resets the connection.
+        /// </summary>
+        public void FailReads(Exception error)
+        {
+            _readError = error;
+            _packets.Writer.TryComplete();
+        }
+
+        /// <summary>
+        /// When set, writes throw this error.
+        /// </summary>
+        public Exception WriteError { get; set; }
+
+        private volatile Exception _readError;
+
         public override async Task<int> ReadAsync(byte[] buffer, int offset, int count,
             CancellationToken cancellationToken)
         {
@@ -29,6 +50,11 @@ namespace Couchbase.UnitTests.Helpers
             }
             catch (ChannelClosedException)
             {
+                if (_readError is { } error)
+                {
+                    throw error;
+                }
+
                 return 0;
             }
 
@@ -48,6 +74,11 @@ namespace Couchbase.UnitTests.Helpers
             }
             catch (ChannelClosedException)
             {
+                if (_readError is { } error)
+                {
+                    throw error;
+                }
+
                 return 0;
             }
 
@@ -76,6 +107,12 @@ namespace Couchbase.UnitTests.Helpers
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) { }
-        public override void Write(byte[] buffer, int offset, int count) { }
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (WriteError is { } error)
+            {
+                throw error;
+            }
+        }
     }
 }

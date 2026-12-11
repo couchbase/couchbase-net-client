@@ -322,6 +322,11 @@ namespace Couchbase.Core.IO.Connections.Channels
                         .Take(shrinkBy)
                         .ToList();
 
+                    foreach (var p in toShrink)
+                    {
+                        p.Connection.SetEnding(KvConnectionEnding.PoolShrunk);
+                    }
+
                     // Stop all connections from receiving new sends, and wait for in flight sends
                     // to complete, in parallel
                     await Task.WhenAll(toShrink.Select(static p => p.CompleteAsync())).ConfigureAwait(false);
@@ -381,6 +386,14 @@ namespace Couchbase.Core.IO.Connections.Channels
             }
 
             LogDisposeConnectionPool(EndPoint);
+
+            // Record why each connection ends before anything can close it. A processor closes its connection when
+            // the token is cancelled or the send queue completes, and that can run inline.
+            foreach (var processor in connections)
+            {
+                processor.Connection.SetEnding(CloseReason);
+            }
+
             _scaleController.Dispose();
             _cts.Cancel(false);
 
@@ -391,7 +404,7 @@ namespace Couchbase.Core.IO.Connections.Channels
             // but we'd like to be more proactive in this case.
             foreach (var processor in connections)
             {
-                processor.Connection.Dispose();
+                CloseForDispose(processor.Connection);
             }
 
             _cts.Dispose();
@@ -463,7 +476,7 @@ namespace Couchbase.Core.IO.Connections.Channels
 
             if (!added)
             {
-                connection.Dispose();
+                CloseForDispose(connection);
                 return false;
             }
 

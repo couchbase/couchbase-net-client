@@ -57,5 +57,13 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
             span.SetAttribute(InnerRequestSpans.DispatchSpan.Attributes.RemotePort, ((IPEndPoint) EndPoint).Port.ToString());
             span.SetAttribute(InnerRequestSpans.DispatchSpan.Attributes.LocalId, ConnectionId.ToString());
         }
+
+        public void OnReady(KvReadyConnection ready)
+        {
+        }
+
+        public void SetEnding(KvConnectionEnding ending)
+        {
+        }
     }
 }

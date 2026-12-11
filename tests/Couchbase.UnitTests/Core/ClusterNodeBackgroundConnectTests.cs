@@ -120,7 +120,7 @@ namespace Couchbase.UnitTests.Core
             var selected = new ConcurrentQueue<string>();
             var connections = new Mock<IConnectionFactory>();
             connections
-                .Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => HandshakeConnection(selected));
             var poolFactory = new ChannelConnectionPoolFactory(connections.Object, context.ClusterOptions,
                 ScaleControllers(), new Redactor(RedactionLevel.None), NullLogger<ChannelConnectionPool>.Instance,
@@ -153,11 +153,14 @@ namespace Couchbase.UnitTests.Core
 
             var node = factory.CreateClusterNode(EndPoint, KvAdapter());
 
-            await logger.WaitForAsync(LogLevel.Warning).WaitAsync(Deadline);
+            // The pool logs each failed attempt at WARN (RFC 0087). The node logs its failed first connect once, at
+            // DEBUG, so the failure is not logged twice.
+            await logger.WaitForAsync(LogLevel.Debug, "first connect").WaitAsync(Deadline);
             Assert.False(node.IsDead);
             Assert.True(node.IsAwaitingFirstConnection);
-            var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
-            Assert.IsType<SocketException>(warning.Exception);
+            var failure = Assert.Single(logger.Entries, e => e.Message.Contains("first connect"));
+            Assert.IsType<SocketException>(failure.Exception);
+            Assert.DoesNotContain(logger.Entries, e => e.Level >= LogLevel.Warning);
 
             await clock.WaitForSleepAsync(ChannelConnectionPool.MinRefillDelay).WaitAsync(Deadline);
             clock.Advance(ChannelConnectionPool.MinRefillDelay);
@@ -171,7 +174,7 @@ namespace Couchbase.UnitTests.Core
             clock.Advance(ChannelConnectionPool.MaxRefillDelay);
 
             Assert.Equal(2, connections.Attempts);
-            Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+            Assert.Single(logger.Entries, e => e.Message.Contains("first connect"));
         }
 
         // A dispose during the first attempt cancels it. The stopped attempt is not logged as a failure.
@@ -220,7 +223,7 @@ namespace Couchbase.UnitTests.Core
             var factory = CreateFactory(context, PoolFactory(context, channelPools: true, connections), logger);
             using var node = factory.CreateClusterNode(EndPoint, KvAdapter());
 
-            await logger.WaitForAsync(LogLevel.Warning).WaitAsync(Deadline);
+            await logger.WaitForAsync(LogLevel.Debug, "first connect").WaitAsync(Deadline);
 
             Assert.True(node.IsAwaitingFirstConnection);
             Assert.True(node.HasFailedFirstConnect);
@@ -346,13 +349,17 @@ namespace Couchbase.UnitTests.Core
 
             using var node = factory.CreateBucketNode(EndPoint, KvAdapter(), Mock.Of<IBucket>(b => b.Name == "travel-sample"));
 
-            await logger.WaitForAsync(LogLevel.Warning).WaitAsync(Deadline);
+            // One WARN line for the failed attempt, from the pool (RFC 0087), and the node's line at DEBUG.
+            await logger.WaitForAsync(LogLevel.Debug, "first connect").WaitAsync(Deadline);
             Assert.False(node.IsDead);
             Assert.True(node.IsAwaitingFirstConnection);
             var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
-            Assert.IsType<SocketException>(warning.Exception);
-            Assert.Contains("travel-sample", warning.Message);
-            Assert.Contains("localhost:11210", warning.Message);
+            Assert.StartsWith("Failed to connect to KV localhost:11210 (no TLS) for bucket [travel-sample], attempt 1 after ",
+                warning.Message);
+            Assert.Contains(", at stage tcp: ConnectionRefused (", warning.Message);
+            var failure = Assert.Single(logger.Entries, e => e.Message.Contains("first connect"));
+            Assert.IsType<SocketException>(failure.Exception);
+            Assert.Contains("travel-sample", failure.Message);
 
             await clock.WaitForSleepAsync(ChannelConnectionPool.MinRefillDelay).WaitAsync(Deadline);
             clock.Advance(ChannelConnectionPool.MinRefillDelay);
@@ -418,7 +425,8 @@ namespace Couchbase.UnitTests.Core
                 });
 
             await Assert.ThrowsAnyAsync<Exception>(() =>
-                node.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default).WaitAsync(Deadline));
+                node.ConnectionInitializer.InitializeConnectionAsync(connection.Object, null, default)
+                    .WaitAsync(Deadline));
 
             Assert.True(context.SupportsPreserveTtl);
             Assert.True(context.SupportsBinaryXattr);
@@ -649,7 +657,7 @@ namespace Couchbase.UnitTests.Core
             public int Attempts => Volatile.Read(ref _attempts);
 
             public async Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
-                CancellationToken cancellationToken = default)
+                KvConnectAttempt connectAttempt, CancellationToken cancellationToken = default)
             {
                 var attempt = Interlocked.Increment(ref _attempts);
                 Signal();
