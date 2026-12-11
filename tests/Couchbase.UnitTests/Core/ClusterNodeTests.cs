@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Compression.Snappier.Internal;
@@ -276,6 +277,28 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
 
             Assert.Empty(published);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_WithABodyThatHasNoNodesExt_PublishesNothingAndLogsTheReason()
+        {
+            var published = new List<BucketConfig>();
+            using var context = CreateContextThatRecordsConfigs(published);
+            var logger = new Mock<ILogger<ClusterNode>>();
+            logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+            var body = Encoding.UTF8.GetBytes("{\"rev\":2,\"name\":\"default\"}");
+            using var clusterNode = CreateClusterNode(context, PoolThatReplies(DataType.Json, body),
+                logger: logger.Object);
+
+            using var op = new Get<object> { Key = "key" };
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
+
+            Assert.Empty(published);
+            logger.Verify(
+                l => l.Log(LogLevel.Warning, It.Is<EventId>(id => id.Id == 106), It.IsAny<It.IsAnyType>(),
+                    It.Is<Exception>(e => e is JsonException && e.Message.Contains("nodesExt")),
+                    It.IsAny<Func<It.IsAnyType, Exception, string>>()),
+                Times.Once);
         }
 
         [Fact]

@@ -105,11 +105,17 @@ namespace Couchbase.Core.Configuration.Server
         /// Replaces the $HOST placeholder with the origin host, and gives the origin host to a node entry with no
         /// host name. A server node with no host name set names itself $HOST in its config.
         /// </summary>
+        /// <exception cref="JsonException">The config is null or has no nodesExt list.</exception>
         private static BucketConfig FixHostNames(BucketConfig? config, string originHost)
         {
             if (config is null)
             {
                 ThrowHelper.ThrowJsonException("The config is null.");
+            }
+
+            if (config.NodesExt is null)
+            {
+                ThrowHelper.ThrowJsonException("The config has no nodesExt list, and the SDK cannot use it.");
             }
 
             foreach (var nodesExt in config.NodesExt)

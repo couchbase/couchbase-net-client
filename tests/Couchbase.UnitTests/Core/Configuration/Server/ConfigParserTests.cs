@@ -30,6 +30,8 @@ public class ConfigParserTests
 
     private const string OriginHost = "10.0.0.5";
 
+    private const string ConfigWithNoNodesExt = "{\"rev\":2,\"name\":\"default\"}";
+
     private static readonly IOperationCompressor Compressor =
         new OperationCompressor(new SnappierCompression(), new ClusterOptions(),
             NullLogger<OperationCompressor>.Instance);
@@ -101,6 +103,17 @@ public class ConfigParserTests
             Compressor, NoopRequestSpan.Instance));
     }
 
+    [Fact]
+    public void Parse_BodyWithNoNodesExt_Throws()
+    {
+        var body = Encoding.UTF8.GetBytes(ConfigWithNoNodesExt);
+
+        var e = Assert.Throws<JsonException>(() => ConfigParser.Parse(body, DataType.Json, OriginHost, Transcoder,
+            Compressor, NoopRequestSpan.Instance));
+
+        Assert.Contains("nodesExt", e.Message);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -137,6 +150,14 @@ public class ConfigParserTests
         Assert.Throws<JsonException>(() => ConfigParser.Parse("null", OriginHost));
     }
 
+    [Fact]
+    public void Parse_JsonTextWithNoNodesExt_Throws()
+    {
+        var e = Assert.Throws<JsonException>(() => ConfigParser.Parse(ConfigWithNoNodesExt, OriginHost));
+
+        Assert.Contains("nodesExt", e.Message);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -153,6 +174,17 @@ public class ConfigParserTests
         var config = await ConfigParser.ParseAsync(stream, OriginHost, CancellationToken.None);
 
         AssertHostsAreTheOriginHost(config);
+    }
+
+    [Fact]
+    public async Task ParseAsync_StreamWithNoNodesExt_Throws()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ConfigWithNoNodesExt));
+
+        var e = await Assert.ThrowsAsync<JsonException>(() => ConfigParser.ParseAsync(stream, OriginHost,
+            CancellationToken.None));
+
+        Assert.Contains("nodesExt", e.Message);
     }
 
     [Theory]

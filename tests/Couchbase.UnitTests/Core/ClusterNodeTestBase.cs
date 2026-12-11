@@ -73,22 +73,22 @@ namespace Couchbase.UnitTests.Core
         }
 
         private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPool connectionPool,
-            string bucketName = null, string host = "localhost")
+            string bucketName = null, string host = "localhost", ILogger<ClusterNode> logger = null)
         {
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
             connectionPoolFactory.Setup(m => m.Create(It.IsAny<IConnectionInitializer>(), It.IsAny<string>())).Returns(connectionPool);
 
-            return CreateClusterNode(context, connectionPoolFactory.Object, bucketName, host);
+            return CreateClusterNode(context, connectionPoolFactory.Object, bucketName, host, logger);
         }
 
         private protected ClusterNode CreateClusterNode(ClusterContext context, IConnectionPoolFactory connectionPoolFactory,
-            string bucketName = null, string host = "localhost")
+            string bucketName = null, string host = "localhost", ILogger<ClusterNode> logger = null)
         {
             var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             return new ClusterNode(
                 context: context,
                 connectionPoolFactory: connectionPoolFactory,
-                logger: new Logger<ClusterNode>(loggerFactory),
+                logger: logger ?? new Logger<ClusterNode>(loggerFactory),
                 operationBuilderPool: new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 circuitBreaker: new CircuitBreaker(new FakeTimeProvider(), new CircuitBreakerConfiguration { Enabled = false }),
                 saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
