@@ -363,6 +363,161 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal([1], forward.Values.Select(v => ((VBucket)v).Replicas.Length).Distinct());
         }
 
+        // Bug 19, NCBC-4425
+        // The old node refuses with no config body. The held config is still the one the send was mapped with, so the
+        // retry goes to the node of the forward map.
+        [Fact]
+        public async Task NotMyVBucket_OnTheSameConfig_RetriesOnTheForwardNode()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var bucket = await harness.OpenBucketAsync(BucketMap().VBucketMap(Chains(0, 1)).ForwardMap(Chains(1, 0)));
+            harness.Server.NotMyVBucket(Node0);
+
+            await GetAfterRefusalAsync(harness, bucket);
+
+            Assert.Equal(1, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(1, harness.Server.ReceivedCount(Node1, OpCode.Get));
+        }
+
+        // Bug 19, NCBC-4425
+        // A new revision comes in after the refusal. It still has a forward map and the key's vBucket has not moved yet,
+        // while the other vBuckets have. The retry follows the current map of the new revision.
+        [Fact]
+        public async Task NotMyVBucket_ThenNewConfigWithVBucketNotMoved_RetriesOnTheCurrentNode()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var bucket = await harness.OpenBucketAsync(BucketMap().VBucketMap(Chains(0, 1)).ForwardMap(Chains(1, 0)));
+            var vBucket = ((VBucket)bucket.KeyMapper!.MapKey(RefusedKey)).Index;
+            harness.Server.NotMyVBucket(Node0);
+
+            var get = Record.ExceptionAsync(() => bucket.DefaultCollection().GetAsync(RefusedKey));
+            await harness.WaitUntilAsync(() => harness.Server.ReceivedCount(Node0, OpCode.Get) == 1, Timeout, "The refused Get");
+            await harness.SettleAsync();
+            var partialMove = Chains(1, 0);
+            partialMove[vBucket] = [0, 1];
+            await harness.ApplyBucketAsync(BucketName, BucketMap(11).VBucketMap(partialMove).ForwardMap(Chains(1, 0)).Build());
+            Assert.True(await harness.AdvanceUntilAsync(() => get.IsCompleted, RetryLimit), "The Get did not finish.");
+            Assert.IsType<DocumentNotFoundException>(await get);
+
+            Assert.Equal(2, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(0, harness.Server.ReceivedCount(Node1, OpCode.Get));
+        }
+
+        // Bug 19, NCBC-4425
+        [Fact]
+        public async Task NotMyVBucket_WithNoForwardActive_RetriesOnTheCurrentNode()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var bucket = await harness.OpenBucketAsync(BucketMap().VBucketMap(Chains(0, 1)).ForwardMap(Chains(-1, 1)));
+            harness.Server.NotMyVBucket(Node0);
+
+            await GetAfterRefusalAsync(harness, bucket);
+
+            Assert.Equal(2, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(0, harness.Server.ReceivedCount(Node1, OpCode.Get));
+        }
+
+        // Bug 19, NCBC-4425
+        [Fact]
+        public async Task NotMyVBucket_WithNoForwardMap_RetriesOnTheCurrentNode()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var bucket = await harness.OpenBucketAsync(BucketMap().VBucketMap(Chains(0, 1)));
+            harness.Server.NotMyVBucket(Node0);
+
+            await GetAfterRefusalAsync(harness, bucket);
+
+            Assert.Equal(2, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(0, harness.Server.ReceivedCount(Node1, OpCode.Get));
+        }
+
+        // Bug 19, NCBC-4425
+        // A new config moves node 1 to the end of the server list, so its old position names node 2, which holds no
+        // copy. The retry of the replica read goes to node 1, which still holds the first replica.
+        [Fact]
+        public async Task ReplicaRead_ThenServerListOrderChanges_RetriesOnTheReplicaNode()
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10));
+            var bucket = await harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)
+                .VBucketMap(Chains(0, 1)));
+            harness.Server.NotMyVBucket(Node1);
+
+            var read = Record.ExceptionAsync(() => bucket.DefaultCollection().GetAnyReplicaAsync(RefusedKey));
+            await harness.WaitUntilAsync(() => harness.Server.ReceivedCount(Node1, OpCode.ReplicaRead) == 1, Timeout,
+                "The refused replica read");
+            await harness.SettleAsync();
+            var reordered = ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 11)
+                .RemoveNode(Node1)
+                .Node(Node1, n => n.Uuid("node-uuid-1").Kv().Query())
+                .VBucketMap(Chains(0, 2));
+            await harness.ApplyBucketAsync(BucketName, reordered.Build());
+            Assert.True(await harness.AdvanceUntilAsync(() => read.IsCompleted, RetryLimit), "The replica read did not finish.");
+            Assert.IsType<DocumentUnretrievableException>(await read);
+
+            Assert.Equal(2, harness.Server.ReceivedCount(Node1, OpCode.ReplicaRead));
+            Assert.Equal(0, harness.Server.ReceivedCount(Node2, OpCode.ReplicaRead));
+        }
+
+        // Bug 19, NCBC-4425
+        // The first replica moves from node 1 to node 2 in the forward map. The held config is still the one that
+        // refused the read, so the retry goes to the first replica of the forward chain.
+        [Fact]
+        public async Task ReplicaRead_NotMyVBucketOnTheSameConfig_RetriesOnTheForwardReplica()
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10));
+            var bucket = await harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)
+                .VBucketMap(Chains(0, 1)).ForwardMap(Chains(0, 2)));
+            harness.Server.NotMyVBucket(Node1);
+
+            var read = Record.ExceptionAsync(() => bucket.DefaultCollection().GetAnyReplicaAsync(RefusedKey));
+            Assert.True(await harness.AdvanceUntilAsync(() => read.IsCompleted, RetryLimit), "The replica read did not finish.");
+            Assert.IsType<DocumentUnretrievableException>(await read);
+
+            Assert.Equal(1, harness.Server.ReceivedCount(Node1, OpCode.ReplicaRead));
+            Assert.Equal(1, harness.Server.ReceivedCount(Node2, OpCode.ReplicaRead));
+        }
+
+        // Bug 19, NCBC-4425
+        // The same move as above for a lookup-in on the replicas. The active and the replica lookups share one opcode,
+        // so node 0 gets the lookup of the active only.
+        [Fact]
+        public async Task ReplicaLookupIn_NotMyVBucketOnTheSameConfig_RetriesOnTheForwardReplica()
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 10));
+            var bucket = await harness.OpenBucketAsync(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), 10)
+                .BucketCapabilities(BucketCapabilities.SUBDOC_REPLICA_READ)
+                .VBucketMap(Chains(0, 1)).ForwardMap(Chains(0, 2)));
+            harness.Server.NotMyVBucket(Node1);
+
+            var lookup = Record.ExceptionAsync(() => bucket.DefaultCollection()
+                .LookupInAnyReplicaAsync(RefusedKey, [LookupInSpec.Get("name")]));
+            Assert.True(await harness.AdvanceUntilAsync(() => lookup.IsCompleted, RetryLimit), "The lookup did not finish.");
+            Assert.IsType<DocumentUnretrievableException>(await lookup);
+
+            Assert.Equal(1, harness.Server.ReceivedCount(Node0, OpCode.MultiLookup));
+            Assert.Equal(1, harness.Server.ReceivedCount(Node1, OpCode.MultiLookup));
+            Assert.Equal(1, harness.Server.ReceivedCount(Node2, OpCode.MultiLookup));
+        }
+
+        private const string RefusedKey = "key-0";
+
+        private const string Node2 = "node-2.example.com";
+
+        // Covers the retry delays of a few not-my-vbucket refusals.
+        private static readonly TimeSpan RetryLimit = TimeSpan.FromSeconds(1);
+
+        // The same chain for each of the 1024 vBuckets.
+        private static short[][] Chains(short active, short replica) =>
+            Enumerable.Range(0, 1024).Select(_ => new[] { active, replica }).ToArray();
+
+        // The bucket holds no documents, so the Get ends with not found once a node accepts it.
+        private static async Task GetAfterRefusalAsync(ConfigHarness harness, CouchbaseBucket bucket)
+        {
+            var get = Record.ExceptionAsync(() => bucket.DefaultCollection().GetAsync(RefusedKey));
+            Assert.True(await harness.AdvanceUntilAsync(() => get.IsCompleted, RetryLimit), "The Get did not finish.");
+            Assert.IsType<DocumentNotFoundException>(await get);
+        }
+
         // Bug 20
         // The push handler fetches the map from a random bucket node. On node-1 the fetch waits for an in-flight slot
         // with no timeout, and the hung node keeps every slot, so the fetch never ends.
