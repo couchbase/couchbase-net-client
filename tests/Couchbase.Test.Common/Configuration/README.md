@@ -156,8 +156,6 @@ The recorder connects to a live cluster with the SDK and records every cluster m
 Its `reduce` command turns the recordings into a profile under `Profiles`.
 Its `README.md` has the steps.
 The recorder is not in the solution and targets net10.0.
-It does not build today, as `Probe/NullConfigHandler.cs` lacks `IConfigHandler.Start()` and `IConfigHandler.StartHttpStreaming(string?)`.
-Fix that before you record again.
 
 ## Rules for keeping the branch
 

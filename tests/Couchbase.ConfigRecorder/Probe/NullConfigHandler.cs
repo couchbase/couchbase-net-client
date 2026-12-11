@@ -7,7 +7,11 @@ namespace Couchbase.ConfigRecorder.Probe;
 /// </summary>
 internal sealed class NullConfigHandler : IConfigHandler
 {
-    public void Start(bool withPolling = false)
+    public void Start()
+    {
+    }
+
+    public void StartHttpStreaming(string? name = null)
     {
     }
 
