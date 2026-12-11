@@ -1,23 +1,25 @@
 namespace Couchbase
 {
     /// <summary>
-    /// Specifies the network resolution strategy to use for alternative network; used in some container
-    /// environments where there maybe internal and external addresses for connecting.
+    /// Names the network whose node addresses the SDK connects to. A node can have a default address and alternate
+    /// addresses, for example an external address for clients outside a container network.
     /// </summary>
     public static class NetworkResolution
     {
         /// <summary>
-        /// Alternative addresses will be used if available. The default.
+        /// The SDK picks the network once, from the seed hosts of the connection string. A seed that equals an
+        /// address of a node picks the network of that address. With no match the SDK uses the external addresses
+        /// when a node has them, and the default addresses if not. This is the default.
         /// </summary>
         public const string Auto ="auto";
 
         /// <summary>
-        /// Do not use alternative addresses. Uses the internal addresses.
+        /// Use the default address of each node, and never an alternate address.
         /// </summary>
         public const string Default = "default";
 
         /// <summary>
-        /// Use alternative addresses.
+        /// Use the external address of each node. A node with no external address gets no connection.
         /// </summary>
         public const string External = "external";
     }
