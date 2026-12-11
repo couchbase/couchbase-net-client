@@ -32,7 +32,7 @@ using Microsoft.Extensions.ObjectPool;
 namespace Couchbase.Core
 {
     [DebuggerDisplay("{EndPoint}-{_bucketName}-Rev#{NodesAdapter?.ConfigVersion}")]
-    internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IEquatable<ClusterNode>
+    internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IOrphanLatencyRecorder, IEquatable<ClusterNode>
     {
         private readonly Guid _id = Guid.NewGuid();
         private readonly ClusterContext _context;
@@ -587,6 +587,7 @@ namespace Couchbase.Core
 
             // Only time the ops that App Telemetry records, so the others read no clock.
             op.BeginAttempt(appTelemetryRequestType is null ? null : _timeProvider);
+            op.OrphanLatencyRecorder = this;
             try
             {
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)
@@ -695,7 +696,16 @@ namespace Couchbase.Core
                 //log as orphan if internal criteria met
                 op.LogOrphaned();
 
-                if (!tokenPair.IsExternalCancellation)
+                // The cause the cancel recorded, so the counter agrees with the late response's latency. An attempt
+                // canceled before it was registered has none, and the token pair decides.
+                var timedOut = op.CancelCause switch
+                {
+                    OperationCancelCause.Timeout => true,
+                    OperationCancelCause.Caller => false,
+                    _ => !tokenPair.IsExternalCancellation
+                };
+
+                if (timedOut)
                 {
                     if (op.Elapsed < op.Timeout)
                     {
@@ -759,6 +769,30 @@ namespace Couchbase.Core
         }
 
         #endregion
+
+        /// <inheritdoc />
+        void IOrphanLatencyRecorder.RecordOrphanLatency(IOperation operation, TimeSpan latency)
+        {
+            try
+            {
+                var requestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(operation);
+                if (requestType.HasValue)
+                {
+                    MetricTracker.AppTelemetry.TrackLatency(
+                        latency,
+                        _nodesAdapter?.CanonicalHostname ?? EndPoint.Host,
+                        _nodesAdapter?.AlternateHostname,
+                        NodeUuid,
+                        requestType.Value,
+                        operation.BucketName);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Runs on the connection's read loop. A telemetry fault must not close the connection.
+                _logger.LogDebug(ex, "Failed to record the latency of a response after a timeout.");
+            }
+        }
 
         private static TimeProvider TimeProviderOf(ClusterContext context) =>
             context?.ServiceProvider?.GetService<TimeProvider>() ?? TimeProvider.System;

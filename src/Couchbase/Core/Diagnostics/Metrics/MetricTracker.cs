@@ -446,6 +446,22 @@ namespace Couchbase.Core.Diagnostics.Metrics
             }
 
             /// <summary>
+            /// Records a latency in the histogram only, with no counter. Used for a KV response that arrives after
+            /// its attempt timed out, which was already counted.
+            /// </summary>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static void TrackLatency(
+                TimeSpan latency,
+                string? node,
+                string? altNode,
+                string? nodeUuid,
+                AppTelemetryRequestType requestType,
+                string? bucket)
+            {
+                Volatile.Read(ref _collector)?.RecordLatency(latency, node, altNode, nodeUuid, requestType, bucket);
+            }
+
+            /// <summary>
             /// Helper for Management/Eventing services to track errors as appropriate AppTelemetry counter types.
             /// </summary>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]

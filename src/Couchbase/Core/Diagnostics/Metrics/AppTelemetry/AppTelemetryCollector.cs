@@ -209,6 +209,19 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
         _ = _webSocketClientHandler?.StartAsync(_webSocketTokenSource.Token);
     }
 
+    /// <summary>
+    /// Collects without registering the collector process-wide, so only calls made directly on it count. For tests,
+    /// which run in parallel with others that report operations.
+    /// </summary>
+    internal void EnableWithoutRegistering()
+    {
+        lock (_remotesLock)
+        {
+            _enabled = true;
+            UpdateCollectingLocked();
+        }
+    }
+
     public void Disable()
     {
         lock (_remotesLock)
@@ -257,6 +270,18 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
         if (serviceType == AppTelemetryServiceType.KeyValue && bucket == null) return;
 
         metricSet.IncrementCounter(serviceType, counterType);
+    }
+
+    public void RecordLatency(TimeSpan latency, string? node, string? alternateNode, string? nodeUuid,
+        AppTelemetryRequestType requestType, string? bucket)
+    {
+        // The same order as IncrementMetrics: read the dictionary before the flag.
+        var dict = Volatile.Read(ref _metricSets);
+        if (!_collecting) return;
+        if (string.IsNullOrEmpty(nodeUuid)) return;
+
+        var targetKey = new NodeAndBucket(node ?? string.Empty, alternateNode, nodeUuid, bucket);
+        dict.GetOrAdd(targetKey, _ => new AppTelemetryMetricSet()).IncrementHistogram(requestType, latency);
     }
 
     public bool TryExportMetricsAndReset(out string metricsString)

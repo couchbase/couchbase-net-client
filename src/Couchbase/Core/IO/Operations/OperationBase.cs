@@ -48,6 +48,12 @@ namespace Couchbase.Core.IO.Operations
         private long _respondedAt;
         private volatile bool _dispatched;
         private volatile bool _responded;
+
+        // An OperationCancelCause. Set once for each attempt, by the first cancel.
+        private int _cancelCause;
+
+        // 1 once the latency of a response after a timeout is recorded, so it is recorded once.
+        private int _orphanLatencyRecorded;
         private bool _isOrphaned;
         private volatile string? _lastDispatchedFrom;
         private volatile string? _lastDispatchedTo;
@@ -186,6 +192,8 @@ namespace Couchbase.Core.IO.Operations
         {
             _dispatched = false;
             _responded = false;
+            Volatile.Write(ref _cancelCause, (int) OperationCancelCause.None);
+            Volatile.Write(ref _orphanLatencyRecorded, 0);
             _dispatchClock = dispatchClock;
         }
 
@@ -210,12 +218,54 @@ namespace Couchbase.Core.IO.Operations
             {
                 _respondedAt = _dispatchClock!.GetTimestamp();
                 _responded = true;
+
+                // A response to an attempt that already timed out. Record it here, before the connection handles the
+                // status: a terminal range scan status throws before the response reaches HandleOperationCompleted.
+                if (_isCompleted == 1)
+                {
+                    TryRecordOrphanLatency();
+                }
+            }
+        }
+
+        // RFC 0084: a response after a timeout still gives the true latency of the attempt. The timeout already
+        // counted the request, so only the latency is recorded, and only once.
+        private void TryRecordOrphanLatency()
+        {
+            if (CancelCause == OperationCancelCause.Timeout
+                && OrphanLatencyRecorder is { } recorder
+                && DispatchLatency is { } latency
+                && Interlocked.Exchange(ref _orphanLatencyRecorded, 1) == 0)
+            {
+                // This can run on the connection's read loop, where a throw would close the connection and fail
+                // every operation in flight on it. A telemetry fault must not do that. The recorder logs its own.
+                try
+                {
+                    recorder.RecordOrphanLatency(this, latency);
+                }
+                catch
+                {
+                    // Ignored: losing one latency is better than losing the connection.
+                }
             }
         }
 
         /// <inheritdoc />
         public TimeSpan? DispatchLatency =>
             _dispatched && _responded ? _dispatchClock!.GetElapsedTime(_dispatchedAt, _respondedAt) : null;
+
+        /// <inheritdoc />
+        public IOrphanLatencyRecorder? OrphanLatencyRecorder { get; set; }
+
+        /// <inheritdoc />
+        public OperationCancelCause LatchCancelCause(OperationCancelCause cause)
+        {
+            var previous = Interlocked.CompareExchange(ref _cancelCause, (int) cause, (int) OperationCancelCause.None);
+            return previous == (int) OperationCancelCause.None ? cause : (OperationCancelCause) previous;
+        }
+
+        /// <inheritdoc />
+        public OperationCancelCause CancelCause => (OperationCancelCause) Volatile.Read(ref _cancelCause);
 
         /// <inheritdoc />
         public bool IsSent
@@ -807,6 +857,10 @@ namespace Couchbase.Core.IO.Operations
             if (prevCompleted == 1)
             {
                 data.Dispose();
+
+                // The timeout can land after the connection read the response and before it handed it over here.
+                TryRecordOrphanLatency();
+
                 return;
             }
 
