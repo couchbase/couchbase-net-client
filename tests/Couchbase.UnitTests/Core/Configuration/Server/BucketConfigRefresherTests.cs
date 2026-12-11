@@ -1259,6 +1259,280 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal([new ConfigVersion(1, 10), new ConfigVersion(1, 5)], published);
     }
 
+    // NCBC-4422
+    [Fact]
+    public async Task Push_BelowAVersionTheLoopGaveUpOn_IsFetched()
+    {
+        // No node serves version 10, so the loop gives up on it. A push of version 5 is still above the current version.
+        var clock = new SteppableClock();
+        var published = new List<ConfigVersion>();
+        var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: config => published.Add(config!.ConfigVersion),
+            configure: options => options.EnableConfigPolling = false);
+        using var context = bucket.Context;
+        BucketConfig? served = null;
+        AddNode(bucket, "node-0", push: true)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => Task.FromResult(served!));
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+        await GiveUpOnPushAsync(refresher, clock, new ConfigVersion(1, 10));
+
+        served = Version(5);
+        refresher.RequestRefresh(served.ConfigVersion);
+        await RunOneTurnAsync(refresher, clock);
+
+        Assert.Equal([new ConfigVersion(1, 5)], published);
+    }
+
+    // NCBC-4422
+    [Fact]
+    public async Task Push_AfterAGiveUpOnALatePushOfTheOldCluster_IsFetched()
+    {
+        // The bucket moved to a cluster with lower revisions. A connection to the old cluster then delivers one late
+        // push of version 100, which no node of the new cluster serves. Polling is off, so only the push can bring
+        // version 6.
+        var clock = new SteppableClock();
+        var published = new List<ConfigVersion>();
+        var bucket = CreateCouchbaseBucket(NodeMap(99), clock, config => published.Add(config.ConfigVersion), out var node);
+        using var context = bucket.Context;
+        BucketConfig? served = NodeMap(5);
+        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => Task.FromResult(served!));
+        bucket.ConfigRefresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        await ReloadAsync(bucket).WaitAsync(Deadline);
+        Assert.Equal(new ConfigVersion(1, 5), bucket.CurrentConfig!.ConfigVersion);
+
+        served = null;
+        await GiveUpOnPushAsync(bucket.ConfigRefresher, clock, new ConfigVersion(1, 100));
+
+        served = Version(6);
+        bucket.ConfigRefresher.RequestRefresh(served.ConfigVersion);
+        await RunOneTurnAsync(bucket.ConfigRefresher, clock);
+
+        Assert.Equal([new ConfigVersion(1, 6)], published);
+    }
+
+    // NCBC-4422
+    [Fact]
+    public async Task PollingOff_AfterAGiveUpOnAPushedVersion_FetchesNoMore()
+    {
+        var clock = new SteppableClock();
+        var bucket = CreateBucketMock(initialConfig: Version(2), configure: options => options.EnableConfigPolling = false);
+        using var context = bucket.Context;
+        var fetches = new AsyncCounter();
+        AddNode(bucket, "node-0", push: true)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => fetches.Increment())
+            .ReturnsAsync((BucketConfig)null!);
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        await GiveUpOnPushAsync(refresher, clock, new ConfigVersion(1, 10));
+        Assert.Equal(ConfigRefresher.MaxNullConfigRetries + 1, fetches.Count);
+
+        for (var step = 0; step < 60; step++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+        }
+
+        await RunOneTurnAsync(refresher, clock);
+        Assert.Equal(ConfigRefresher.MaxNullConfigRetries + 1, fetches.Count);
+    }
+
+    // NCBC-4422
+    [Fact]
+    public async Task Push_NewerThanTheChaseDuringItsLastPass_IsFetchedAfterTheGiveUp()
+    {
+        var clock = new SteppableClock();
+        var published = new List<ConfigVersion>();
+        var publishes = new AsyncCounter();
+        var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: config =>
+        {
+            published.Add(config!.ConfigVersion);
+            publishes.Increment();
+        }, configure: options => options.EnableConfigPolling = false);
+        using var context = bucket.Context;
+        BucketConfigRefresher? refresher = null;
+        var fetches = 0;
+        AddNode(bucket, "node-0", push: true)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                var fetch = ++fetches;
+                if (fetch == ConfigRefresher.MaxNullConfigRetries + 1)
+                {
+                    // The server pushes version 11 while the last pass for version 10 runs.
+                    refresher!.RequestRefresh(new ConfigVersion(1, 11));
+                }
+
+                return Task.FromResult(fetch > ConfigRefresher.MaxNullConfigRetries + 1 ? Version(11) : null!);
+            });
+        using (refresher = CreateRefresher(bucket, clock))
+        {
+            refresher.Start();
+            await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+            refresher.RequestRefresh(new ConfigVersion(1, 10));
+            await StepThroughRetriesAsync(clock, ConfigRefresher.MaxNullConfigRetries);
+            await publishes.WaitForAsync(1).WaitAsync(Deadline);
+            await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+            Assert.Equal([new ConfigVersion(1, 11)], published);
+            Assert.Equal(ConfigRefresher.MaxNullConfigRetries + 2, fetches);
+        }
+    }
+
+    // NCBC-4422
+    [Fact]
+    public async Task Push_RepeatedAfterAGiveUp_StartsOneMoreBoundedChase()
+    {
+        var clock = new SteppableClock();
+        var bucket = CreateBucketMock(initialConfig: Version(2), configure: options => options.EnableConfigPolling = false);
+        using var context = bucket.Context;
+        var fetches = new AsyncCounter();
+        AddNode(bucket, "node-0", push: true)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => fetches.Increment())
+            .ReturnsAsync((BucketConfig)null!);
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        await GiveUpOnPushAsync(refresher, clock, new ConfigVersion(1, 10));
+        await GiveUpOnPushAsync(refresher, clock, new ConfigVersion(1, 10));
+        Assert.Equal(2 * (ConfigRefresher.MaxNullConfigRetries + 1), fetches.Count);
+
+        await RunOneTurnAsync(refresher, clock);
+        Assert.Equal(2 * (ConfigRefresher.MaxNullConfigRetries + 1), fetches.Count);
+    }
+
+    // NCBC-4422
+    [Fact]
+    public async Task Push_StormAtRisingRevisionsDuringAFetch_FetchesOnlyTheNewest()
+    {
+        // In a rebalance each connection delivers each push, and the revisions rise while the first fetch is out.
+        var clock = new SteppableClock();
+        var published = new List<ConfigVersion>();
+        var publishes = new AsyncCounter();
+        var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: config =>
+        {
+            published.Add(config!.ConfigVersion);
+            publishes.Increment();
+        }, configure: options => options.EnableConfigPolling = false);
+        using var context = bucket.Context;
+        var held = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fetches = new AsyncCounter();
+        AddNode(bucket, "node-0", push: true)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => fetches.Count == 0 ? held.Task : Task.FromResult(Version(60)))
+            .Callback(() => fetches.Increment());
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 11));
+        await fetches.WaitForAsync(1).WaitAsync(Deadline);
+        for (ulong rev = 12; rev <= 60; rev++)
+        {
+            await PushFromManyCallersAsync(refresher, new ConfigVersion(1, rev));
+        }
+
+        held.SetResult(Version(11));
+        await publishes.WaitForAsync(2).WaitAsync(Deadline);
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        // The held fetch, then one fetch for the newest pushed version.
+        Assert.Equal([new ConfigVersion(1, 11), new ConfigVersion(1, 60)], published);
+        Assert.Equal(2, fetches.Count);
+    }
+
+    /// <summary>
+    /// Pushes one version from 8 callers at once, as when several connections deliver the same push.
+    /// </summary>
+    private static async Task PushFromManyCallersAsync(ConfigRefresher refresher, ConfigVersion version)
+    {
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new AsyncCounter();
+        var callers = Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+        {
+            ready.Increment();
+            await gate.Task;
+            refresher.RequestRefresh(version);
+        })).ToArray();
+        await ready.WaitForAsync(callers.Length).WaitAsync(Deadline);
+        gate.SetResult(true);
+        await Task.WhenAll(callers).WaitAsync(Deadline);
+    }
+
+    // NCBC-4422
+    [Fact]
+    public async Task Push_OfOneVersionFromManyThreads_GivesOneFetchChase()
+    {
+        // Each connection of each node delivers the same push at the same moment.
+        var clock = new SteppableClock();
+        var bucket = CreateBucketMock(initialConfig: Version(2), configure: options => options.EnableConfigPolling = false);
+        using var context = bucket.Context;
+        var fetches = new AsyncCounter();
+        AddNode(bucket, "node-0", push: true)
+            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => fetches.Increment())
+            .ReturnsAsync((BucketConfig)null!);
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new AsyncCounter();
+        var pushes = Enumerable.Range(0, 32).Select(_ => Task.Run(async () =>
+        {
+            ready.Increment();
+            await gate.Task;
+            refresher.RequestRefresh(new ConfigVersion(1, 10));
+        })).ToArray();
+        await ready.WaitForAsync(32).WaitAsync(Deadline);
+        gate.SetResult(true);
+        await Task.WhenAll(pushes).WaitAsync(Deadline);
+
+        // The first retry delay means the first pass ended.
+        await clock.WaitForSleepAsync(ConfigRefresher.InitialNullConfigRetryDelay).WaitAsync(Deadline);
+        Assert.Equal(1, fetches.Count);
+        clock.Advance(ConfigRefresher.InitialNullConfigRetryDelay);
+        for (var retry = 1; retry < ConfigRefresher.MaxNullConfigRetries; retry++)
+        {
+            var delay = ConfigRefresher.GetNullConfigRetryDelay(retry);
+            await clock.WaitForSleepAsync(delay).WaitAsync(Deadline);
+            clock.Advance(delay);
+        }
+
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+        Assert.Equal(ConfigRefresher.MaxNullConfigRetries + 1, fetches.Count);
+    }
+
+    /// <summary>
+    /// Pushes a version that no node serves, and steps the clock until the loop gives up on it. Polling is off, so the
+    /// loop then sleeps with no due time.
+    /// </summary>
+    private static async Task GiveUpOnPushAsync(ConfigRefresher refresher, SteppableClock clock, ConfigVersion version)
+    {
+        refresher.RequestRefresh(version);
+        await StepThroughRetriesAsync(clock, ConfigRefresher.MaxNullConfigRetries);
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+    }
+
+    /// <summary>
+    /// Runs one more turn of a loop that sleeps with no due time. A skipped push wakes nothing, so the reschedule
+    /// makes sure a turn runs, and the next sleep means it ended.
+    /// </summary>
+    private static async Task RunOneTurnAsync(ConfigRefresher refresher, SteppableClock clock)
+    {
+        refresher.Reschedule();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+    }
+
     /// <summary>
     /// Steps the clock through the first <paramref name="retries"/> retries of a pushed version.
     /// </summary>
