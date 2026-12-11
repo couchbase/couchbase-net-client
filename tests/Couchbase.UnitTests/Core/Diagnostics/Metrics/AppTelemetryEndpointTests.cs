@@ -75,7 +75,7 @@ public class AppTelemetryEndpointTests
         // Building URIs for this config throws, so it proves the version check runs first.
         var sameRev = CreatePoisonConfig(BucketConfig.GlobalBucketName, 5);
         var olderRev = CreatePoisonConfig(BucketConfig.GlobalBucketName, 4);
-        Assert.ThrowsAny<Exception>(() => sameRev.GetAppTelemetryUris(false, sameRev.NetworkResolution));
+        Assert.ThrowsAny<Exception>(() => sameRev.GetAppTelemetryUris(false));
 
         // The collector logs the errors it catches, so no log means no URIs were built.
         collector.OnConfigUpdated(sameRev);
@@ -396,21 +396,15 @@ public class AppTelemetryEndpointTests
     /// </summary>
     private static BucketConfig CreatePoisonConfig(string name, ulong rev)
     {
+        // A host name with a space is not a valid URI host, so building the URI of this node throws.
         var nodeExt = new Dictionary<string, object>
         {
-            ["hostname"] = "10.0.0.9",
+            ["hostname"] = "not a host",
             ["services"] = new Dictionary<string, int> { ["mgmt"] = 8091 },
-            ["appTelemetryPath"] = "/_appTelemetry",
-            ["alternateAddresses"] = new Dictionary<string, object>
-            {
-                ["other"] = new Dictionary<string, string> { ["hostname"] = "example.com" }
-            }
+            ["appTelemetryPath"] = "/_appTelemetry"
         };
-        // On the external network the URI lookup reads an external address that the node does not have, and throws.
-        var config = Deserialize(new Dictionary<string, object>
+        return Deserialize(new Dictionary<string, object>
             { ["rev"] = rev, ["name"] = name, ["nodesExt"] = new[] { nodeExt } });
-        config.ApplyNetwork(NetworkResolution.External);
-        return config;
     }
 
     private static BucketConfig Deserialize(Dictionary<string, object> config) =>

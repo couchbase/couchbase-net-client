@@ -137,7 +137,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
             return false;
         }
 
-        var uris = config.GetAppTelemetryUris(TlsEnabled, config.NetworkResolution);
+        var uris = config.GetAppTelemetryUris(TlsEnabled);
 
         _configUris[name] = (config.ConfigVersion, uris);
         return RecomputeRemotesLocked();

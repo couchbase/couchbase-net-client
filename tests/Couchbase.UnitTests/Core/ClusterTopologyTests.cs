@@ -148,6 +148,62 @@ namespace Couchbase.UnitTests.Core
             nodeFactory.Verify(f => f.CreateClusterNode(endPointB, It.IsAny<NodeAdapter>()), Times.Once);
         }
 
+        // NCBC-4421. On the external network a node with no external address gets no cluster node, and the other
+        // nodes still join. A later config that gives the node an external address creates its node.
+        [Fact]
+        public async Task ConfigUpdatedAsync_External_NodeWithNoExternalAddress_GetsANodeOnlyWhenItHasOne()
+        {
+            var nodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+            var current = CreateGlobalConfig(10, vectorSearch: false, GlobalHost1);
+            SetExternalAddress(current, GlobalHost1, "ext-1");
+            using var context = CreateContextWithGlobalConfig(current, NetworkResolution.External, nodeFactory.Object);
+
+            var withoutAddress = ThreeNodeExternalConfig(11);
+            SetupCreateGlobalNode(nodeFactory, "ext-3");
+
+            await AssertCompleted(context.ConfigUpdatedAsync(withoutAddress));
+
+            Assert.Same(withoutAddress, context.GlobalConfig);
+            Assert.Equal(new[] { "ext-1", "ext-3" }, context.Nodes.Select(node => node.EndPoint.Host).OrderBy(host => host));
+
+            var withAddress = ThreeNodeExternalConfig(12);
+            SetExternalAddress(withAddress, GlobalHost2, "ext-2");
+            Assert.Same(withAddress, context.NetworkSelector.Map(withAddress));
+            SetupCreateGlobalNode(nodeFactory, "ext-2");
+
+            await AssertCompleted(context.ConfigUpdatedAsync(withAddress));
+
+            Assert.Same(withAddress, context.GlobalConfig);
+            Assert.Equal(new[] { "ext-1", "ext-2", "ext-3" },
+                context.Nodes.Select(node => node.EndPoint.Host).OrderBy(host => host));
+            nodeFactory.Verify(f => f.CreateClusterNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>()),
+                Times.Exactly(2));
+
+            // Hosts 1 and 3 have an external address and host 2 has none, mapped on the external network.
+            BucketConfig ThreeNodeExternalConfig(ulong rev)
+            {
+                var config = CreateGlobalConfig(rev, vectorSearch: false, GlobalHost1, GlobalHost2);
+                config.NodesExt.Add(new NodesExt { Hostname = GlobalHost3, Services = new Services { Kv = 11210 } });
+                SetExternalAddress(config, GlobalHost1, "ext-1");
+                SetExternalAddress(config, GlobalHost3, "ext-3");
+                Assert.Same(config, context.NetworkSelector.Map(config));
+                return config;
+            }
+        }
+
+        private static void SetupCreateGlobalNode(Mock<IClusterNodeFactory> nodeFactory, string host) =>
+            nodeFactory.Setup(f => f.CreateClusterNode(new HostEndpointWithPort(host, 11210), It.IsAny<NodeAdapter>()))
+                .Returns(CreateGlobalNode(host));
+
+        private static void SetExternalAddress(BucketConfig config, string host, string externalHost)
+        {
+            config.NodesExt.Single(nodeExt => nodeExt.Hostname == host).AlternateAddresses =
+                new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [NetworkResolution.External] = new() { Hostname = externalHost, Ports = new Services { Kv = 11210 } }
+                };
+        }
+
         private static void AddExternalAddress(BucketConfig config, string host)
         {
             // Same host as the internal address, so the existing node is still found by host name.

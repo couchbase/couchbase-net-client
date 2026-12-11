@@ -19,26 +19,18 @@ namespace Couchbase.Core.Configuration.Server
         private List<NodesExt> _nodesExt = new();
 
         /// <summary>
-        /// Returns the App Telemetry WebSocket URI of every node that advertises an appTelemetryPath.
-        /// Alternate addresses are used only when <paramref name="networkResolution"/> selects them.
+        /// Returns the App Telemetry WebSocket URI of every node that advertises an appTelemetryPath, on the network of
+        /// this config. A node with no address on that network is skipped.
         /// </summary>
-        internal IReadOnlyList<Uri> GetAppTelemetryUris(bool tlsEnabled, string networkResolution)
+        internal IReadOnlyList<Uri> GetAppTelemetryUris(bool tlsEnabled)
         {
             var uris = new List<Uri>();
             foreach (var nodeExt in NodesExt ?? [])
             {
-                if (string.IsNullOrEmpty(nodeExt.AppTelemetryPath)) continue;
-
-                var hostname = nodeExt.Hostname;
-                var services = nodeExt.Services;
-                if (NodeAdapter.UseAlternateNetwork(nodeExt, networkResolution))
+                if (string.IsNullOrEmpty(nodeExt.AppTelemetryPath)
+                    || !NodeNetworkAddress.TryResolve(nodeExt, NetworkResolution, out var hostname, out var services))
                 {
-                    var alternate = nodeExt.AlternateAddresses[networkResolution == Couchbase.NetworkResolution.Auto
-                        ? Couchbase.NetworkResolution.External
-                        : networkResolution];
-                    hostname = alternate.Hostname;
-                    // An alternate address that lists ports offers only those ports.
-                    services = alternate.Ports ?? services;
+                    continue;
                 }
 
                 var port = tlsEnabled ? services?.MgmtSsl : services?.Mgmt;

@@ -476,7 +476,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var clusterOptions = new ClusterOptions().WithConnectionString("couchbase://UNIT_TEST_NO_SUCH_HOST").WithPasswordAuthentication("username", "password");
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-management.json",
                 InternalSerializationContext.Default.BucketConfig);
-            config.ApplyNetwork(NetworkResolution.External);
             var clusterContext = new ClusterContext(new CancellationTokenSource(), new ClusterOptions().WithPasswordAuthentication("username", "password"));
             clusterContext.Topology.GlobalConfig = config;
             Assert.Contains(config.NodesExt, n => n.Services.Mgmt == 0
@@ -673,7 +672,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 nodeExt.AppTelemetryPath = null;
             }
 
-            Assert.Empty(config.GetAppTelemetryUris(false, NetworkResolution.Default));
+            Assert.Empty(config.GetAppTelemetryUris(false));
         }
 
         [Fact]
@@ -682,7 +681,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var config = ResourceHelper.ReadResource(@"Documents\Configs\config-apptelemetry-path.json",
                 InternalSerializationContext.Default.BucketConfig);
 
-            var uris = config.GetAppTelemetryUris(false, NetworkResolution.Default);
+            var uris = config.GetAppTelemetryUris(false);
 
             Assert.Equal(new[] { new Uri("ws://172.17.0.2:8091/_appTelemetry") }, uris);
         }
@@ -692,7 +691,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ReadAppTelemetryConfig();
 
-            var uris = config.GetAppTelemetryUris(false, NetworkResolution.Default);
+            var uris = config.GetAppTelemetryUris(false);
 
             Assert.Equal(new[]
             {
@@ -707,7 +706,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ReadAppTelemetryConfig();
 
-            var uris = config.GetAppTelemetryUris(true, NetworkResolution.Default);
+            var uris = config.GetAppTelemetryUris(true);
 
             Assert.Equal(new[]
             {
@@ -717,26 +716,25 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             }, uris);
         }
 
-        [Theory]
-        [InlineData(NetworkResolution.External)]
-        [InlineData(NetworkResolution.Auto)]
-        public void GetAppTelemetryUris_Uses_Alternate_Address_When_Selected(string networkResolution)
+        [Fact]
+        public void GetAppTelemetryUris_Uses_Alternate_Address_On_The_External_Network()
         {
             var config = ReadAppTelemetryConfig();
+            config.ApplyNetwork(NetworkResolution.External);
 
             Assert.Equal(new[]
             {
                 new Uri("ws://192.168.132.234:32790/_appTelemetry"),
                 new Uri("ws://192.168.132.235:32814/_appTelemetry"),
                 new Uri("ws://192.168.132.236:32838/_appTelemetry")
-            }, config.GetAppTelemetryUris(false, networkResolution));
+            }, config.GetAppTelemetryUris(false));
 
             Assert.Equal(new[]
             {
                 new Uri("wss://192.168.132.234:32773/_appTelemetry"),
                 new Uri("wss://192.168.132.235:32797/_appTelemetry"),
                 new Uri("wss://192.168.132.236:32821/_appTelemetry")
-            }, config.GetAppTelemetryUris(true, networkResolution));
+            }, config.GetAppTelemetryUris(true));
         }
 
         [Fact]
@@ -745,12 +743,29 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var config = ReadAppTelemetryConfig();
             config.NodesExt[0].AlternateAddresses[NetworkResolution.External].Ports = null;
             config.NodesExt[1].AlternateAddresses[NetworkResolution.External].Ports.Mgmt = 0;
+            config.ApplyNetwork(NetworkResolution.External);
 
-            var uris = config.GetAppTelemetryUris(false, NetworkResolution.External);
+            var uris = config.GetAppTelemetryUris(false);
 
             Assert.Equal(new[]
             {
                 new Uri("ws://192.168.132.234:8091/_appTelemetry"),
+                new Uri("ws://192.168.132.236:32838/_appTelemetry")
+            }, uris);
+        }
+
+        [Fact]
+        public void GetAppTelemetryUris_External_NodeWithNoAlternateAddress_IsSkipped()
+        {
+            var config = ReadAppTelemetryConfig();
+            config.NodesExt[1].AlternateAddresses = null;
+            config.ApplyNetwork(NetworkResolution.External);
+
+            var uris = config.GetAppTelemetryUris(false);
+
+            Assert.Equal(new[]
+            {
+                new Uri("ws://192.168.132.234:32790/_appTelemetry"),
                 new Uri("ws://192.168.132.236:32838/_appTelemetry")
             }, uris);
         }
@@ -762,7 +777,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 InternalSerializationContext.Default.BucketConfig);
             config.NodesExt[0].Hostname = "fd63:6f75:6368:2068:1471:75ff:fe25:a8be";
 
-            var uri = Assert.Single(config.GetAppTelemetryUris(false, NetworkResolution.Default));
+            var uri = Assert.Single(config.GetAppTelemetryUris(false));
 
             Assert.Equal("ws://[fd63:6f75:6368:2068:1471:75ff:fe25:a8be]:8091/_appTelemetry", uri.ToString());
         }

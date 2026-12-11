@@ -307,5 +307,6 @@ public class ConfigParserTests
         Assert.Equal($"{OriginHost}:8091", config.Nodes.Single().Hostname);
         Assert.Equal(OriginHost, config.NodesExt.Single().Hostname);
         Assert.Equal(new[] { $"{OriginHost}:11210" }, config.VBucketServerMap.ServerList);
+        Assert.Equal(OriginHost, config.GetNodes().Single().Hostname);
     }
 }
