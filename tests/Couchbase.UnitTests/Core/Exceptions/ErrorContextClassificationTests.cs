@@ -161,7 +161,10 @@ namespace Couchbase.UnitTests.Core.Exceptions
             uriProvider.Setup(x => x.GetRandomManagementUri()).Returns(baseUri);
             uriProvider.Setup(x => x.GetRandomManagementNode()).Returns(nodeMock.Object);
 
-            var manager = new CollectionManager("default", new Mock<BucketConfig>().Object,
+            var config = ResourceHelper.ReadResource(@"Documents\Configs\configWithReplicasAndServerGroups.json",
+                InternalSerializationContext.Default.BucketConfig);
+            var manager = new CollectionManager(
+                new Couchbase.UnitTests.KeyValue.CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket(config, null),
                 uriProvider.Object, new MockHttpClientFactory(new HttpClient(handler)),
                 new Mock<ILogger<CollectionManager>>().Object, TestRedactor.Full);
 

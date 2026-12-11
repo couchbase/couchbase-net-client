@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Exceptions;
 using Couchbase.Core.Logging;
 using Couchbase.Management.Collections;
 using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.KeyValue;
 using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -19,6 +24,7 @@ namespace Couchbase.UnitTests.Management
         private readonly string CollectionName = "MyCollection";
         private static readonly Uri BaseUri = new Uri("http://localhost:8094/");
         private static readonly string BucketName = "default";
+        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
         private readonly CollectionManager _collectionManager;
 
         public CollectionManagerTests()
@@ -38,10 +44,102 @@ namespace Couchbase.UnitTests.Management
             serviceUriProviderMock.Setup(x => x.GetRandomManagementUri()).Returns(BaseUri);
             serviceUriProviderMock.Setup(x => x.GetRandomManagementNode()).Returns(nodeMock.Object);
             var serviceProvider = serviceUriProviderMock.Object;
-            var bucketConfig = new Mock<BucketConfig>().Object;
 
-            _collectionManager = new CollectionManager(BucketName, bucketConfig, serviceProvider, httpClientFactory, logger, redactor);
+            _collectionManager = new CollectionManager(CreateBucket(), serviceProvider, httpClientFactory, logger, redactor);
         }
+
+        #region History capability
+
+        [Fact]
+        public async Task CreateCollectionAsync_History_AfterConfigAddsCapability_SendsRequest()
+        {
+            var bucket = CreateBucket();
+            var requests = new List<HttpRequestMessage>();
+            var manager = CreateManager(bucket, requests);
+
+            ReplaceConfig(bucket, BucketCapabilities.NON_DEDUPED_HISTORY);
+
+            await manager.CreateCollectionAsync(ScopeName, CollectionName, new CreateCollectionSettings(history: true),
+                CreateCollectionOptions.Default).WaitAsync(Deadline);
+
+            var request = Assert.Single(requests);
+            Assert.Equal(HttpMethod.Post, request.Method);
+        }
+
+        [Fact]
+        public async Task UpdateCollectionAsync_History_AfterConfigAddsCapability_SendsRequest()
+        {
+            var bucket = CreateBucket();
+            var requests = new List<HttpRequestMessage>();
+            var manager = CreateManager(bucket, requests);
+
+            ReplaceConfig(bucket, BucketCapabilities.NON_DEDUPED_HISTORY);
+
+            await manager.UpdateCollectionAsync(ScopeName, CollectionName, new UpdateCollectionSettings(history: true))
+                .WaitAsync(Deadline);
+
+            var request = Assert.Single(requests);
+            Assert.Equal("PATCH", request.Method.Method);
+        }
+
+        [Fact]
+        public async Task CreateCollectionAsync_History_WithoutCapability_ThrowsAndSendsNothing()
+        {
+            var requests = new List<HttpRequestMessage>();
+            var manager = CreateManager(CreateBucket(), requests);
+
+            await Assert.ThrowsAsync<FeatureNotAvailableException>(() => manager
+                .CreateCollectionAsync(ScopeName, CollectionName, new CreateCollectionSettings(history: true),
+                    CreateCollectionOptions.Default).WaitAsync(Deadline));
+
+            Assert.Empty(requests);
+        }
+
+        private static CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket CreateBucket() =>
+            new(LoadConfig(), preferredServerGroup: null);
+
+        private static BucketConfig LoadConfig(params string[] capabilities)
+        {
+            var config = ResourceHelper.ReadResource(@"Documents\Configs\configWithReplicasAndServerGroups.json",
+                InternalSerializationContext.Default.BucketConfig);
+            config.Name = BucketName;
+            config.BucketCapabilities = [..config.BucketCapabilities, ..capabilities];
+            return config;
+        }
+
+        private static void ReplaceConfig(CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket bucket,
+            params string[] capabilities)
+        {
+            var config = LoadConfig(capabilities);
+            bucket.ReplaceConfigSnapshot(new ConfigSnapshot(config,
+                CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket.CreateKeyMapper(config)));
+        }
+
+        /// <summary>
+        /// A manager whose HTTP handler records each request and answers 200 OK.
+        /// </summary>
+        private static CollectionManager CreateManager(BucketBase bucket, List<HttpRequestMessage> requests)
+        {
+            var handler = FakeHttpMessageHandler.Create(req =>
+            {
+                requests.Add(req);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            });
+
+            var nodeAdapter = new Mock<NodeAdapter>().Object;
+            nodeAdapter.CanonicalHostname = "localhost";
+            var node = new Mock<IClusterNode>();
+            node.Setup(n => n.ManagementUri).Returns(BaseUri);
+            node.Setup(n => n.NodesAdapter).Returns(nodeAdapter);
+            var serviceUriProvider = new Mock<IServiceUriProvider>();
+            serviceUriProvider.Setup(x => x.GetRandomManagementNode()).Returns(node.Object);
+
+            return new CollectionManager(bucket, serviceUriProvider.Object,
+                new MockHttpClientFactory(() => new HttpClient(handler, disposeHandler: false)),
+                new Mock<ILogger<CollectionManager>>().Object, new Redactor(RedactionLevel.None));
+        }
+
+        #endregion
 
         #region Uris
 

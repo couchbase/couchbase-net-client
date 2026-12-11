@@ -130,8 +130,7 @@ namespace Couchbase.Client.Transactions.DataAccess
             {
                 // NOTE: we look for SUBDOC_REVIVE_DOCUMENT as this came slightly later than
                 // ReplaceBodyWithXattr, and both are needed.
-                return couchBucket.CurrentConfig?.BucketCapabilities.Contains(BucketCapabilities
-                    .SUBDOC_REVIVE_DOCUMENT) == true;
+                return couchBucket.HasCap(BucketCapabilities.SUBDOC_REVIVE_DOCUMENT);
             }
 
             return false;
