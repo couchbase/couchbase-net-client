@@ -10,20 +10,24 @@ using Microsoft.Extensions.Logging;
 namespace Couchbase.Core.Configuration.Server
 {
     /// <summary>
-    /// Picks the network of the cluster once and gives the network that each config must be mapped on.
+    /// Picks the network of the cluster and gives the network that each config must be mapped on.
     /// </summary>
     /// <remarks>
     /// With <see cref="NetworkResolution.Auto"/> the pick compares each seed host of the connection string with
     /// every address of every node. A match picks the network of that address. With no match the pick is
     /// <see cref="NetworkResolution.External"/> when a node has an external address, and
     /// <see cref="NetworkResolution.Default"/> if not. An explicit network is picked on the first config in which
-    /// a node has an address on it. Once picked, the network never changes.
+    /// a node has an address on it. A normal config never changes the pick. Only a rebootstrap from new DNS SRV
+    /// records picks again, see <see cref="SelectAgain"/>.
     /// </remarks>
     internal sealed partial class NetworkSelector
     {
         private readonly ClusterOptions _options;
         private readonly ILogger<NetworkSelector> _logger;
         private readonly Redactor _redactor;
+
+        // The text of a missing pick in the log of a pick again.
+        private const string NoPick = "none";
 
         private string? _selected;
 
@@ -62,20 +66,10 @@ namespace Couchbase.Core.Configuration.Server
             if (selected is null)
             {
                 var requested = Requested;
-                var tls = _options.EffectiveEnableTls;
-                var seeds = requested == NetworkResolution.Auto
-                    ? NetworkSeed.FromConnectionString(_options.ConnectionStringValue, tls)
-                    : Array.Empty<NetworkSeed>();
-
-                var picked = Pick(config, requested, seeds, tls, out var seedMatched);
+                var picked = PickFromConnectionString(config, requested, out var seedMatched);
                 if (picked is null)
                 {
-                    if (ShouldLog(ref _lastMissingNetworkWarning, config.ConfigVersion, LogLevel.Warning))
-                    {
-                        LogRequestedNetworkMissing(requested);
-                    }
-
-                    return NetworkResolution.Default;
+                    return MissingRequestedNetwork(config, requested);
                 }
 
                 // Two configs can be parsed at once before a pick is stored. One wins and the other uses its pick.
@@ -97,6 +91,63 @@ namespace Couchbase.Core.Configuration.Server
             }
 
             return CheckPickedNetwork(config, selected);
+        }
+
+        /// <summary>
+        /// Picks the network again on <paramref name="config"/> and the seed hosts of the connection string, stores
+        /// the pick in place of the current one, and returns the network that <paramref name="config"/> must be
+        /// mapped on. A rebootstrap from new DNS SRV records calls this, as the records can lead to another cluster.
+        /// </summary>
+        /// <remarks>
+        /// The new pick comes from the config that the rebootstrap fetched and replaces the old pick in one write,
+        /// which means a late config of the old cluster is mapped on the new pick or ignored. For an explicit
+        /// network that no node has, no pick is stored and the config is mapped on the default addresses, as on a
+        /// first config, and the next config in which a node has the network picks it. This never returns null.
+        /// </remarks>
+        public string SelectAgain(BucketConfig config)
+        {
+            // The new cluster can have lower config versions, so the repeated logs start again.
+            Volatile.Write(ref _lastMissingNetworkWarning, null);
+            Volatile.Write(ref _lastIgnoredConfigError, null);
+            Volatile.Write(ref _lastNodesWithoutAddressError, null);
+
+            var requested = Requested;
+            var picked = PickFromConnectionString(config, requested, out var seedMatched);
+            var previous = Interlocked.Exchange(ref _selected, picked);
+            LogNetworkPickedAgain(picked ?? NoPick, previous ?? NoPick, requested, seedMatched);
+
+            if (picked is null)
+            {
+                return MissingRequestedNetwork(config, requested);
+            }
+
+            if (picked == NetworkResolution.Default)
+            {
+                return NetworkResolution.Default;
+            }
+
+            // A node has the picked network, so this only logs the nodes that have no address on it.
+            return CheckPickedNetwork(config, picked) ?? picked;
+        }
+
+        private string? PickFromConnectionString(BucketConfig config, string requested, out bool seedMatched)
+        {
+            var tls = _options.EffectiveEnableTls;
+            var seeds = requested == NetworkResolution.Auto
+                ? NetworkSeed.FromConnectionString(_options.ConnectionStringValue, tls)
+                : Array.Empty<NetworkSeed>();
+
+            return Pick(config, requested, seeds, tls, out seedMatched);
+        }
+
+        private string MissingRequestedNetwork(BucketConfig config, string requested)
+        {
+            if (ShouldLog(ref _lastMissingNetworkWarning, config.ConfigVersion, LogLevel.Warning))
+            {
+                LogRequestedNetworkMissing(requested);
+            }
+
+            return NetworkResolution.Default;
         }
 
         private string Requested
@@ -297,6 +348,10 @@ namespace Couchbase.Core.Configuration.Server
         [LoggerMessage(0, LogLevel.Information,
             "The SDK picked network {network} for the requested network {requested}, seed match {seedMatched}.")]
         private partial void LogNetworkPicked(string network, string requested, bool seedMatched);
+
+        [LoggerMessage(4, LogLevel.Information,
+            "A rebootstrap from DNS SRV records picked network {network} again, in place of {previous}, for the requested network {requested}, seed match {seedMatched}.")]
+        private partial void LogNetworkPickedAgain(string network, string previous, string requested, bool seedMatched);
 
         [LoggerMessage(1, LogLevel.Warning,
             "Network {network} was asked and no node has an address on it. The SDK uses the default addresses for this config.")]

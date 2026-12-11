@@ -166,6 +166,11 @@ namespace Couchbase.UnitTests.Diagnostics
                 throw new NotImplementedException();
             }
 
+            public Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken)
+            {
+                throw new NotImplementedException();
+            }
+
             public Task<ResponseStatus> ExecuteOp(IOperation op, CancellationTokenPair tokenPair = default)
             {
                 throw new NotImplementedException();

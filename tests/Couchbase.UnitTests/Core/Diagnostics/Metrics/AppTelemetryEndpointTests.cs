@@ -86,6 +86,42 @@ public class AppTelemetryEndpointTests
         AssertRemotes(collector, NodeA);
     }
 
+    // A rebootstrap from new DNS SRV records can pick another network for a config of the same version.
+    [Fact]
+    public void Same_Version_On_Another_Network_Is_Accepted()
+    {
+        using var collector = CreateCollector();
+        collector.Initialize();
+        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 5, (PortA, true)));
+
+        var config = Deserialize(new Dictionary<string, object>
+        {
+            ["rev"] = 5,
+            ["name"] = BucketConfig.GlobalBucketName,
+            ["nodesExt"] = new[]
+            {
+                new Dictionary<string, object>
+                {
+                    ["hostname"] = "10.0.0.1",
+                    ["services"] = new Dictionary<string, int> { ["mgmt"] = PortA, ["kv"] = 11210 },
+                    ["appTelemetryPath"] = "/_appTelemetry",
+                    ["alternateAddresses"] = new Dictionary<string, object>
+                    {
+                        [NetworkResolution.External] = new Dictionary<string, object>
+                        {
+                            ["hostname"] = "127.0.0.1",
+                            ["ports"] = new Dictionary<string, int> { ["mgmt"] = PortB }
+                        }
+                    }
+                }
+            }
+        });
+        config.ApplyNetwork(NetworkResolution.External);
+        collector.OnConfigUpdated(config);
+
+        AssertRemotes(collector, NodeB);
+    }
+
     [Fact]
     public void IgnoreRev_Config_Is_Accepted_With_Same_Version()
     {

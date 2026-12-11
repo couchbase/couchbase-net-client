@@ -43,9 +43,12 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="compressor">The compressor for a Snappy body.</param>
         /// <param name="span">The parent span of the decompression.</param>
         /// <param name="selector">The network selector of the cluster.</param>
+        /// <param name="pickNetworkAgain">True to pick the network again on this config with
+        /// <see cref="NetworkSelector.SelectAgain"/>, for the seed fetch of a rebootstrap from new DNS SRV records.</param>
         /// <returns>The config, or null when the body is empty or the config is ignored.</returns>
         public static BucketConfig? Parse(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
-            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span, NetworkSelector selector)
+            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span, NetworkSelector selector,
+            bool pickNetworkAgain = false)
         {
             ThrowIfNoOriginHost(originHost);
             ThrowIfNoSelector(selector);
@@ -67,7 +70,19 @@ namespace Couchbase.Core.Configuration.Server
                 config = transcoder.Decode<BucketConfig>(body, JsonFlags, OpCode.GetClusterConfig);
             }
 
-            return config is null ? null : ApplyNetwork(FixHostNames(config, originHost), selector);
+            if (config is null)
+            {
+                return null;
+            }
+
+            config = FixHostNames(config, originHost);
+            if (pickNetworkAgain)
+            {
+                config.ApplyNetwork(selector.SelectAgain(config));
+                return config;
+            }
+
+            return ApplyNetwork(config, selector);
         }
 
         /// <summary>

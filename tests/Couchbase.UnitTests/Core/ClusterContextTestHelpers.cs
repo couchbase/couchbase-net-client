@@ -196,8 +196,8 @@ namespace Couchbase.UnitTests.Core
 
         /// <summary>
         /// A seed whose config fetch maps the config with the network selector of the context, as the parser of a real
-        /// node does, and gives null when the selector ignores it. The context is read at fetch time, which means a test
-        /// can build it after the seed.
+        /// node does, and gives null when the selector ignores it. The fetch of a DNS SRV rebootstrap picks the network
+        /// again. The context is read at fetch time, which means a test can build it after the seed.
         /// </summary>
         internal static Mock<IClusterNode> SeedNode(HostEndpointWithPort endPoint, BucketConfig config,
             Func<ClusterContext> context)
@@ -207,6 +207,8 @@ namespace Couchbase.UnitTests.Core
             seed.Setup(node => node.EndPoint).Returns(endPoint);
             seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => context().NetworkSelector.Map(config));
+            seed.Setup(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => context().NetworkSelector.MapAgain(config));
             return seed;
         }
 
@@ -216,6 +218,8 @@ namespace Couchbase.UnitTests.Core
             seed.SetupAllProperties();
             seed.Setup(node => node.EndPoint).Returns(endPoint);
             seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(config);
+            seed.Setup(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(config);
             return seed;
         }

@@ -379,8 +379,16 @@ namespace Couchbase.Core
             return manifestOp.GetValue();
         }
 
-        public async Task<BucketConfig> GetClusterMap(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
-            CancellationToken cancellationToken = default)
+        public Task<BucketConfig> GetClusterMap(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
+            CancellationToken cancellationToken = default) =>
+            FetchClusterMapAsync(latestVersionOnClient, timeout, pickNetworkAgain: false, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken) =>
+            FetchClusterMapAsync(latestVersionOnClient: null, timeout: null, pickNetworkAgain: true, cancellationToken);
+
+        private async Task<BucketConfig> FetchClusterMapAsync(ConfigVersion? latestVersionOnClient, TimeSpan? timeout,
+            bool pickNetworkAgain, CancellationToken cancellationToken)
         {
             // TODO: we should address implicit usage of default cancellation token.
             using var rootSpan = _tracer.KvRootSpan(OuterRequestSpans.ServiceSpan.Internal.GetClusterMap);
@@ -391,7 +399,8 @@ namespace Couchbase.Core
                 EndPoint = EndPoint,
                 Span = rootSpan,
                 Timeout = timeout ?? _context.ClusterOptions.KvTimeout,
-                NetworkSelector = _context.NetworkSelector
+                NetworkSelector = _context.NetworkSelector,
+                PickNetworkAgain = pickNetworkAgain
             };
 
             //This is necessary for compression

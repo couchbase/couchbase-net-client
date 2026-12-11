@@ -57,7 +57,8 @@ namespace Couchbase.Core.Bootstrapping
         /// <summary>
         /// Bootstraps the cluster from the hosts of the connection string, or from the DNS SRV records.
         /// </summary>
-        /// <param name="rebootstrap">True when a bootstrap ran before.</param>
+        /// <param name="rebootstrap">True when a bootstrap ran before. When this run also gets DNS SRV records, the
+        /// records can lead to another cluster, and the SDK picks the network again on the config of the seed.</param>
         /// <param name="cancellationToken">Cancels the bootstrap.</param>
         /// <returns>The cluster config that the bootstrap stored and the host that returned it, or null when it stored
         /// none, as with a server before 6.5.</returns>
@@ -145,7 +146,9 @@ namespace Couchbase.Core.Bootstrapping
                             .CreateAndConnectAsync(server, cts.Token)
                             .ConfigureAwait(false);
 
-                        config = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                        config = rebootstrap && bootstrappedFromDnsSrv
+                            ? await node.GetClusterMapAndPickNetwork(cts.Token).ConfigureAwait(false)
+                            : await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
                         if (config is null)
                         {
                             // The selector ignored the config, as no node has an address on the picked network.

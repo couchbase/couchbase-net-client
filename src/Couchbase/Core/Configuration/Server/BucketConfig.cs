@@ -250,7 +250,9 @@ namespace Couchbase.Core.Configuration.Server
         {
             if (other == null) return false;
 
+            // A rebootstrap can map a config of the same version on another network, which must not count as equal.
             return Rev == other.Rev && RevEpoch == other.RevEpoch && string.Equals(Name, other.Name) && string.Equals(Uri, other.Uri) &&
+                   string.Equals(NetworkResolution, other.NetworkResolution) &&
                    string.Equals(StreamingUri, other.StreamingUri) && string.Equals(NodeLocator, other.NodeLocator) &&
                    Equals(VBucketServerMap, other.VBucketServerMap) && (NodesExt.AreEqual(other.NodesExt) && Nodes.AreEqual(other.Nodes))
                    && string.Equals(Product, other.Product) && string.Equals(ClusterUuid, other.ClusterUuid) && string.Equals(ClusterName, other.ClusterName);
@@ -282,6 +284,7 @@ namespace Couchbase.Core.Configuration.Server
                 hashCode = (hashCode * 397) ^ (Product != null ? Product.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (ClusterUuid != null ? ClusterUuid.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (ClusterName != null ? ClusterName.GetHashCode() : 0);
+                hashCode = (hashCode * 397) ^ NetworkResolution.GetHashCode();
                 return hashCode;
             }
         }

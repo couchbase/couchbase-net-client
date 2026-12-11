@@ -7,9 +7,10 @@ namespace Couchbase
     public static class NetworkResolution
     {
         /// <summary>
-        /// The SDK picks the network once, from the seed hosts of the connection string. A seed that equals an
-        /// address of a node picks the network of that address. With no match the SDK uses the external addresses
-        /// when a node has them, and the default addresses if not. This is the default.
+        /// The SDK picks the network from the seed hosts of the connection string. A seed that equals an address of
+        /// a node picks the network of that address. With no match the SDK uses the external addresses when a node
+        /// has them, and the default addresses if not. A new config does not change the pick. When the SDK bootstraps
+        /// again from new DNS SRV records, it picks the network again. This is the default.
         /// </summary>
         public const string Auto ="auto";
 

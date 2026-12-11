@@ -582,6 +582,184 @@ public class NetworkSelectorPickTests
 
     #endregion
 
+    #region SelectAgain
+
+    [Fact]
+    public void SelectAgain_ExternalPickedAndNewSeedsMatchADefaultAddress_PicksDefault()
+    {
+        var options = new ClusterOptions { ConnectionString = "couchbase://203.0.113.10" };
+        var selector = new NetworkSelector(options, new CountingLogger(), new Redactor(RedactionLevel.None));
+        var config = CreateConfig(Node("node-0.example.com", External("203.0.113.10")));
+        Assert.Equal(NetworkResolution.External, selector.Select(config));
+
+        options.ConnectionString = "couchbase://node-0.example.com";
+
+        Assert.Equal(NetworkResolution.Default,
+            selector.SelectAgain(CreateConfig(Node("node-0.example.com", External("203.0.113.10")))));
+        Assert.Equal(NetworkResolution.Default, selector.Selected);
+    }
+
+    [Fact]
+    public void SelectAgain_DefaultPickedAndNewSeedsMatchAnExternalAddress_PicksExternal()
+    {
+        var options = new ClusterOptions { ConnectionString = "couchbase://node-0.example.com" };
+        var logger = new CountingLogger();
+        var selector = new NetworkSelector(options, logger, new Redactor(RedactionLevel.None));
+        Assert.Equal(NetworkResolution.Default,
+            selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10")))));
+
+        options.ConnectionString = "couchbase://203.0.113.10";
+
+        Assert.Equal(NetworkResolution.External,
+            selector.SelectAgain(CreateConfig(Node("node-0.example.com", External("203.0.113.10")))));
+        Assert.Equal(NetworkResolution.External, selector.Selected);
+        var info = logger.Messages(LogLevel.Information).Last();
+        Assert.Contains("external again, in place of default", info);
+    }
+
+    [Fact]
+    public void SelectAgain_SamePick_KeepsIt()
+    {
+        var selector = CreateSelector(NetworkResolution.Auto, "couchbase://203.0.113.10");
+        var config = CreateConfig(Node("node-0.example.com", External("203.0.113.10")));
+        Assert.Equal(NetworkResolution.External, selector.Select(config));
+
+        Assert.Equal(NetworkResolution.External,
+            selector.SelectAgain(CreateConfig(2, Node("node-0.example.com", External("203.0.113.10")))));
+        Assert.Equal(NetworkResolution.External, selector.Selected);
+    }
+
+    [Fact]
+    public void SelectAgain_ExplicitNetworkThatNoNodeHas_GivesDefaultAndStoresNoPick()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10"))));
+        Assert.Equal(NetworkResolution.External, selector.Selected);
+
+        Assert.Equal(NetworkResolution.Default, selector.SelectAgain(CreateConfig(Node("node-9.example.com"))));
+
+        Assert.Null(selector.Selected);
+        Assert.Equal(1, logger.Count(LogLevel.Warning));
+        Assert.Contains("none again, in place of external", logger.Messages(LogLevel.Information).Last());
+    }
+
+    [Fact]
+    public void SelectAgain_ExplicitNetworkThatANodeHas_GivesItAgain()
+    {
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com");
+        selector.SelectAgain(CreateConfig(Node("node-0.example.com")));
+        Assert.Null(selector.Selected);
+
+        Assert.Equal(NetworkResolution.External, selector.SelectAgain(CreateConfig(
+            Node("node-0.example.com"), Node("node-1.example.com", External("203.0.113.11")))));
+        Assert.Equal(NetworkResolution.External, selector.Selected);
+    }
+
+    // The new cluster can have lower config versions, so a version that was logged before logs again.
+    [Fact]
+    public void SelectAgain_RestartsTheRepeatedLogs()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        selector.Select(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
+        Assert.Null(selector.Select(CreateConfig(5, Node("node-0.example.com"))));
+        Assert.Equal(1, logger.Count(LogLevel.Error));
+
+        selector.SelectAgain(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
+        Assert.Null(selector.Select(CreateConfig(5, Node("node-0.example.com"))));
+
+        Assert.Equal(2, logger.Count(LogLevel.Error));
+    }
+
+    [Fact]
+    public void SelectAgain_RestartsTheMissingNetworkWarning()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(Custom, "couchbase://node-0.example.com", logger);
+        selector.Select(CreateConfig(5, Node("node-0.example.com")));
+        Assert.Equal(1, logger.Count(LogLevel.Warning));
+
+        selector.SelectAgain(CreateConfig(5, Node("node-0.example.com")));
+
+        Assert.Equal(2, logger.Count(LogLevel.Warning));
+    }
+
+    // Select stores a pick only when none is stored, and SelectAgain replaces the pick in one write. So the stored
+    // pick is always a value that one of the calls computed.
+    [Theory]
+    [InlineData(NetworkResolution.Auto)]
+    [InlineData(NetworkResolution.External)]
+    public void SelectAgain_ParallelWithSelect_StoresAPickThatOneCallComputed(string requested)
+    {
+        const int threadCount = 8;
+        var withExternal = CreateConfig(Node("node-0.example.com", External("203.0.113.10")));
+        var withoutExternal = CreateConfig(Node("node-0.example.com"));
+
+        for (var round = 0; round < 50; round++)
+        {
+            // With auto, Select on the first config picks external and SelectAgain on the second picks default.
+            // With external, Select picks external and SelectAgain stores no pick.
+            var selector = CreateSelector(requested, "couchbase://203.0.113.10");
+            var results = new string?[threadCount];
+            using var gate = new ManualResetEventSlim(false);
+            var released = 0;
+            var threads = new Thread[threadCount];
+            for (var i = 0; i < threadCount; i++)
+            {
+                var index = i;
+                threads[i] = new Thread(() =>
+                {
+                    if (gate.Wait(TimeSpan.FromSeconds(30)))
+                    {
+                        Interlocked.Increment(ref released);
+                        results[index] = index % 2 == 0
+                            ? selector.Select(withExternal)
+                            : selector.SelectAgain(withoutExternal);
+                    }
+                });
+                threads[i].Start();
+            }
+
+            gate.Set();
+            foreach (var thread in threads)
+            {
+                Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "A selector thread did not finish.");
+            }
+
+            Assert.Equal(threadCount, released);
+            var selected = selector.Selected;
+            if (requested == NetworkResolution.Auto)
+            {
+                // Select cannot replace a stored pick, and SelectAgain always stores one, so its pick stays.
+                Assert.Equal(NetworkResolution.Default, selected);
+            }
+            else
+            {
+                Assert.Contains(selected, new[] { null, NetworkResolution.External });
+            }
+
+            for (var i = 0; i < threadCount; i++)
+            {
+                if (i % 2 == 1)
+                {
+                    Assert.Equal(NetworkResolution.Default, results[i]);
+                }
+                else if (requested == NetworkResolution.Auto)
+                {
+                    // A Select that reads the pick of SelectAgain maps on it.
+                    Assert.Contains(results[i], new[] { NetworkResolution.External, NetworkResolution.Default });
+                }
+                else
+                {
+                    Assert.Equal(NetworkResolution.External, results[i]);
+                }
+            }
+        }
+    }
+
+    #endregion
+
     #region Logs
 
     [Fact]

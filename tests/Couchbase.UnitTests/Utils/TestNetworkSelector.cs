@@ -36,6 +36,16 @@ namespace Couchbase.UnitTests.Utils
         }
 
         /// <summary>
+        /// Picks the network again on <paramref name="config"/> and maps it, as the parser does for the seed fetch of
+        /// a rebootstrap from new DNS SRV records.
+        /// </summary>
+        public static BucketConfig MapAgain(this NetworkSelector selector, BucketConfig config)
+        {
+            config.ApplyNetwork(selector.SelectAgain(config));
+            return config;
+        }
+
+        /// <summary>
         /// A selector that picked the external network on a config in which a node has an external address. It
         /// ignores a later config in which no node has one.
         /// </summary>

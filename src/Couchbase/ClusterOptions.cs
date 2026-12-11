@@ -1081,10 +1081,11 @@ namespace Couchbase
         /// addresses, for example an external address for clients outside a container network.
         /// </summary>
         /// <remarks>
-        /// The default is <see cref="Couchbase.NetworkResolution.Auto"/>. The SDK then picks the network once, from the
-        /// seed hosts of the connection string. A seed that matches an address of a node picks the network of that
-        /// address. With no match the SDK uses the external addresses when a node has them, and the default addresses
-        /// if not. The value can also be <see cref="Couchbase.NetworkResolution.Default"/>,
+        /// The default is <see cref="Couchbase.NetworkResolution.Auto"/>. The SDK then picks the network from the seed
+        /// hosts of the connection string. A seed that matches an address of a node picks the network of that address.
+        /// With no match the SDK uses the external addresses when a node has them, and the default addresses if not. A
+        /// new config does not change the pick. When the SDK bootstraps again from new DNS SRV records, it picks the
+        /// network again. The value can also be <see cref="Couchbase.NetworkResolution.Default"/>,
         /// <see cref="Couchbase.NetworkResolution.External"/> or the name of a custom network. A node with no address
         /// on the network gets no connection.
         /// </remarks>

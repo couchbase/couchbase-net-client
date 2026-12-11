@@ -392,6 +392,25 @@ namespace Couchbase.UnitTests.Core
             Assert.Null(await clusterNode.GetClusterMap().WaitAsync(Deadline));
         }
 
+        // The same config that a normal fetch ignores. The fetch of a DNS SRV rebootstrap picks the network again on it,
+        // and as no node has the asked network, it maps the config on the default addresses and stores no pick.
+        [Fact]
+        public async Task GetClusterMapAndPickNetwork_PicksTheNetworkAgainOnTheFetchedConfig()
+        {
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.NetworkResolution = NetworkResolution.External;
+            using var context = new ClusterContext(null, options);
+            PickExternal(context);
+            using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
+
+            var config = await clusterNode.GetClusterMapAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
+
+            Assert.NotNull(config);
+            Assert.Equal(NetworkResolution.Default, config.NetworkResolution);
+            Assert.Null(context.NetworkSelector.Selected);
+        }
+
         [Fact]
         public async Task GetClusterMap_WithAHostPlaceholderInTheBody_GivesTheConfigWithTheNodeHost()
         {
