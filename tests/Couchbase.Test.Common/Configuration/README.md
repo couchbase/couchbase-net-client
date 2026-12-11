@@ -25,7 +25,7 @@ Run it before the change to get a baseline, and after the change to see what mov
 | Part | Folder | What it does |
 | --- | --- | --- |
 | Library | `tests/Couchbase.Test.Common/Configuration` | `ConfigHarness`, `FakeClusterServer`, the map builders, the cluster model and the scenario API. |
-| Tests | `tests/Couchbase.UnitTests/Core/Configuration/Harness` | 12 test classes, 375 test cases. |
+| Tests | `tests/Couchbase.UnitTests/Core/Configuration/Harness` | 12 test classes, 373 test cases. |
 | Captured maps | `tests/Couchbase.Test.Common/Configuration/Profiles` | Three profiles (`capella-public`, `capella-privatelink`, `docker`) from real clusters. Each has `profile.json`, `profile.md` and example maps. |
 | Benchmarks | `tests/Couchbase.LoadTests/Core/Configuration` | BenchmarkDotNet runs for config parse, compare, update, the handler and push storms. |
 | Recorder | `tests/Couchbase.ConfigRecorder` | A console tool that records the maps of a live cluster and reduces them to a profile. |
@@ -79,7 +79,7 @@ Run every harness test from the repository root.
 dotnet test tests/Couchbase.UnitTests/Couchbase.UnitTests.csproj -f net8.0 --filter "FullyQualifiedName~Core.Configuration.Harness"
 ```
 
-It runs 375 tests in about 2 minutes on a Mac when the model sequences pass. Read the next part for today.
+It runs 373 tests in about 75 s on a Mac.
 22 tests take 10 to 28 s each and hold most of the time.
 They are the model sequences in `ScenarioTests`, `ClusterModelTests`, `FailoverModelTests`, `LeavingNodeTests` and `PrivateLinkTests`.
 311 tests take less than 1 s each.
@@ -88,25 +88,19 @@ Run one class or one test with a longer filter.
 
 ```sh
 dotnet test tests/Couchbase.UnitTests/Couchbase.UnitTests.csproj -f net8.0 --filter "FullyQualifiedName~Harness.ConfigPushTests"
-dotnet test tests/Couchbase.UnitTests/Couchbase.UnitTests.csproj -f net8.0 --filter "FullyQualifiedName~Harness.ConfigPushTests.FullPush_AppliesMap"
+dotnet test tests/Couchbase.UnitTests/Couchbase.UnitTests.csproj -f net8.0 --filter "FullyQualifiedName~Harness.ConfigPushTests.BriefPush_ForNewerVersion_FetchesWithKnownVersionAndAppliesMap"
 ```
 
 The harness builds for .NET Framework 4.8, but it has never run on it or on Windows.
 
 ## Read the result
 
-These tests in `ConfigHandlingBugTests` fail on purpose on today's `master`.
-They have no skip marker.
+One test in `ConfigHandlingBugTests` fails on purpose on today's `master`.
+It has no skip marker.
 
 | Test | Why it fails |
 | --- | --- |
 | `ExternalNetwork_BucketMapWithNodeMissingAlternateAddress_IsApplied` | Open bug NCBC-4421. Network choice and alternate addresses do not follow RFC 39. |
-| The six `NCBC4422_` tests | Open bug NCBC-4422. The SDK routes a push by the owner of the connection and not by its key, asks for the full push, asks for the known version fetch only with push on, loses a push that comes during the connection setup, and keeps a pushed version that no node serves. |
-
-The fake server sends a cluster map push to bucket connections too, like a real server.
-Until NCBC-4422 is fixed, the bucket refresher takes that version as its own and then drops the bucket push of the same version.
-Its retry 10 ms later finds the bucket map, but the model check does not move the clock while it waits for a push.
-So most model sequences in `ScenarioTests`, `ClusterModelTests`, `FailoverModelTests`, `LeavingNodeTests` and `PrivateLinkTests` fail too, and a full run takes about 10 minutes.
 
 For any other failure, do these steps in order.
 
@@ -122,22 +116,24 @@ On an idle machine it is rare.
 There are two entry points.
 
 - The scenario API (`Scenario.On(...)`) plays cluster steps on a model and checks the SDK buckets against the model after each change. Use `ScenarioTests.HardFailoverThenDeltaRecovery_FollowsEveryVersion` as the model.
-- `ConfigHarness.Create(...)` gives direct control of the fake server, the maps and the clock. Use `ConfigPushTests.FullPush_AppliesMap` as the model.
+- `ConfigHarness.Create(...)` gives direct control of the fake server, the maps and the clock. Use `ConfigPushTests.BriefPush_ForNewerVersion_FetchesWithKnownVersionAndAppliesMap` as the model.
 
-This is `FullPush_AppliesMap` with some lines cut.
+This is `BriefPush_ForNewerVersion_FetchesWithKnownVersionAndAppliesMap` with some lines cut.
 `GlobalMap`, `BucketMap`, `Rev` and `BucketName` come from `ConfigHarnessTests` through `using static`.
-The fake server plays Server 7.6 and later by default. Only a server before 7.6 sends a full push, so the test asks for that release.
+The fake server plays Server 7.6 and later by default. Pass `release: ServerRelease.Before76` for an older server.
 
 ```csharp
-await using var harness = ConfigHarness.Create(GlobalMap(), release: ServerRelease.Before76);
-var bucket = await harness.OpenBucketAsync(BucketMap());
+await using var harness = ConfigHarness.Create(GlobalMap());
+await harness.OpenBucketAsync(BucketMap());
 harness.Server.ClearFetches();
+harness.Server.SetMap(BucketMap(11).VBuckets(1024, replicas: 2));
 
-harness.Server.PushFull(Node1, BucketMap(11).VBuckets(1024, replicas: 2));
+harness.Server.PushBrief(Node0, 1, 11);
 await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
 await harness.DrainAsync();
 
-Assert.Empty(harness.Server.Fetches);
+var fetch = Assert.Single(harness.Server.Fetches, f => f.Bucket == BucketName);
+Assert.Equal(Rev(10), fetch.KnownVersion);
 Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
 ```
 

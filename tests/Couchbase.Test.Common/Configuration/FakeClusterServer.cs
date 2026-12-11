@@ -34,8 +34,9 @@ namespace Couchbase.Test.Common.Configuration
 
         /// <summary>
         /// A server before 7.6, like 7.2. HELLO grants Duplex and the full push, and drops the brief push, the config
-        /// fetch with a known version, the not-my-vbucket dedupe and Snappy everywhere. Each push carries the map. A config
-        /// fetch ignores the known version and returns the map, and each not-my-vbucket reply carries the map.
+        /// fetch with a known version, the not-my-vbucket dedupe and Snappy everywhere. The fake sends no full push, as
+        /// the SDK does not ask for it. A config fetch ignores the known version and returns the map, and each
+        /// not-my-vbucket reply carries the map.
         /// </summary>
         Before76
     }
@@ -346,22 +347,6 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
-        /// The node serves the map from now on and pushes it in full to its connections for that map.
-        /// </summary>
-        public void PushFull(string host, ClusterMapBuilder map)
-        {
-            var served = ServedMap.From(map);
-            SetMap(map.Name, served, [host]);
-            var bucket = map.Name == BucketConfig.GlobalBucketName ? null : map.Name;
-            foreach (var connection in ConnectionsOn(host))
-            {
-                if (connection.Bucket != bucket || !connection.Has(ServerFeatures.ClustermapChangeNotification)) continue;
-
-                Notify(connection, Notification(served.Version, bucket, DataType.Json, served.Json));
-            }
-        }
-
-        /// <summary>
         /// The node pushes only the version, to each connection that negotiated brief notifications.
         /// It does not change the map the node serves.
         /// </summary>
@@ -376,7 +361,7 @@ namespace Couchbase.Test.Common.Configuration
             {
                 if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)) continue;
 
-                Notify(connection, Notification(new ConfigVersion(epoch, rev), connection.Bucket, DataType.None, []));
+                Notify(connection, Notification(new ConfigVersion(epoch, rev), connection.Bucket));
             }
         }
 
@@ -401,7 +386,7 @@ namespace Couchbase.Test.Common.Configuration
         {
             if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)) return;
 
-            Notify(connection, Notification(new ConfigVersion(epoch, rev), key, DataType.None, []));
+            Notify(connection, Notification(new ConfigVersion(epoch, rev), key));
         }
 
         /// <summary>
@@ -429,8 +414,7 @@ namespace Couchbase.Test.Common.Configuration
         /// The node serves the map from now on, then pushes it like a server. A global map change goes to every
         /// connection, whatever bucket it selected, with an empty key. A bucket map change goes to the connections that
         /// selected the bucket, with the bucket name as key, and skips a connection that already got this version or a
-        /// newer one by a push or a fetch. A connection gets a brief notification when it negotiated brief ones, else a
-        /// full one when it negotiated full ones, else none.
+        /// newer one by a push or a fetch. Only a connection that negotiated brief notifications gets one.
         /// </summary>
         public void Serve(string host, ClusterMapBuilder map) => Serve(host, ServedMap.From(map));
 
@@ -446,18 +430,10 @@ namespace Couchbase.Test.Common.Configuration
             var bucket = map.Name == BucketConfig.GlobalBucketName ? null : map.Name;
             foreach (var connection in ConnectionsOn(host))
             {
-                if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)
-                    && !connection.Has(ServerFeatures.ClustermapChangeNotification)) continue;
+                if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)) continue;
                 if (bucket is not null && (connection.Bucket != bucket || !connection.TakeBucketVersion(map.Version))) continue;
 
-                if (connection.Has(ServerFeatures.ClustermapChangeNotificationBrief))
-                {
-                    Notify(connection, Notification(map.Version, bucket, DataType.None, []));
-                }
-                else if (connection.Has(ServerFeatures.ClustermapChangeNotification))
-                {
-                    Notify(connection, Notification(map.Version, bucket, DataType.Json, map.Json));
-                }
+                Notify(connection, Notification(map.Version, bucket));
             }
         }
 
@@ -857,16 +833,16 @@ namespace Couchbase.Test.Common.Configuration
             DataType dataType = DataType.None, ReadOnlySpan<byte> value = default) =>
             Frame(Magic.ClientResponse, (byte)request.OpCode, (short)status, request.Opaque, dataType, [], [], value);
 
-        // A server uses the bucket name as key, and an empty key for the global map. The extras hold the epoch and the revision.
-        private static SlicedMemoryOwner<byte> Notification(ConfigVersion version, string? key, DataType dataType,
-            ReadOnlySpan<byte> value)
+        // A brief push. A server uses the bucket name as key, and an empty key for the global map. The extras hold the
+        // epoch and the revision, and there is no body.
+        private static SlicedMemoryOwner<byte> Notification(ConfigVersion version, string? key)
         {
             Span<byte> extras = stackalloc byte[16];
             BinaryPrimitives.WriteUInt64BigEndian(extras, version.Epoch);
             BinaryPrimitives.WriteUInt64BigEndian(extras.Slice(8), version.Revision);
             const byte clusterMapChangeNotification = 0x01;
-            return Frame(Magic.ServerRequest, clusterMapChangeNotification, 0, 0, dataType, extras,
-                Encoding.UTF8.GetBytes(key ?? string.Empty), value);
+            return Frame(Magic.ServerRequest, clusterMapChangeNotification, 0, 0, DataType.None, extras,
+                Encoding.UTF8.GetBytes(key ?? string.Empty), []);
         }
 
         private static SlicedMemoryOwner<byte> Frame(Magic magic, byte opCode, short status, uint opaque, DataType dataType,
@@ -1203,7 +1179,7 @@ namespace Couchbase.Test.Common.Configuration
 
             public string LocalHost => "127.0.0.1";
 
-            public Action<SlicedMemoryOwner<byte>>? OnClusterMapChangeNotification { get; set; }
+            public Action<ReadOnlyMemory<byte>>? OnServerRequest { get; set; }
 
             public ValueTask SendAsync(ReadOnlyMemory<byte> buffer, IOperation operation,
                 CancellationToken cancellationToken = default)
@@ -1239,16 +1215,18 @@ namespace Couchbase.Test.Common.Configuration
                 _closed.Dispose();
             }
 
-            // The receive loop of a real connection hands server requests to the same callback.
+            // Like the receive loop of a real connection, the connection keeps the frame and frees it once the handler
+            // returns. An error of the handler reaches the caller of the push, so the test sees it.
             internal override void Push(SlicedMemoryOwner<byte> frame)
             {
-                var callback = OnClusterMapChangeNotification;
-                if (callback is null)
+                try
+                {
+                    OnServerRequest?.Invoke(frame.Memory);
+                }
+                finally
                 {
                     frame.Dispose();
-                    return;
                 }
-                callback(frame);
             }
         }
     }

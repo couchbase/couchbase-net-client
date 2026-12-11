@@ -75,23 +75,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
         }
 
-        // Only a server before 7.6 sends the full push.
-        [Fact]
-        public async Task FullPush_OnServerBefore76_ReachesSdkThroughReceiveLoop()
-        {
-            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real, release: ServerRelease.Before76);
-            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
-            harness.Server.ClearFetches();
-
-            harness.Server.PushFull(Node1, BucketMap(12).VBuckets(1024, replicas: 1));
-            await harness.WaitForPublishedAsync(BucketName, Rev(12), Timeout);
-            await harness.DrainAsync().WaitAsync(Timeout);
-
-            Assert.Empty(harness.Server.Fetches);
-            Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
-            Assert.Equal(1, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
-        }
-
         [Fact]
         public async Task Hang_TimesOutKvOp_AndResumeDeliversHeldReplyAsOrphan()
         {

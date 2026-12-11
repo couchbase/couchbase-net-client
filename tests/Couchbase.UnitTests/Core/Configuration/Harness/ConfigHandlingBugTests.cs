@@ -1840,8 +1840,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
         // NCBC-4422
         // A server pushes a cluster map change to every connection with an empty key, bucket connections included. The SDK
-        // routes a push by the owner of the connection, so the bucket refresher looks for a version that only the cluster
-        // map has. It asks the bucket nodes 21 times in about 7.6 s, then logs a Warning.
+        // routes a push by its key, so the cluster refresher fetches the new version and the bucket refresher does not look
+        // for a version that only the cluster map has.
         [Fact]
         public async Task NCBC4422_ClusterPushOnBucketConnection_FetchesNoBucketConfig()
         {
@@ -1863,8 +1863,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4422
-        // A server from 7.6 on grants only the brief push when the SDK asks for both, and RFC 75 says not to ask for the
-        // full push. The SDK asks for both today.
+        // A server from 7.6 on grants only the brief push when both are asked, and RFC 75 says not to ask for the full push.
+        // Every HELLO asks for the brief push and Duplex, and none asks for the full push.
         [Fact]
         public async Task NCBC4422_Hello_AsksForTheBriefPushOnly()
         {
@@ -1879,8 +1879,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4422
-        // With push off, HELLO asks for none of Duplex, the fetch with a known version and the not-my-vbucket dedupe. So
-        // each poll downloads the whole map, and each not-my-vbucket reply carries it.
+        // With push off, HELLO still asks for Duplex, the fetch with a known version and the not-my-vbucket dedupe. So a poll
+        // sends the version the SDK has and gets the map only when the server has a newer one.
         [Fact]
         public async Task NCBC4422_PushOff_SendsKnownVersionAndAsksForDedupe()
         {
@@ -1902,9 +1902,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         // NCBC-4422
-        // A server sends a cluster push to every connection that asked for pushes. A push that comes after the HELLO reply
-        // and before the connection setup ends finds no handler, as the SDK attaches it after authentication, so the push
-        // is lost.
+        // A server sends a cluster push to every connection that asked for pushes, also one that has not finished its
+        // setup. The SDK sets the push handler before HELLO, so a push between the HELLO reply and the end of the setup
+        // is fetched.
         [Fact]
         public async Task NCBC4422_PushDuringHandshake_IsHandled()
         {
@@ -1926,8 +1926,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
         // NCBC-4422
         // After a rebootstrap to a cluster with lower revisions, a connection delivers a late push of the old cluster.
-        // No node serves that version. The bucket refresher keeps it after the 20 retries, and it skips each later push
-        // at or below it. With polling off, the bucket then gets no new map.
+        // No node serves that version. The bucket refresher forgets it after the 20 retries, so a later push of the new
+        // cluster below it is fetched with polling off.
         [Fact]
         public async Task NCBC4422_LatePushOfOldCluster_DoesNotBlockLowerPushes()
         {
@@ -1959,7 +1959,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
         // NCBC-4422
         // A server sends a bucket push only to the connections of that bucket. A push with the key of another bucket is
-        // not for this bucket, and the SDK must drop it. The SDK reads no key today, so the bucket refresher fetches.
+        // not for this bucket, and the SDK drops it with no fetch.
         [Fact]
         public async Task NCBC4422_BucketPushWithAnotherBucketKey_IsDropped()
         {
