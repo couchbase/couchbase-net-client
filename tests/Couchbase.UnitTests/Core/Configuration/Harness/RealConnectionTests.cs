@@ -80,12 +80,12 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         public async Task FullPush_OnServerBefore76_ReachesSdkThroughReceiveLoop()
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real, release: ServerRelease.Before76);
-            var bucket = await harness.OpenBucketAsync(BucketMap());
+            var bucket = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
             harness.Server.ClearFetches();
 
             harness.Server.PushFull(Node1, BucketMap(12).VBuckets(1024, replicas: 1));
             await harness.WaitForPublishedAsync(BucketName, Rev(12), Timeout);
-            await harness.DrainAsync();
+            await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Empty(harness.Server.Fetches);
             Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);

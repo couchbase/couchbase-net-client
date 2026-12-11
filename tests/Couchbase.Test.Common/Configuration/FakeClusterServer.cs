@@ -77,6 +77,9 @@ namespace Couchbase.Test.Common.Configuration
         // The buckets that one node refuses to select, with the reply to SELECT_BUCKET.
         private readonly Dictionary<(string Host, string Bucket), ResponseStatus> _refusedOnHost = new();
 
+        // A brief push that the node sends right after its next HELLO reply, before the SDK ends the connection setup.
+        private readonly Dictionary<string, (string Key, ConfigVersion Version)> _pushAfterHello = new(StringComparer.Ordinal);
+
         // The buckets whose config fetches every node fails.
         private readonly HashSet<string> _failedBucketFetches = new(StringComparer.Ordinal);
 
@@ -399,6 +402,27 @@ namespace Couchbase.Test.Common.Configuration
             if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)) return;
 
             Notify(connection, Notification(new ConfigVersion(epoch, rev), key, DataType.None, []));
+        }
+
+        /// <summary>
+        /// The next connection to the host that gets a HELLO reply also gets a brief push of the version with this key,
+        /// right after the reply. So the push reaches the SDK before the connection setup ends. Only one connection gets it.
+        /// </summary>
+        public void PushAfterNextHello(string host, string key, ConfigVersion version)
+        {
+            lock (_lock) _pushAfterHello[host] = (key, version);
+        }
+
+        // Called once the HELLO reply is on its way, so the push follows it on the connection.
+        private void OnHelloAnswered(Session session)
+        {
+            (string Key, ConfigVersion Version) push;
+            lock (_lock)
+            {
+                if (!_pushAfterHello.TryGetValue(session.Host, out push)) return;
+                _pushAfterHello.Remove(session.Host);
+            }
+            PushBrief(session, push.Key, push.Version.Epoch, push.Version.Revision);
         }
 
         /// <summary>
@@ -1190,7 +1214,9 @@ namespace Couchbase.Test.Common.Configuration
                 }
 
                 _server.Receive(this, buffer.Span);
+                var helo = buffer.Span[HeaderOffsets.Opcode] == (byte)OpCode.Helo;
                 operation.HandleOperationCompleted(_server.Answer(this, buffer.Span));
+                if (helo) _server.OnHelloAnswered(this);
                 return default;
             }
 

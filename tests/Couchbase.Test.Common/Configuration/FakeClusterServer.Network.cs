@@ -563,6 +563,7 @@ namespace Couchbase.Test.Common.Configuration
                 try
                 {
                     _server.Receive(this, packet);
+                    var answered = false;
                     lock (_state.Lock)
                     {
                         if (IsClosed) return;
@@ -575,8 +576,11 @@ namespace Couchbase.Test.Common.Configuration
                         else
                         {
                             Send(_server.Answer(this, packet));
+                            answered = true;
                         }
                     }
+
+                    if (answered && packet[HeaderOffsets.Opcode] == (byte)OpCode.Helo) _server.OnHelloAnswered(this);
                 }
                 finally
                 {

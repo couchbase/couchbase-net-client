@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ using Couchbase.Test.Common.Configuration;
 using Couchbase.Test.Common.Configuration.Model;
 using Couchbase.Test.Common.Configuration.Scenarios;
 using Couchbase.Test.Common.Utils;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using static Couchbase.UnitTests.Core.Configuration.Harness.ConfigHarnessTests;
@@ -1836,6 +1838,147 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(NetworkResolution.External, harness.Context.GlobalConfig.NetworkResolution);
         }
 
+        // NCBC-4422
+        // A server pushes a cluster map change to every connection with an empty key, bucket connections included. The SDK
+        // routes a push by the owner of the connection, so the bucket refresher looks for a version that only the cluster
+        // map has. It asks the bucket nodes 21 times in about 7.6 s, then logs a Warning.
+        [Fact]
+        public async Task NCBC4422_ClusterPushOnBucketConnection_FetchesNoBucketConfig()
+        {
+            var log = new WarningLog();
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.WithLogging(log));
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.ClearFetches();
+            harness.Server.SetMap(GlobalMap(12));
+
+            harness.Server.Serve(Node0, GlobalMap(12));
+            await harness.WaitForPublishedAsync(Couchbase.Core.Configuration.Server.BucketConfig.GlobalBucketName, Rev(12), Timeout);
+            await harness.AdvanceAsync(PushRetryWindow).WaitAsync(Timeout);
+
+            Assert.Equal(Rev(12), harness.GlobalVersion);
+            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket is null && f.Served == Rev(12));
+            Assert.DoesNotContain(harness.Server.Fetches, f => f.Bucket == BucketName);
+            Assert.DoesNotContain(log.Warnings, m => m.Contains("No node returned pushed version"));
+        }
+
+        // NCBC-4422
+        // A server from 7.6 on grants only the brief push when the SDK asks for both, and RFC 75 says not to ask for the
+        // full push. The SDK asks for both today.
+        [Fact]
+        public async Task NCBC4422_Hello_AsksForTheBriefPushOnly()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+
+            var hellos = harness.Server.Hellos;
+            Assert.NotEmpty(hellos);
+            Assert.All(hellos, h => Assert.Contains(ServerFeatures.Duplex, h.Asked));
+            Assert.All(hellos, h => Assert.Contains(ServerFeatures.ClustermapChangeNotificationBrief, h.Asked));
+            Assert.All(hellos, h => Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotification, h.Asked));
+        }
+
+        // NCBC-4422
+        // With push off, HELLO asks for none of Duplex, the fetch with a known version and the not-my-vbucket dedupe. So
+        // each poll downloads the whole map, and each not-my-vbucket reply carries it.
+        [Fact]
+        public async Task NCBC4422_PushOff_SendsKnownVersionAndAsksForDedupe()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), options => options.Experiments.EnablePushConfig = false,
+                pollInterval: PollInterval);
+            harness.Server.SetMap(GlobalMap(11));
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+
+            await harness.AdvanceAsync(PollInterval).WaitAsync(Timeout);
+
+            var hellos = harness.Server.Hellos;
+            Assert.NotEmpty(hellos);
+            Assert.All(hellos, h => Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotificationBrief, h.Asked));
+            Assert.All(hellos, h => Assert.DoesNotContain(ServerFeatures.ClustermapChangeNotification, h.Asked));
+            Assert.All(hellos, h => Assert.Contains(ServerFeatures.Duplex, h.Asked));
+            Assert.All(hellos, h => Assert.Contains(ServerFeatures.GetClusterConfigWithKnownVersion, h.Asked));
+            Assert.All(hellos, h => Assert.Contains(ServerFeatures.DedupeNotMyVbucketClustermap, h.Asked));
+            Assert.Equal(Rev(10), Assert.Single(harness.Server.Fetches).KnownVersion);
+        }
+
+        // NCBC-4422
+        // A server sends a cluster push to every connection that asked for pushes. A push that comes after the HELLO reply
+        // and before the connection setup ends finds no handler, as the SDK attaches it after authentication, so the push
+        // is lost.
+        [Fact]
+        public async Task NCBC4422_PushDuringHandshake_IsHandled()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
+            harness.Server.SetMap(GlobalMap(11));
+            harness.Server.ClearFetches();
+            var pushes = harness.Server.Counters(Node0).PushesSent;
+            harness.Server.PushAfterNextHello(Node0, "", Rev(11));
+
+            harness.Server.Close(Node0);
+            await harness.WaitUntilAsync(() => harness.Server.Counters(Node0) is { OpenConnections: 1 } counters
+                    && counters.PushesSent == pushes + 1, Timeout,
+                "The cluster pool opening a new connection that gets the push");
+            await harness.AdvanceUntilAsync(() => harness.GlobalVersion == Rev(11), TimeSpan.FromSeconds(1)).WaitAsync(Timeout);
+
+            Assert.Equal(Rev(11), harness.GlobalVersion);
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket is null && f.Served == Rev(11));
+        }
+
+        // NCBC-4422
+        // After a rebootstrap to a cluster with lower revisions, a connection delivers a late push of the old cluster.
+        // No node serves that version. The bucket refresher keeps it after the 20 retries, and it skips each later push
+        // at or below it. With polling off, the bucket then gets no new map.
+        [Fact]
+        public async Task NCBC4422_LatePushOfOldCluster_DoesNotBlockLowerPushes()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.SetMap(Recreated(GlobalMap(3)));
+            harness.Server.SetMap(Recreated(BucketMap(5)).VBuckets(1024, replicas: 0));
+            harness.Context.SignalConfigRefreshFailed();
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal(Rev(5), harness.Bucket(BucketName).Version);
+            harness.Server.ClearFetches();
+
+            harness.Server.PushBrief(Node0, BucketName, 1, 5000);
+            await harness.AdvanceAsync(PushRetryWindow).WaitAsync(Timeout);
+            var chase = harness.Server.Fetches.Where(f => f.Bucket == BucketName).ToList();
+            Assert.True(chase.Count > ConfigRefresher.MaxNullConfigRetries, $"The bucket refresher fetched {chase.Count} times.");
+            Assert.All(chase, f => Assert.Null(f.Served));
+
+            harness.Server.ClearFetches();
+            harness.Server.SetMap(Recreated(BucketMap(6)).VBuckets(1024, replicas: 0));
+            harness.Server.PushBrief(Node0, BucketName, 1, 6);
+            await harness.AdvanceUntilAsync(() => harness.Bucket(BucketName).Version == Rev(6), TimeSpan.FromSeconds(1))
+                .WaitAsync(Timeout);
+
+            Assert.Equal(Rev(6), harness.Bucket(BucketName).Version);
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket == BucketName && f.Served == Rev(6));
+        }
+
+        // NCBC-4422
+        // A server sends a bucket push only to the connections of that bucket. A push with the key of another bucket is
+        // not for this bucket, and the SDK must drop it. The SDK reads no key today, so the bucket refresher fetches.
+        [Fact]
+        public async Task NCBC4422_BucketPushWithAnotherBucketKey_IsDropped()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            harness.Server.ClearFetches();
+            var connections = harness.Server.ConnectionsOn(Node0).Where(c => c.Bucket == BucketName).ToList();
+            Assert.NotEmpty(connections);
+
+            foreach (var connection in connections)
+            {
+                harness.Server.PushBrief(connection, OtherBucket, 1, 11);
+            }
+            await harness.SettleAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
+            Assert.Empty(harness.Server.Fetches);
+        }
+
         private static async Task<WaitUntilReadyPass> BucketWaitPassAsync(ConfigHarness harness, BucketBase bucket,
             WaitUntilReadyOptions options)
         {
@@ -1872,6 +2015,41 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 .ToList();
             Assert.True(wrong.Count == 0, $"Each KV host needs 1 connection with no bucket and {bucketConnections} with " +
                                           $"{BucketName}, but {string.Join(", ", wrong)}.");
+        }
+
+        /// <summary>
+        /// Longer than the 20 retries that follow a push no node serves, which take about 7.6 s.
+        /// </summary>
+        private static readonly TimeSpan PushRetryWindow = TimeSpan.FromSeconds(9);
+
+        /// <summary>
+        /// Keeps the text of each Warning or higher that the SDK logs.
+        /// </summary>
+        private sealed class WarningLog : ILoggerFactory, ILogger
+        {
+            private readonly ConcurrentQueue<string> _warnings = new();
+
+            public IReadOnlyList<string> Warnings => _warnings.ToList();
+
+            public ILogger CreateLogger(string categoryName) => this;
+
+            public void AddProvider(ILoggerProvider provider)
+            {
+            }
+
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                if (IsEnabled(logLevel)) _warnings.Enqueue(formatter(state, exception));
+            }
+
+            public void Dispose()
+            {
+            }
         }
 
         private const string Node3 = "node-3.example.com";

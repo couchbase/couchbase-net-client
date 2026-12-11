@@ -96,14 +96,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         public async Task ServerBefore76_GetsConfigByPoll()
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), pollInterval: PollInterval, release: ServerRelease.Before76);
-            await harness.StartPollingAsync();
-            await harness.OpenBucketAsync(BucketMap());
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+            await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
             harness.Server.ClearFetches();
             harness.Server.SetMap(BucketMap(11).VBuckets(1024, replicas: 2));
 
             Assert.True(await harness.AdvanceUntilAsync(() => harness.Bucket(BucketName).Version == Rev(11), PollPasses(2))
                 .WaitAsync(Timeout));
-            await harness.DrainAsync();
+            await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
             Assert.Contains(BucketFetches(harness), f => f.Served == Rev(11));
