@@ -25,7 +25,7 @@ Run it before the change to get a baseline, and after the change to see what mov
 | Part | Folder | What it does |
 | --- | --- | --- |
 | Library | `tests/Couchbase.Test.Common/Configuration` | `ConfigHarness`, `FakeClusterServer`, the map builders, the cluster model and the scenario API. |
-| Tests | `tests/Couchbase.UnitTests/Core/Configuration/Harness` | 12 test classes, 367 test cases. |
+| Tests | `tests/Couchbase.UnitTests/Core/Configuration/Harness` | 12 test classes, 369 test cases. |
 | Captured maps | `tests/Couchbase.Test.Common/Configuration/Profiles` | Three profiles (`capella-public`, `capella-privatelink`, `docker`) from real clusters. Each has `profile.json`, `profile.md` and example maps. |
 | Benchmarks | `tests/Couchbase.LoadTests/Core/Configuration` | BenchmarkDotNet runs for config parse, compare, update, the handler and push storms. |
 | Recorder | `tests/Couchbase.ConfigRecorder` | A console tool that records the maps of a live cluster and reduces them to a profile. |
@@ -79,7 +79,7 @@ Run every harness test from the repository root.
 dotnet test tests/Couchbase.UnitTests/Couchbase.UnitTests.csproj -f net8.0 --filter "FullyQualifiedName~Core.Configuration.Harness"
 ```
 
-It runs 367 tests in about 2 minutes on a Mac.
+It runs 369 tests in about 2 minutes on a Mac.
 22 tests take 10 to 28 s each and hold most of the time.
 They are the model sequences in `ScenarioTests`, `ClusterModelTests`, `FailoverModelTests`, `LeavingNodeTests` and `PrivateLinkTests`.
 311 tests take less than 1 s each.
@@ -121,9 +121,10 @@ There are two entry points.
 
 This is `FullPush_AppliesMap` with some lines cut.
 `GlobalMap`, `BucketMap`, `Rev` and `BucketName` come from `ConfigHarnessTests` through `using static`.
+The fake server plays Server 7.6 and later by default. Only a server before 7.6 sends a full push, so the test asks for that release.
 
 ```csharp
-await using var harness = ConfigHarness.Create(GlobalMap());
+await using var harness = ConfigHarness.Create(GlobalMap(), release: ServerRelease.Before76);
 var bucket = await harness.OpenBucketAsync(BucketMap());
 harness.Server.ClearFetches();
 

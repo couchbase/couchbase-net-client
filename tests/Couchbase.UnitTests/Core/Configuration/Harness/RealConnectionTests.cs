@@ -56,7 +56,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         }
 
         [Fact]
-        public async Task BriefAndFullPushes_ReachSdkThroughReceiveLoop()
+        public async Task BriefPush_ReachesSdkThroughReceiveLoop()
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
@@ -65,14 +65,29 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.PushBrief(Node0, 1, 11);
             await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
+            await harness.DrainAsync();
+
+            // The push also reaches the cluster connections, whose refresher fetches too.
+            var fetch = Assert.Single(harness.Server.Fetches, f => f.Bucket == BucketName);
+            Assert.Equal(Rev(10), fetch.KnownVersion);
+            Assert.Equal(Rev(11), fetch.Served);
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            Assert.Equal(2, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
+        }
+
+        // Only a server before 7.6 sends the full push.
+        [Fact]
+        public async Task FullPush_OnServerBefore76_ReachesSdkThroughReceiveLoop()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real, release: ServerRelease.Before76);
+            var bucket = await harness.OpenBucketAsync(BucketMap());
+            harness.Server.ClearFetches();
+
             harness.Server.PushFull(Node1, BucketMap(12).VBuckets(1024, replicas: 1));
             await harness.WaitForPublishedAsync(BucketName, Rev(12), Timeout);
             await harness.DrainAsync();
 
-            // Only the brief push needs a bucket fetch. It also reaches the cluster connections, whose refresher fetches too.
-            var fetch = Assert.Single(harness.Server.Fetches, f => f.Bucket == BucketName);
-            Assert.Equal(Rev(10), fetch.KnownVersion);
-            Assert.Equal(Rev(11), fetch.Served);
+            Assert.Empty(harness.Server.Fetches);
             Assert.Equal(Rev(12), harness.Bucket(BucketName).Version);
             Assert.Equal(1, bucket.CurrentConfig!.VBucketServerMap.NumReplicas);
         }

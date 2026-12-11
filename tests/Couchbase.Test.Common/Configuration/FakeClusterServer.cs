@@ -22,13 +22,32 @@ using Couchbase.Utils;
 namespace Couchbase.Test.Common.Configuration
 {
     /// <summary>
+    /// The server release that a <see cref="FakeClusterServer"/> plays. It sets what HELLO grants and how the server
+    /// pushes and answers config requests.
+    /// </summary>
+    public enum ServerRelease
+    {
+        /// <summary>
+        /// Server 7.6 and later. HELLO grants the brief push and drops the full push when both are asked.
+        /// </summary>
+        Current,
+
+        /// <summary>
+        /// A server before 7.6, like 7.2. HELLO grants Duplex and the full push, and drops the brief push, the config
+        /// fetch with a known version, the not-my-vbucket dedupe and Snappy everywhere. Each push carries the map. A config
+        /// fetch ignores the known version and returns the map, and each not-my-vbucket reply carries the map.
+        /// </summary>
+        Before76
+    }
+
+    /// <summary>
     /// Plays the data service of a cluster for <see cref="ConfigHarness"/>, with no network.
     /// Each node answers connection setup, serves the cluster map set for it and pushes cluster map changes.
     /// </summary>
     /// <remarks>
     /// A host is a node name, the hostname of the node in nodesExt. Every method that takes a host takes that name.
     /// The server finds the node of a connection from the endpoint the SDK connects to. Read <see cref="NodeAt"/>.
-    /// HELLO grants what a server from 7.6 on grants. Read <see cref="Hellos"/>. A connection serves the map of the
+    /// HELLO grants what the <see cref="Release"/> grants. Read <see cref="Hellos"/>. A connection serves the map of the
     /// bucket it selected, or the global map when it selected none. <see cref="Serve(string, ServedMap, bool)"/> pushes a
     /// map change like a server, so a cluster map change also reaches the bucket connections.
     /// </remarks>
@@ -83,6 +102,11 @@ namespace Couchbase.Test.Common.Configuration
         {
             _network = network ?? throw new ArgumentNullException(nameof(network));
         }
+
+        /// <summary>
+        /// The release the server plays. Set it before the SDK connects.
+        /// </summary>
+        public ServerRelease Release { get; set; }
 
         /// <summary>
         /// True when the SDK connects to the TLS ports. An alternate address endpoint then matches a node by its kvSSL
@@ -682,10 +706,18 @@ namespace Couchbase.Test.Common.Configuration
             return value;
         }
 
-        // Like a server from 7.6 on. A push feature needs Duplex in the same HELLO or the HELLO fails, and the brief push
-        // takes the place of the full one when both are asked. Null means the HELLO fails.
-        private static List<ServerFeatures>? Grant(List<ServerFeatures> asked)
+        // A push feature needs Duplex in the same HELLO or the HELLO fails. From 7.6 on the brief push takes the place of
+        // the full one when both are asked. A server before 7.6 does not know the newer features and leaves them out of
+        // its reply. Null means the HELLO fails.
+        private List<ServerFeatures>? Grant(List<ServerFeatures> asked)
         {
+            if (Release == ServerRelease.Before76)
+            {
+                asked = asked.Where(f => f is not (ServerFeatures.ClustermapChangeNotificationBrief
+                    or ServerFeatures.GetClusterConfigWithKnownVersion or ServerFeatures.DedupeNotMyVbucketClustermap
+                    or ServerFeatures.SnappyEverywhere)).ToList();
+            }
+
             var brief = asked.Contains(ServerFeatures.ClustermapChangeNotificationBrief);
             if (!asked.Contains(ServerFeatures.Duplex) && (brief || asked.Contains(ServerFeatures.ClustermapChangeNotification)))
             {
@@ -718,7 +750,8 @@ namespace Couchbase.Test.Common.Configuration
             lock (_lock)
             {
                 var name = connection.Bucket ?? BucketConfig.GlobalBucketName;
-                if (known is not null && !connection.Has(ServerFeatures.GetClusterConfigWithKnownVersion))
+                if (known is not null && !connection.Has(ServerFeatures.GetClusterConfigWithKnownVersion)
+                    && Release != ServerRelease.Before76)
                 {
                     return Response(request, ResponseStatus.InvalidArguments);
                 }
@@ -743,7 +776,7 @@ namespace Couchbase.Test.Common.Configuration
                           ?? throw new InvalidOperationException($"No map of {name} is set for {connection.Host}.");
 
                 // Like the server, answer with no map when the client already has this version or a newer one.
-                var newer = known is null || map.Version > known.Value;
+                var newer = known is null || Release == ServerRelease.Before76 || map.Version > known.Value;
                 if (newer && connection.Bucket is not null) connection.TakeBucketVersion(map.Version);
                 _fetches.Add(new ConfigFetch(connection.Host, connection.Bucket, known, newer ? map.Version : null, connection.IsSeed));
                 return newer
@@ -765,6 +798,11 @@ namespace Couchbase.Test.Common.Configuration
             return node.Map;
         }
 
+        // The map the node serves now, with no step towards a map set by SetMapAfter. The caller holds the lock.
+        private ServedMap? Current(string name, string host) =>
+            !_maps.TryGetValue(name, out var maps) ? null
+            : maps.Nodes.TryGetValue(host, out var node) ? node.Map : maps.Default;
+
         private SlicedMemoryOwner<byte> DataOperation(Session connection, Request request)
         {
             byte[]? body = null;
@@ -773,6 +811,10 @@ namespace Couchbase.Test.Common.Configuration
                 if (_notMyVBucket.TryGetValue(connection.Host, out var bodies) && bodies.Count > 0)
                 {
                     body = bodies.Dequeue();
+                    if (body.Length == 0 && Release == ServerRelease.Before76 && connection.Bucket is { } bucket)
+                    {
+                        body = Current(bucket, connection.Host)?.Json ?? body;
+                    }
                 }
             }
 
