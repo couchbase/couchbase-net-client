@@ -4,7 +4,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
-using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO;
@@ -132,7 +131,7 @@ namespace Couchbase.UnitTests.Core.IO.Operations
 
             op.Read(Owner(Reply(OpCode.Replace, ResponseStatus.VBucketBelongsToAnotherServer, ReplyCas, body: ConfigBody)));
 
-            Assert.True(op.WasNmvb());
+            Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, op.Header.Status);
             Assert.Equal(2ul, op.ReadConfig(transcoder).Rev);
             Assert.NotNull(op.LastServerDuration);
         }
@@ -224,7 +223,7 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             var bucket = new Mock<BucketBase>("default",
                 new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")),
                 new Mock<Couchbase.Core.DI.IScopeFactory>().Object, orchestrator, new Mock<ILogger>().Object,
-                new Redactor(RedactionLevel.None), new Mock<IBootstrapperFactory>().Object, NoopRequestTracer.Instance,
+                new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object, new BestEffortRetryStrategy(), new BucketConfig());
             bucket
                 .Setup(b => b.SendAsync(op, It.IsAny<CancellationTokenPair>()))
