@@ -46,7 +46,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
             var bucket = await harness.OpenBucketAsync(BucketMap());
-            var node = (IConnectionInitializer)bucket.Nodes.Single(n => n.EndPoint.Host == Node0);
+            var node = ((ClusterNode)bucket.Nodes.Single(n => n.EndPoint.Host == Node0)).ConnectionInitializer;
             var open = harness.Server.ConnectionsOn(Node0);
 
             harness.Server.Leave(Node0, ResponseStatus.Eaccess);
@@ -76,8 +76,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
             var bucket = await harness.OpenBucketAsync(BucketMap());
-            var node0 = (IConnectionInitializer)bucket.Nodes.Single(n => n.EndPoint.Host == Node0);
-            var node1 = (IConnectionInitializer)bucket.Nodes.Single(n => n.EndPoint.Host == Node1);
+            var node0 = ((ClusterNode)bucket.Nodes.Single(n => n.EndPoint.Host == Node0)).ConnectionInitializer;
+            var node1 = ((ClusterNode)bucket.Nodes.Single(n => n.EndPoint.Host == Node1)).ConnectionInitializer;
 
             harness.Server.RefuseBucket(Node0, BucketName, ResponseStatus.KeyNotFound);
             var refused = harness.Server.Connect(node0.EndPoint);
