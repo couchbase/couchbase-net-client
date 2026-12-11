@@ -259,6 +259,56 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 n => Assert.Equal(Rev(11), n.Version));
         }
 
+        // NCBC-4421, decision 2
+        // The app asks for the external network before any node has an external address. The SDK runs on the default
+        // addresses and makes no pick. The first maps with external addresses move every node to them, and after that a
+        // map with no external address is ignored.
+        [Fact]
+        public async Task NCBC4421_ExternalNetworkThatNoNodeHasYet_RunsOnDefaultUntilAMapHasIt()
+        {
+            await using var harness = ConfigHarness.Create(DefaultOnly(ClusterMapBuilder.Global().Rev(10)),
+                options => options.NetworkResolution = NetworkResolution.External, bootstrap: BootstrapMode.Sdk);
+            var bucket = await harness.OpenBucketAsync(DefaultOnly(ClusterMapBuilder.Bucket(BucketName).Rev(10)))
+                .WaitAsync(Timeout);
+
+            Assert.Null(harness.PickedNetwork);
+            Assert.Equal(NetworkResolution.Default, harness.Context.GlobalConfig.NetworkResolution);
+            Assert.Equal(NetworkResolution.Default, bucket.CurrentConfig!.NetworkResolution);
+            Assert.All(harness.Nodes, n => Assert.Equal((n.Name, 11210), (n.EndPoint.Host, n.EndPoint.Port)));
+            Assert.Equal([$"{Node0}:11210", $"{Node1}:11210"], bucket.CurrentConfig.VBucketServerMap.ServerList);
+
+            harness.Server.SetMap(External(ClusterMapBuilder.Global().Rev(11)));
+            harness.Server.SetMap(External(ClusterMapBuilder.Bucket(BucketName).Rev(11)));
+            harness.Server.PushBrief(Node0, 1, 11);
+            await harness.WaitForPublishedAsync(BucketConfig.GlobalBucketName, Rev(11), Timeout);
+            await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
+            await harness.DrainAsync();
+
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(NetworkResolution.External, harness.Context.GlobalConfig.NetworkResolution);
+            Assert.Equal(NetworkResolution.External, bucket.CurrentConfig!.NetworkResolution);
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            Assert.All(harness.Nodes, n => Assert.True(IsExternal(n.EndPoint), $"Node {n.Name} is still on {n.EndPoint}."));
+            Assert.Equal([Node0, Node1], harness.Nodes.Select(n => n.Name).Distinct());
+            Assert.Equal([Node0, Node1], harness.Bucket(BucketName).Nodes);
+            Assert.All(harness.BucketNodes(BucketName), n => Assert.True(IsExternal(n.EndPoint), $"Bucket node {n.Name} is on {n.EndPoint}."));
+            Assert.Equal(["203.0.113.10:32210", "203.0.113.11:32210"], bucket.CurrentConfig.VBucketServerMap.ServerList);
+
+            harness.Server.SetMap(DefaultOnly(ClusterMapBuilder.Global().Rev(12)));
+            harness.Server.SetMap(DefaultOnly(ClusterMapBuilder.Bucket(BucketName).Rev(12)));
+            harness.Server.PushBrief(Node0, 1, 12);
+            // Each refresher asks again for the pushed version a bounded number of times, then gives up.
+            await harness.AdvanceAsync(TimeSpan.FromSeconds(15)).WaitAsync(Timeout);
+
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket is null && f.Served == Rev(12));
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket == BucketName && f.Served == Rev(12));
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(Rev(11), harness.GlobalVersion);
+            Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
+            Assert.All(harness.Nodes, n => Assert.True(IsExternal(n.EndPoint), $"Node {n.Name} moved to {n.EndPoint}."));
+            Assert.Equal(["203.0.113.10:32210", "203.0.113.11:32210"], bucket.CurrentConfig!.VBucketServerMap.ServerList);
+        }
+
         // Bug 11
         [Fact]
         public async Task BucketMap_WithOnlyServerGroupChange_UpdatesServerGroups()
@@ -2145,6 +2195,13 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         private static ClusterMapBuilder WithServerGroups(ClusterMapBuilder map) => map
             .Node("node-0.example.com", n => n.ServerGroup("group-1"))
             .Node("node-1.example.com", n => n.ServerGroup("group-2"));
+
+        private static ClusterMapBuilder DefaultOnly(ClusterMapBuilder map) => map
+            .Node("node-0.example.com", n => n.Uuid("node-uuid-0"))
+            .Node("node-1.example.com", n => n.Uuid("node-uuid-1"));
+
+        private static bool IsExternal(HostEndpointWithPort endPoint) =>
+            endPoint.Host.StartsWith("203.0.113.", StringComparison.Ordinal) && endPoint.Port == 32210;
 
         private static ClusterMapBuilder External(ClusterMapBuilder map) => map
             .Node("node-0.example.com", n => n.Uuid("node-uuid-0")
