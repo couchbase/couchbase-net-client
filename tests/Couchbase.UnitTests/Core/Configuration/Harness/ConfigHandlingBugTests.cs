@@ -2190,6 +2190,251 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Empty(harness.Server.Fetches);
         }
 
+        // NCBC-4421
+        // With auto the first cluster has no external address, so the pick is default. The DNS records then name the
+        // external addresses. In the first row the old nodes stop answering and the DNS name points at another cluster
+        // with higher revisions. In the second row it is the same cluster at the same revision, whose nodes got external
+        // addresses, and the nodes still answer. The rebootstrap picks external, and every node moves to it.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task NCBC4421_DnsSrvMoveToExternalRecords_PicksExternalAndMovesEveryNode(bool sameRevision)
+        {
+            await using var harness = ConfigHarness.Create(DefaultOnly(ClusterMapBuilder.Global().Rev(10)),
+                options => options.NetworkResolution = NetworkResolution.Auto, pollInterval: PollInterval,
+                bootstrap: BootstrapMode.Sdk, dnsSrv: true);
+            await harness.StartPollingAsync().WaitAsync(Timeout);
+            var bucket = await harness.OpenBucketAsync(DefaultOnly(ClusterMapBuilder.Bucket(BucketName).Rev(10)))
+                .WaitAsync(Timeout);
+            Assert.Equal(NetworkResolution.Default, harness.PickedNetwork);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.Default, [Node0, Node1], [$"{Node0}:11210", $"{Node1}:11210"]);
+
+            if (sameRevision)
+            {
+                harness.Server.SetMap(External(ClusterMapBuilder.Global().Rev(10)));
+                harness.Server.SetMap(External(ClusterMapBuilder.Bucket(BucketName).Rev(10)));
+                harness.SetDnsSrvRecords(ExternalDnsSrvRecords);
+                await DnsSrvRebootstrapAsync(harness);
+            }
+            else
+            {
+                harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Global().Rev(20), external: true));
+                harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Bucket(BucketName).Rev(20), external: true));
+                harness.SetDnsSrvRecords(MovedExternalDnsSrvRecords);
+                await DnsSrvRebootstrapAsync(harness, Node0, Node1);
+            }
+
+            var (names, endPoints) = sameRevision
+                ? (new[] { Node0, Node1 }, new[] { "203.0.113.10:32210", "203.0.113.11:32210" })
+                : (new[] { Node3, Node4 }, new[] { "203.0.113.13:32210", "203.0.113.14:32210" });
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(sameRevision ? Rev(10) : Rev(20), harness.GlobalVersion);
+            Assert.Equal(sameRevision ? Rev(10) : Rev(20), harness.Bucket(BucketName).Version);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.External, names, endPoints);
+            await AssertGetReachesAsync(harness, bucket, names[0], sameRevision ? "203.0.113.10" : "203.0.113.13");
+
+            await harness.AdvanceAsync(PollPasses(2)).WaitAsync(Timeout);
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.External, names, endPoints);
+        }
+
+        // NCBC-4421
+        // With auto the DNS records name external addresses, so the first pick is external. The DNS records then name the
+        // default addresses of nodes that also have external addresses, as for a client inside the cluster network. In
+        // the first row the old nodes stop answering and the DNS name points at another cluster with higher revisions. In
+        // the second row only the records change, on the same cluster at the same revision. The rebootstrap picks default,
+        // and every node moves to it.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task NCBC4421_DnsSrvMoveToDefaultRecords_PicksDefaultAndMovesEveryNode(bool sameRevision)
+        {
+            await using var harness = await StartOnExternalAsync(NetworkResolution.Auto);
+            var bucket = (CouchbaseBucket)await harness.Context.GetOrCreateBucketAsync(BucketName).AsTask().WaitAsync(Timeout);
+
+            if (sameRevision)
+            {
+                harness.SetDnsSrvRecords(Node0, Node1);
+                await DnsSrvRebootstrapAsync(harness);
+            }
+            else
+            {
+                harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Global().Rev(20), external: true));
+                harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Bucket(BucketName).Rev(20), external: true));
+                harness.SetDnsSrvRecords(Node3, Node4);
+                await DnsSrvRebootstrapAsync(harness, Node0, Node1);
+            }
+
+            var names = sameRevision ? new[] { Node0, Node1 } : new[] { Node3, Node4 };
+            var endPoints = names.Select(n => $"{n}:11210").ToArray();
+            Assert.Equal(NetworkResolution.Default, harness.PickedNetwork);
+            Assert.Equal(sameRevision ? Rev(10) : Rev(20), harness.GlobalVersion);
+            Assert.Equal(sameRevision ? Rev(10) : Rev(20), harness.Bucket(BucketName).Version);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.Default, names, endPoints);
+            await AssertGetReachesAsync(harness, bucket, names[0], names[0]);
+
+            await harness.AdvanceAsync(PollPasses(2)).WaitAsync(Timeout);
+            Assert.Equal(NetworkResolution.Default, harness.PickedNetwork);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.Default, names, endPoints);
+        }
+
+        // NCBC-4421
+        // With auto the first pick is external. The old nodes stop answering and the DNS name points at another cluster,
+        // whose nodes have no external address. The rebootstrap picks default, and every node moves to it.
+        [Fact]
+        public async Task NCBC4421_DnsSrvMoveToAClusterWithNoExternalAddress_PicksDefault()
+        {
+            await using var harness = await StartOnExternalAsync(NetworkResolution.Auto);
+            var bucket = (CouchbaseBucket)await harness.Context.GetOrCreateBucketAsync(BucketName).AsTask().WaitAsync(Timeout);
+
+            harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Global().Rev(20), external: false));
+            harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Bucket(BucketName).Rev(20), external: false));
+            harness.SetDnsSrvRecords(Node3, Node4);
+            await DnsSrvRebootstrapAsync(harness, Node0, Node1);
+
+            Assert.Equal(NetworkResolution.Default, harness.PickedNetwork);
+            Assert.Equal(Rev(20), harness.GlobalVersion);
+            Assert.Equal(Rev(20), harness.Bucket(BucketName).Version);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.Default, [Node3, Node4], [$"{Node3}:11210", $"{Node4}:11210"]);
+            await AssertGetReachesAsync(harness, bucket, Node3, Node3);
+        }
+
+        // NCBC-4421, decision 2
+        // The app asks for the external network, and the first pick is external. The old nodes stop answering and the
+        // DNS name points at another cluster, whose nodes have no external address. The rebootstrap stores no pick and
+        // the SDK runs on the default addresses. A later map in which the nodes have external addresses picks external,
+        // and every node moves to it.
+        [Fact]
+        public async Task NCBC4421_ExplicitExternalAfterDnsSrvMoveToAClusterWithoutIt_RunsOnDefaultUntilAMapHasIt()
+        {
+            await using var harness = await StartOnExternalAsync(NetworkResolution.External);
+            var bucket = (CouchbaseBucket)await harness.Context.GetOrCreateBucketAsync(BucketName).AsTask().WaitAsync(Timeout);
+
+            harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Global().Rev(20), external: false));
+            harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Bucket(BucketName).Rev(20), external: false));
+            harness.SetDnsSrvRecords(Node3, Node4);
+            await DnsSrvRebootstrapAsync(harness, Node0, Node1);
+
+            Assert.Null(harness.PickedNetwork);
+            Assert.Equal(Rev(20), harness.GlobalVersion);
+            Assert.Equal(Rev(20), harness.Bucket(BucketName).Version);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.Default, [Node3, Node4], [$"{Node3}:11210", $"{Node4}:11210"]);
+            await AssertGetReachesAsync(harness, bucket, Node3, Node3);
+
+            harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Global().Rev(21), external: true));
+            harness.Server.SetMap(MovedCluster(ClusterMapBuilder.Bucket(BucketName).Rev(21), external: true));
+            var applied = await harness.AdvanceUntilAsync(
+                () => harness.GlobalVersion == Rev(21) && harness.Bucket(BucketName).Version == Rev(21),
+                PollPasses(4)).WaitAsync(Timeout);
+
+            Assert.True(applied, $"The SDK is at cluster {harness.GlobalVersion} and bucket {harness.Bucket(BucketName).Version}.");
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.External, [Node3, Node4],
+                ["203.0.113.13:32210", "203.0.113.14:32210"]);
+            await AssertGetReachesAsync(harness, bucket, Node3, "203.0.113.13");
+        }
+
+        // NCBC-4421
+        // The pick is external. At the rebootstrap the DNS SRV lookup returns no record, so the SDK bootstraps from the
+        // records of the last lookup and keeps the pick. The map it fetches has no external address, which a new pick
+        // would follow to the default addresses. With the kept pick that map is ignored, and the SDK stays on external.
+        [Theory]
+        [InlineData(NetworkResolution.External)]
+        [InlineData(NetworkResolution.Auto)]
+        public async Task NCBC4421_DnsSrvRebootstrapWithNoRecords_KeepsThePick(string network)
+        {
+            await using var harness = await StartOnExternalAsync(network);
+            var bucket = (CouchbaseBucket)await harness.Context.GetOrCreateBucketAsync(BucketName).AsTask().WaitAsync(Timeout);
+            harness.Server.ClearFetches();
+
+            harness.Server.SetMap(DefaultOnly(ClusterMapBuilder.Global().Rev(11)));
+            harness.Server.SetMap(DefaultOnly(ClusterMapBuilder.Bucket(BucketName).Rev(11)));
+            harness.SetDnsSrvRecords();
+            await DnsSrvRebootstrapAsync(harness);
+
+            Assert.Contains(harness.Server.Fetches, f => f.Bucket is null && f.Served == Rev(11));
+            Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+            Assert.Equal(Rev(10), harness.GlobalVersion);
+            Assert.Equal(Rev(10), harness.Bucket(BucketName).Version);
+            AssertEveryNodeOn(harness, bucket, NetworkResolution.External, [Node0, Node1],
+                ["203.0.113.10:32210", "203.0.113.11:32210"]);
+            await AssertGetReachesAsync(harness, bucket, Node0, "203.0.113.10");
+        }
+
+        // A cluster on the external network, with polling and an open bucket. The DNS records name the external addresses.
+        private static async Task<ConfigHarness> StartOnExternalAsync(string network)
+        {
+            var harness = ConfigHarness.Create(External(ClusterMapBuilder.Global().Rev(10)),
+                options => options.NetworkResolution = network, pollInterval: PollInterval, bootstrap: BootstrapMode.Sdk,
+                dnsSrv: true, dnsSrvRecords: ExternalDnsSrvRecords);
+            try
+            {
+                await harness.StartPollingAsync().WaitAsync(Timeout);
+                var bucket = await harness.OpenBucketAsync(External(ClusterMapBuilder.Bucket(BucketName).Rev(10)))
+                    .WaitAsync(Timeout);
+                Assert.Equal(NetworkResolution.External, harness.PickedNetwork);
+                AssertEveryNodeOn(harness, bucket, NetworkResolution.External, [Node0, Node1],
+                    ["203.0.113.10:32210", "203.0.113.11:32210"]);
+                return harness;
+            }
+            catch
+            {
+                await harness.DisposeAsync();
+                throw;
+            }
+        }
+
+        // Runs one DNS SRV rebootstrap and waits for its end. When nodes are given, they stop answering config fetches and
+        // the failed polls start it. Else the nodes still answer, as on the same cluster, and the test signals the failed
+        // refresh itself. No poll can apply the new map on the old pick first, as the old nodes fail their fetches or the
+        // clock does not move before the signal.
+        private static async Task DnsSrvRebootstrapAsync(ConfigHarness harness, params string[] silentNodes)
+        {
+            var lookups = harness.DnsSrvLookups;
+            if (silentNodes.Length > 0)
+            {
+                harness.Server.FailFetchesAfter(0, silentNodes);
+                var started = await harness.AdvanceUntilAsync(() => harness.DnsSrvLookups > lookups, PollPasses(4))
+                    .WaitAsync(Timeout);
+                Assert.True(started, "The failed polls started no rebootstrap.");
+            }
+            else
+            {
+                harness.Context.SignalConfigRefreshFailed();
+            }
+
+            await harness.Context.Rebootstrapper.LastRebootstrap.WaitAsync(Timeout);
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal(lookups + 1, harness.DnsSrvLookups);
+        }
+
+        // Every cluster node and every bucket node is one of the named nodes at one of the endpoints, with one node per
+        // name, and the stored configs and the vbucket server list are on the network.
+        private static void AssertEveryNodeOn(ConfigHarness harness, CouchbaseBucket bucket, string network,
+            string[] names, string[] endPoints)
+        {
+            static string Text(HostEndpointWithPort e) => $"{e.Host}:{e.Port}";
+
+            Assert.Equal(network, harness.Context.GlobalConfig.NetworkResolution);
+            Assert.Equal(network, bucket.CurrentConfig!.NetworkResolution);
+            Assert.Equal(endPoints, bucket.CurrentConfig.VBucketServerMap.ServerList);
+            var cluster = harness.Nodes.Where(n => n.Owner is null).ToList();
+            Assert.Equal(names, cluster.Select(n => n.Name));
+            Assert.All(cluster, n => Assert.True(endPoints.Contains(Text(n.EndPoint)), $"Cluster node {n.Name} is on {Text(n.EndPoint)}."));
+            var bucketNodes = harness.BucketNodes(BucketName);
+            Assert.Equal(names, bucketNodes.Select(n => n.Name));
+            Assert.All(bucketNodes, n => Assert.True(endPoints.Contains(Text(n.EndPoint)), $"Bucket node {n.Name} is on {Text(n.EndPoint)}."));
+        }
+
+        // A Get for a key on the endpoint host reaches the node. The fake server has no document, so it fails with not found.
+        private static async Task AssertGetReachesAsync(ConfigHarness harness, CouchbaseBucket bucket, string node, string host)
+        {
+            var before = harness.Server.ReceivedCount(node, OpCode.Get);
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
+                bucket.DefaultCollection().GetAsync(KeyOn(bucket, host)).WaitAsync(Timeout));
+            Assert.Equal(before + 1, harness.Server.ReceivedCount(node, OpCode.Get));
+        }
+
         private static async Task<WaitUntilReadyPass> BucketWaitPassAsync(ConfigHarness harness, BucketBase bucket,
             WaitUntilReadyOptions options)
         {
@@ -2344,6 +2589,27 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         // DNS SRV records of the external addresses that External gives node-0 and node-1.
         private static readonly HostEndpoint[] ExternalDnsSrvRecords =
             [new HostEndpoint("203.0.113.10", 32210), new HostEndpoint("203.0.113.11", 32210)];
+
+        private const string Node4 = "node-4.example.com";
+
+        // DNS SRV records of the external addresses that MovedCluster gives node-3 and node-4.
+        private static readonly HostEndpoint[] MovedExternalDnsSrvRecords =
+            [new HostEndpoint("203.0.113.13", 32210), new HostEndpoint("203.0.113.14", 32210)];
+
+        // Another cluster behind the same DNS name, with node-3 and node-4 and, when asked, their external addresses.
+        private static ClusterMapBuilder MovedCluster(ClusterMapBuilder map, bool external)
+        {
+            foreach (var (name, i) in new[] { (Node3, 3), (Node4, 4) })
+            {
+                map.Node(name, n =>
+                {
+                    n.Uuid($"node-uuid-{i}");
+                    if (external) n.AlternateAddress("external", $"203.0.113.{10 + i}", p => p.Mgmt(32091, 32191).Kv(32210, 32207));
+                });
+            }
+
+            return map.ClusterLabels("moved", "moved-cluster-uuid");
+        }
 
         private static ClusterMapBuilder DefaultOnly(ClusterMapBuilder map) => map
             .Node("node-0.example.com", n => n.Uuid("node-uuid-0"))
