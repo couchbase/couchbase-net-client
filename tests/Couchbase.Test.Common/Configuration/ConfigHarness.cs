@@ -163,6 +163,12 @@ namespace Couchbase.Test.Common.Configuration
             _dns.SetRecords(hosts.Select(h => new HostEndpoint(h, null)).ToList());
 
         /// <summary>
+        /// The records that each DNS SRV lookup returns from now on, in order. A record can name a port, such as the KV
+        /// port of an external address.
+        /// </summary>
+        public void SetDnsSrvRecords(IReadOnlyList<HostEndpoint> records) => _dns.SetRecords(records.ToList());
+
+        /// <summary>
         /// The endpoint of each awaited node creation for the bucket so far, in order, failed ones included. These are the
         /// seed of a bucket open and the fetch nodes of a rebootstrap.
         /// </summary>
