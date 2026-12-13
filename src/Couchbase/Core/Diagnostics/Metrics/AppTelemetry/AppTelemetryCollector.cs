@@ -199,11 +199,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
 
     public void Enable()
     {
-        lock (_remotesLock)
-        {
-            _enabled = true;
-            UpdateCollectingLocked();
-        }
+        EnableWithoutRegistering();
         MetricTracker.AppTelemetry.Register(this);
         _webSocketTokenSource = new CancellationTokenSource();
         _ = _webSocketClientHandler?.StartAsync(_webSocketTokenSource.Token);

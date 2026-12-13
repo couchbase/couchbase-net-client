@@ -156,7 +156,7 @@ namespace Couchbase.UnitTests.Core
             {
                 clock.Advance(TimeSpan.FromMilliseconds(20));
                 tokenPairSource.Cancel();
-                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send);
+                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send.WaitAsync(Deadline));
 
                 clock.Advance(TimeSpan.FromMilliseconds(30));
                 DeliverLateResponse(op);
@@ -175,7 +175,7 @@ namespace Couchbase.UnitTests.Core
             using (op)
             {
                 callerCts.Cancel();
-                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send.WaitAsync(Deadline));
 
                 clock.Advance(TimeSpan.FromMilliseconds(50));
                 DeliverLateResponse(op);
@@ -199,7 +199,7 @@ namespace Couchbase.UnitTests.Core
                 Assert.Equal(OperationCancelCause.Timeout, op.LatchCancelCause(OperationCancelCause.Timeout));
                 callerCts.Cancel();
                 Assert.True(tokenPairSource.TokenPair.IsExternalCancellation);
-                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send);
+                await Assert.ThrowsAnyAsync<Couchbase.Core.Exceptions.TimeoutException>(() => send.WaitAsync(Deadline));
 
                 clock.Advance(TimeSpan.FromMilliseconds(30));
                 DeliverLateResponse(op);
