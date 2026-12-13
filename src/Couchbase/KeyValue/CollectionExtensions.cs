@@ -1243,7 +1243,7 @@ namespace Couchbase.KeyValue
         /// <returns>An asynchronous <see cref="Task"/> containing the results of the lookup as an <see cref="ILookupInResult"/> of type T.</returns>
         [InterfaceStability(Level.Volatile)]
         public static async Task<IMutateInResult<TDocument>> MutateInAsync<TDocument>(
-            this ICouchbaseCollection collection, string id,  Action<MutateInSpecBuilder<TDocument>> configureBuilder,
+            this ICouchbaseCollection collection, string id, Action<MutateInSpecBuilder<TDocument>> configureBuilder,
             MutateInOptions? options = null)
         {
             var serializer = options?.TranscoderValue?.Serializer ??
