@@ -87,7 +87,7 @@ namespace Couchbase.UnitTests.Core
                 clock.Advance(TimeSpan.FromMilliseconds(50));
                 new AsyncState(op).Complete(AsyncState.BuildErrorResponse(op.Opaque, responseStatus));
 
-                Assert.Equal(responseStatus, await send);
+                Assert.Equal(responseStatus, await send.WaitAsync(Deadline));
             }
             finally
             {
@@ -135,7 +135,7 @@ namespace Couchbase.UnitTests.Core
                 clock.Advance(TimeSpan.FromMilliseconds(50));
                 new AsyncState(op).Complete(SlicedMemoryOwner<byte>.Empty);
 
-                Assert.Equal(ResponseStatus.TransportFailure, await send);
+                Assert.Equal(ResponseStatus.TransportFailure, await send.WaitAsync(Deadline));
             }
             finally
             {
@@ -171,7 +171,7 @@ namespace Couchbase.UnitTests.Core
             clock.Advance(TimeSpan.FromMilliseconds(50));
             new AsyncState(op).Complete(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.Success));
 
-            Assert.Equal(ResponseStatus.Success, await send);
+            Assert.Equal(ResponseStatus.Success, await send.WaitAsync(Deadline));
             Assert.Null(op.DispatchLatency);
         }
 

@@ -376,14 +376,14 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             second.SetupGet(op => op.Opaque).Returns(2u);
 
             var writing = conn.SendAsync(new byte[24], first.Object).AsTask();
-            await stream.WriteStarted;
+            await stream.WriteStarted.WaitAsync(TimeSpan.FromSeconds(10));
             var waiting = conn.SendAsync(new byte[24], second.Object).AsTask();
 
             first.Verify(op => op.MarkDispatched(), Times.Once);
             second.Verify(op => op.MarkDispatched(), Times.Never);
 
             stream.ReleaseWrites();
-            await Task.WhenAll(writing, waiting);
+            await Task.WhenAll(writing, waiting).WaitAsync(TimeSpan.FromSeconds(10));
 
             second.Verify(op => op.MarkDispatched(), Times.Once);
         }
@@ -403,7 +403,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             cts.Cancel();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10)));
             waitingOp.Verify(op => op.MarkDispatched(), Times.Never);
         }
 
