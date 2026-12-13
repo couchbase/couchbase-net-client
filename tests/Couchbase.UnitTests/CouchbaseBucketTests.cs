@@ -17,6 +17,7 @@ using Moq;
 using Couchbase.Management.Collections;
 using Xunit;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.UnitTests.Helpers;
 
 namespace Couchbase.UnitTests
 {
@@ -40,6 +41,29 @@ namespace Couchbase.UnitTests
 
             bucket.Scope("doesnotexist");
             await bucket.ScopeAsync("doesnotexist");
+        }
+
+        // NCBC-4446. A scope name is metadata, so the scope lookup log tags it for redaction as metadata.
+        [Fact]
+        public void Scope_TagsTheScopeNameAsMetadata()
+        {
+            var logger = new ListLogger<CouchbaseBucket>();
+            var bucket = new CouchbaseBucket("default",
+                new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")),
+                new Mock<IScopeFactory>().Object,
+                new Mock<IRetryOrchestrator>().Object,
+                new Mock<IVBucketKeyMapperFactory>().Object,
+                logger,
+                new Redactor(RedactionLevel.Full),
+                NoopRequestTracer.Instance,
+                new Mock<IOperationConfigurator>().Object,
+                new BestEffortRetryStrategy(),
+                new BucketConfig(),
+                new Mock<IConfigRefresherFactory>().Object);
+
+            bucket.Scope("inventory");
+
+            Assert.Contains("Fetching scope <md>inventory</md>", logger.Messages);
         }
 
         [Fact]

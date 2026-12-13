@@ -107,7 +107,7 @@ namespace Couchbase.Core
 
         public virtual IScope Scope(string scopeName)
         {
-            LogScopeLookup(Redactor.UserData(scopeName));
+            LogScopeLookup(Redactor.MetaData(scopeName));
 
             return Scopes.GetOrAdd(scopeName, _createScopeAction ??= CreateScope);
         }
