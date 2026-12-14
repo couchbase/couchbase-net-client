@@ -34,6 +34,9 @@ namespace Couchbase.Core.Bootstrapping
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly Action _subscribeToConfigUpdates;
 
+        // True after the first DNS SRV lookup, so the next ones are logged as re-resolutions.
+        private bool _lookedUpDnsSrv;
+
         internal ClusterBootstrap(ClusterOptions clusterOptions, ClusterLifetime lifetime,
             Func<IDnsResolver> getDnsResolver, IClusterNodeFactory clusterNodeFactory, ClusterTopology topology,
             GlobalConfigRefresher globalConfigRefresher, Func<List<IClusterNode>> getAllNodes,
@@ -91,21 +94,21 @@ namespace Couchbase.Core.Bootstrapping
                             ? _clusterOptions.ConnectionStringValue.DnsSrvUri
                             : _clusterOptions.ConnectionStringValue.GetDnsBootStrapUri();
 
-                        var servers = (await dnsResolver.GetDnsSrvEntriesAsync(bootstrapUri, cts.Token)
-                            .ConfigureAwait(false)).ToList();
-                        if (servers.Any())
+                        var lookup = await DnsSrvLookup.LookupAsync(dnsResolver, bootstrapUri, cts.Token)
+                            .ConfigureAwait(false);
+                        if (lookup is not null)
                         {
-                            _logger.LogInformation("Successfully retrieved DNS SRV entries: [{servers}]",
-                                _redactor.SystemData(string.Join(",", servers)));
-                            _clusterOptions.ConnectionStringValue =
-                                new ConnectionString(_clusterOptions.ConnectionStringValue, servers, true, bootstrapUri);
-                            bootstrappedFromDnsSrv = true;
-                        }
-                        else
-                        {
-                            _logger.LogInformation(
-                                "Bootstrapping: the DNS SRV succeeded, but no records were returned for {bootstrapUri}.",
-                                _redactor.SystemData(bootstrapUri));
+                            var connectionString = _clusterOptions.ConnectionStringValue;
+                            DnsSrvLog.Log(_logger, _redactor, bootstrapUri.Host, lookup, _lookedUpDnsSrv,
+                                connectionString.IsDnsSrv ? connectionString.Hosts.ToList() : null);
+                            _lookedUpDnsSrv = true;
+
+                            if (lookup.Targets.Count > 0)
+                            {
+                                _clusterOptions.ConnectionStringValue =
+                                    new ConnectionString(connectionString, lookup.Targets, true, bootstrapUri);
+                                bootstrappedFromDnsSrv = true;
+                            }
                         }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -120,7 +123,8 @@ namespace Couchbase.Core.Bootstrapping
                     }
                     catch (Exception exception)
                     {
-                        _logger.LogInformation(exception, "Error trying to retrieve DNS SRV entries.");
+                        // The lookup gives its own failures as an outcome, so this is unexpected.
+                        _logger.LogWarning(exception, "The DNS SRV lookup could not complete, so the SDK uses the hosts of the connection string.");
                     }
                 }
 

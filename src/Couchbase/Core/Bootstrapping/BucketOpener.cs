@@ -258,7 +258,7 @@ namespace Couchbase.Core.Bootstrapping
             BucketBase bucket;
             try
             {
-                _logger.LogDebug("Bootstrapping {bucket}", name);
+                _logger.LogDebug("Bootstrapping {bucket}", _redactor.MetaData(name));
                 config = await FetchBucketConfigAsync(node, name, token).ConfigureAwait(false);
 
                 //Determine the bucket type to create based off the bucket capabilities

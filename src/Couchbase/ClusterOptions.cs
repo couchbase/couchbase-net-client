@@ -122,6 +122,10 @@ namespace Couchbase
                     {
                         NumKvConnections = numKvConnections;
                     }
+                    if (ConnectionStringValue.TryGetParameter(CStringParams.MaxAllowedInstances, out int maxAllowedInstances))
+                    {
+                        MaxAllowedInstances = maxAllowedInstances;
+                    }
                     if (ConnectionStringValue.TryGetParameter(CStringParams.ViewTimeout, out TimeSpan viewTimeout))
                     {
                         ViewTimeout = viewTimeout;
@@ -970,6 +974,33 @@ namespace Couchbase
         /// A higher number of socket connections will increase the amount resources used by
         /// the server and harm performance.</remarks>
         public int MaxKvConnections { get; set; } = 5;
+
+        private int _maxAllowedInstances = 1;
+
+        /// <summary>
+        /// The number of <see cref="Cluster"/> objects for this connection string that can be open at once before the
+        /// SDK logs a warning. The default is 1.
+        /// </summary>
+        /// <remarks>
+        /// An application should create one Cluster object and reuse it. Many open Cluster objects are a common cause of
+        /// resource leaks. Raise this value if the application opens more on purpose. The connection string parameter
+        /// is <c>max_allowed_instances</c>.
+        /// </remarks>
+        /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">The value is negative.</exception>
+        public int MaxAllowedInstances
+        {
+            get => _maxAllowedInstances;
+            set
+            {
+                if (value < 0)
+                {
+                    throw new Couchbase.Core.Exceptions.InvalidArgumentException(
+                        $"{nameof(MaxAllowedInstances)} must not be negative, and it is {value}.");
+                }
+
+                _maxAllowedInstances = value;
+            }
+        }
 
         /// <summary>
         /// Amount of time with no activity before a key/value connection is considered idle.

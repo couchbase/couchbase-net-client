@@ -52,6 +52,9 @@ namespace Couchbase
         private readonly IRetryOrchestrator _retryOrchestrator;
         private readonly object _syncObject = new object();
         private bool _disposed;
+
+        // The connection string without user info, under which this Cluster is counted as open (RFC 0087).
+        private readonly string? _openClustersKey;
         private readonly ClusterContext _context;
         // Test seam: lets unit tests supply the config that capability checks read.
         internal ClusterContext Context => _context;
@@ -144,6 +147,11 @@ namespace Couchbase
 
             var bootstrapperFactory = _context.ServiceProvider.GetRequiredService<IBootstrapperFactory>();
             _bootstrapper = bootstrapperFactory.Create(clusterOptions.BootstrapPollInterval);
+
+            // Counted last, as Dispose releases the count, and a constructor that throws gives no Cluster to dispose.
+            _openClustersKey = clusterOptions.ConnectionStringValue?.ToStringWithoutUserInfo() ?? string.Empty;
+            var open = OpenClusters.Process.Open(_openClustersKey);
+            SdkStartupLog.Log(_logger, _redactor, clusterOptions, _context.InstanceId, _openClustersKey, open);
         }
 
         /// <inheritdoc />
@@ -831,6 +839,10 @@ namespace Couchbase
                 if (_disposed) return;
                 LazyTransactions.Value?.Dispose();
                 _disposed = true;
+                if (_openClustersKey is not null)
+                {
+                    OpenClusters.Process.Close(_openClustersKey);
+                }
 
                 _reauthCts?.Cancel();
                 _reauthCts?.Dispose();

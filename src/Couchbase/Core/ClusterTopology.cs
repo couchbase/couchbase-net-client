@@ -358,7 +358,8 @@ namespace Couchbase.Core
         /// </remarks>
         internal Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config)
         {
-            _logger.LogDebug("ProcessClusterMap: {0} - {1}", bucket.Name, config.ConfigVersion);
+            _logger.LogDebug("ProcessClusterMap: bucket {bucketName}, revision {revision}", _redactor.MetaData(bucket.Name),
+                config.ConfigVersion);
             List<NodeAdapter> mapNodes;
             List<HostEndpointWithPort> endPoints;
             try
