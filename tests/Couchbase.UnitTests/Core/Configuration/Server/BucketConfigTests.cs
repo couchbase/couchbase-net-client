@@ -254,7 +254,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 new Mock<ILogger<KvConnectionInitializer>>().Object);
 
         [Fact]
-        public void When_NodesExt_Contains_Evicted_Node_It_Is_Removed()
+        public void When_NodesExt_Contains_Evicted_Node_It_Has_No_Kv()
         {
             //Arrange
 
@@ -269,9 +269,81 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
 
                 //Assert
 
-                Assert.Equal(3, nodes.Count);
+                // NCBC-2422: the evicted node is last in nodesExt, past the end of nodes (RFC 48).
+                Assert.Equal(4, nodes.Count);
+                Assert.Equal([true, true, true, false], nodes.ConvertAll(node => node.IsKvNode));
+                Assert.Equal("10.143.194.102", nodes[3].Hostname);
                 Assert.Equal(originalExtCount, config.NodesExt.Count);
             }
+        }
+
+        // NCBC-4444. serverList[i] is the node of nodesExt[i] (RFC 48), so each vBucket server takes the alternate
+        // address of its own node, also when its host name contains another node's host name.
+        [Theory]
+        [InlineData("10.0.0.1", "10.0.0.10", 11210, 11210)]
+        [InlineData("10.0.0.10", "10.0.0.1", 11210, 11210)]
+        [InlineData("127.0.0.1", "127.0.0.1", 12000, 12002)]
+        public void ResolveHostName_EachServerTakesTheAlternateAddressOfItsOwnNode(string host0, string host1,
+            int kv0, int kv1)
+        {
+            var config = AlternateAddressConfig((host0, kv0, "ext-a", 31000), (host1, kv1, "ext-b", 31001));
+
+            config.NetworkResolution = NetworkResolution.External;
+
+            Assert.Equal(["ext-a:31000", "ext-b:31001"], config.VBucketServerMap.ServerList);
+        }
+
+        // Setting the network resolution again gives the same server list.
+        [Fact]
+        public void ResolveHostName_SecondCall_GivesTheSameServerList()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000), ("10.0.0.10", 11210, "ext-b", 31001));
+
+            config.NetworkResolution = NetworkResolution.External;
+            config.NetworkResolution = NetworkResolution.External;
+
+            Assert.Equal(["ext-a:31000", "ext-b:31001"], config.VBucketServerMap.ServerList);
+        }
+
+        // Bootstrap sets the network resolution of a global config (no vBucket servers) twice: first to the value not
+        // yet chosen, then to "external". The second value must decide UseAlternateAddresses.
+        [Fact]
+        public void UseAlternateAddresses_NetworkResolutionSetAgain_UsesTheNewValue()
+        {
+            var config = AlternateAddressConfig(("10.0.0.1", 11210, "ext-a", 31000));
+            config.VBucketServerMap.ServerList = [];
+
+            config.NetworkResolution = null;
+            config.NetworkResolution = NetworkResolution.External;
+            Assert.True(config.UseAlternateAddresses);
+        }
+
+        private static BucketConfig AlternateAddressConfig(
+            params (string Host, int Kv, string ExternalHost, int ExternalKv)[] nodes)
+        {
+            var config = new BucketConfig
+            {
+                Name = "default",
+                Nodes = [.. nodes.Select(n => new Node { Hostname = $"{n.Host}:8091" })],
+                NodesExt =
+                [
+                    .. nodes.Select(n => new NodesExt
+                    {
+                        Hostname = n.Host,
+                        Services = new Couchbase.Core.Configuration.Server.Services { Mgmt = 8091, Kv = n.Kv },
+                        AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                        {
+                            [NetworkResolution.External] = new()
+                            {
+                                Hostname = n.ExternalHost,
+                                Ports = new Couchbase.Core.Configuration.Server.Services { Kv = n.ExternalKv }
+                            }
+                        }
+                    })
+                ]
+            };
+            config.VBucketServerMap.ServerList = [.. nodes.Select(n => $"{n.Host}:{n.Kv}")];
+            return config;
         }
 
         [Fact]
