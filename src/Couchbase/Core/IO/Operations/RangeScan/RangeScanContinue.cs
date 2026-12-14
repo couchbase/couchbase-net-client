@@ -136,8 +136,7 @@ namespace Couchbase.Core.IO.Operations.RangeScan
                     }
                     catch(Exception e)
                     {
-                        var ex = e.ToString();
-                        Logger.LogError(ex);
+                        Logger.LogError(e, "Failed to parse a range scan continue response");
                     }
 
                     if (scanResult != null)
@@ -185,8 +184,7 @@ namespace Couchbase.Core.IO.Operations.RangeScan
                     }
                     catch(Exception e)
                     {
-                        var ex = e.ToString();
-                        Logger.LogError(ex);
+                        Logger.LogError(e, "Failed to parse a range scan continue response");
                     }
 
                     if (scanResult != null)

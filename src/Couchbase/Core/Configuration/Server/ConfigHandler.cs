@@ -20,6 +20,7 @@ namespace Couchbase.Core.Configuration.Server
     internal class ConfigHandler : IConfigHandler
     {
         private readonly ILogger<ConfigHandler> _logger;
+        private readonly Redactor _redactor;
 
         // Holds the names of pending configs in arrival order and processes them one at a time.
         private ActionBlock<string>? _configQueue;
@@ -44,6 +45,7 @@ namespace Couchbase.Core.Configuration.Server
             _context = context ?? throw new ArgumentNullException(nameof(context));
             _configListenerFactory = configListenerFactory ?? throw new ArgumentNullException(nameof(configListenerFactory));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _redactor = context.ServiceProvider.GetRequiredService<Redactor>();
         }
 
         public void Start()
@@ -121,17 +123,19 @@ namespace Couchbase.Core.Configuration.Server
             //A null config should not make it to the processor
             if(config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
 
+            // Trace only: this runs for every config a not-my-vbucket reply carries, before the newer check, and
+            // serializing it is costly during a rebalance.
             if (_logger.IsEnabled(LogLevel.Trace))
             {
-                // Only log if debug logging is enabled to avoid serialization cost
                 try
                 {
-                    _logger.LogDebug(LoggingEvents.ConfigEvent,
-                        JsonSerializer.Serialize(config, InternalSerializationContext.Default.BucketConfig));
+                    _logger.LogTrace(LoggingEvents.ConfigEvent, "Publishing config {config}",
+                        _redactor.SystemData(
+                            JsonSerializer.Serialize(config, InternalSerializationContext.Default.BucketConfig)));
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Failed to deserialize config");
+                    _logger.LogWarning(ex, "Failed to serialize config");
                 }
             }
 

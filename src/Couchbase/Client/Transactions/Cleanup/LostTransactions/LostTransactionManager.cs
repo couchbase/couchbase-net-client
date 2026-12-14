@@ -9,6 +9,7 @@ using Couchbase.KeyValue;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.Internal.Test;
 using Couchbase.Client.Transactions.Support;
+using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
@@ -42,6 +43,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             _collectionsToClean = new();
 
         private readonly ICluster _cluster;
+        private readonly Redactor _redactor;
         private readonly TimeSpan _cleanupWindow;
         private readonly TimeSpan? _keyValueTimeout;
         private readonly CancellationTokenSource _overallCancellation = new();
@@ -54,7 +56,8 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         public void AddCollection(ICouchbaseCollection collection)
         {
             // we need to add _only_ if the collection isn't already being cleaned...
-            _logger.LogInformation($"AddCollection called, currently cleaning {_collectionsToClean.Count} collections");
+            _logger.LogInformation("AddCollection called, currently cleaning {count} collections",
+                _collectionsToClean.Count);
             // We already hold a live collection here, so seed the cache to avoid re-resolving.
             // Force the lazy's Value so the cleaner is actually created.
             var keyspace = new Keyspace(collection);
@@ -70,12 +73,13 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 ks => new Lazy<PerCollectionCleaner>(() => CleanerForCollection(ks))).Value;
         }
 
-        internal LostTransactionManager(ICluster cluster, ILoggerFactory loggerFactory, TimeSpan cleanupWindow, TimeSpan? keyValueTimeout, string? clientUuid = null, List<Keyspace>? collections = null, TimeProvider? timeProvider = null)
+        internal LostTransactionManager(ICluster cluster, ILoggerFactory loggerFactory, TimeSpan cleanupWindow, TimeSpan? keyValueTimeout, string? clientUuid = null, List<Keyspace>? collections = null, TimeProvider? timeProvider = null, Redactor? redactor = null)
         {
             ClientUuid = clientUuid ?? Guid.NewGuid().ToString();
             _logger = loggerFactory.CreateLogger<LostTransactionManager>();
             _loggerFactory = loggerFactory;
             _cluster = cluster;
+            _redactor = redactor ?? new Redactor(RedactionLevel.None);
             _cleanupWindow = cleanupWindow;
             _keyValueTimeout = keyValueTimeout;
             _timeProvider = timeProvider ?? TimeProvider.System;
@@ -88,10 +92,11 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
             // cleaner's loop (no blocking).
             foreach (var keyspace in collections)
             {
-                _logger.LogDebug("Registering configured cleanup collection {keyspace}", keyspace);
+                _logger.LogDebug("Registering configured cleanup collection {keyspace}", _redactor.MetaData(keyspace));
                 RegisterCollection(keyspace);
             }
-            _logger.LogDebug($"LostTransactionManager {ClientUuid} started with {_collectionsToClean.Count} collections to be cleaned");
+            _logger.LogDebug("LostTransactionManager {clientUuid} started with {count} collections to be cleaned",
+                ClientUuid, _collectionsToClean.Count);
         }
 
         public void Start()
@@ -117,13 +122,13 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                 // populate disposeTasks with all the DisposeAsync tasks first.
                 foreach (var bkt in buckets)
                 {
-                    _logger.LogDebug("Shutting down cleaner for '{bkt}", bkt.Value);
+                    _logger.LogDebug("Shutting down cleaner for '{bkt}'", _redactor.MetaData(bkt.Key));
                     disposeTasks.Add(bkt.Value.Value.DisposeAsync().AsTask());
                 }
                 try
                 {
                     // now wait for them to all be done....
-                    _logger.LogDebug($"Waiting for {disposeTasks.Count} PerCollectionCleaner tasks to complete");
+                    _logger.LogDebug("Waiting for {count} PerCollectionCleaner tasks to complete", disposeTasks.Count);
                     await Task.WhenAll(disposeTasks).CAF();
                     _logger.LogDebug("All cleanup tasks completed");
                 }
@@ -138,7 +143,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
                     {
                         var success = _collectionsToClean.TryRemove(bkt.Key, out _);
                         _logger.LogDebug(
-                            "Removed cleaner '{bkt}' from collections to clean {status}", bkt.Value,
+                            "Removed cleaner '{bkt}' from collections to clean {status}", _redactor.MetaData(bkt.Key),
                             success ? "successfully" : "unsuccessfully");
                     }
                 }
@@ -148,10 +153,10 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
 
         private PerCollectionCleaner CleanerForCollection(Keyspace keyspace, ICouchbaseCollection? resolved = null)
         {
-            _logger.LogDebug("New cleaner for {collection}", keyspace);
+            _logger.LogDebug("New cleaner for {collection}", _redactor.MetaData(keyspace));
             var repository = new CleanerRepository(keyspace, _cluster, _keyValueTimeout, resolved);
             var cleaner = new Cleaner(_cluster, _keyValueTimeout, _loggerFactory, creatorName: nameof(LostTransactionManager));
-            var perCollectionCleaner = new PerCollectionCleaner(ClientUuid, cleaner, repository, _cleanupWindow, _loggerFactory, onCollectionNotFound: RemoveFromCleanupSet, timeProvider: _timeProvider) { TestHooks = TestHooks };
+            var perCollectionCleaner = new PerCollectionCleaner(ClientUuid, cleaner, repository, _cleanupWindow, _loggerFactory, onCollectionNotFound: RemoveFromCleanupSet, timeProvider: _timeProvider, redactor: _redactor) { TestHooks = TestHooks };
 
             // Started here rather than in the constructor: TestHooks is assigned by the initializer above, and
             // the first cleanup cycle reads it before doing anything else.
@@ -165,7 +170,7 @@ namespace Couchbase.Client.Transactions.Cleanup.LostTransactions
         {
             var success = _collectionsToClean.TryRemove(keyspace, out _);
             _logger.LogInformation(
-                "Collection {keyspace} reported as not found by server; removed from cleanup set {status}", keyspace,
+                "Collection {keyspace} reported as not found by server; removed from cleanup set {status}", _redactor.MetaData(keyspace),
                 success ? "successfully" : "unsuccessfully");
         }
     }

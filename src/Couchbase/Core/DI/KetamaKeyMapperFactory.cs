@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Logging;
 using Couchbase.Core.Sharding;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -17,9 +18,12 @@ namespace Couchbase.Core.DI
     {
         private readonly ClusterOptions _clusterOptions;
         private readonly ILogger<KetamaKeyMapperFactory> _logger;
+        private readonly Redactor _redactor;
 
-        public KetamaKeyMapperFactory(ClusterOptions clusterOptions, ILogger<KetamaKeyMapperFactory> logger)
+        public KetamaKeyMapperFactory(ClusterOptions clusterOptions, ILogger<KetamaKeyMapperFactory> logger,
+            Redactor redactor)
         {
+            _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
@@ -38,7 +42,7 @@ namespace Couchbase.Core.DI
             foreach (var node in config.GetNodes().Where(p => p.IsKvNode))
             {
                 //log any alternate address mapping
-                _logger.LogInformation(node.ToString());
+                node.LogNetworkMapping(_logger, _redactor);
 
                 endPoints.Add(HostEndpointWithPort.Create(node, _clusterOptions));
             }

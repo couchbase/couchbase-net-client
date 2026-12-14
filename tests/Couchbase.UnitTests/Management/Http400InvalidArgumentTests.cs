@@ -244,7 +244,7 @@ public class Http400InvalidArgumentTests
         provider.Setup(m => m.GetRandomEventingNode()).Returns(node.Object);
         provider.Setup(m => m.GetRandomEventingUri()).Returns(new Uri("http://localhost:8096"));
 
-        return new EventingFunctionManager(service.Object, new Mock<ILogger<EventingFunctionManager>>().Object,
+        return new EventingFunctionManager(service.Object, new Mock<ILogger<EventingFunctionManager>>().Object, new Redactor(RedactionLevel.None),
             NoopRequestTracer.Instance, provider.Object);
     }
 }

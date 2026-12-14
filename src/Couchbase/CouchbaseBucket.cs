@@ -125,8 +125,8 @@ namespace Couchbase
                         "Processing cluster map for #rev{revision} on {bucketName} - old rev#{oldRevision}",
                         newConfig.ConfigVersion, Name, current.Config?.ConfigVersion);
 
-                    Logger.LogDebug(JsonSerializer.Serialize(newConfig,
-                        InternalSerializationContext.Default.BucketConfig!));
+                    Logger.LogDebug("New config {config}", Redactor.SystemData(JsonSerializer.Serialize(newConfig,
+                        InternalSerializationContext.Default.BucketConfig!)));
                 }
 
                 // Every accepted config updates the nodes, so no port or address change is missed.
@@ -191,7 +191,7 @@ namespace Couchbase
                 {
                     // Best effort. The operation that asked for it goes on to its retry.
                     Logger.LogDebug(LoggingEvents.ConfigEvent, ex, "Forcing a config update of {name} failed.",
-                        Redactor.UserData(Name));
+                        Redactor.MetaData(Name));
                 }
             }
         }
@@ -424,7 +424,7 @@ namespace Couchbase
         {
             try
             {
-                Logger.LogInformation("Bootstrapping: server negotiation started for {name}.", Redactor.UserData(Name));
+                Logger.LogInformation("Bootstrapping: server negotiation started for {name}.", Redactor.MetaData(Name));
                 if (Context.ClusterOptions.HasNetworkResolution)
                 {
                     //Network resolution determined at the GCCCP level
@@ -448,7 +448,8 @@ namespace Couchbase
                 ConfigSnapshot = new ConfigSnapshot(config, _vBucketKeyMapperFactory.Create(config));
                 await Context.ProcessClusterMapAsync(this, config).ConfigureAwait(false);
 
-                Logger.LogInformation("Bootstrapping: server negotiation completed for {name}.", Redactor.UserData(Name));
+                Logger.LogInformation("Bootstrapping: server negotiation completed for {name}.",
+                    Redactor.MetaData(Name));
             }
             catch (CouchbaseException e) when (e.Context is KeyValueErrorContext {Status: ResponseStatus.NotSupported})
             {

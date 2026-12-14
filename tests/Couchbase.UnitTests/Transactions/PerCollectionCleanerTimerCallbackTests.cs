@@ -11,6 +11,7 @@ using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.DataModel;
 using Couchbase.Client.Transactions.Internal.Test;
 using Couchbase.Core.Exceptions.KeyValue;
+using Couchbase.Core.Logging;
 using Couchbase.Core.Retry;
 using Couchbase.KeyValue;
 using Microsoft.Extensions.Logging;
@@ -92,7 +93,8 @@ public class PerCollectionCleanerTimerCallbackTests
         Action<Keyspace>? onCollectionNotFound = null,
         ILoggerFactory? loggerFactory = null,
         bool start = false,
-        TimeSpan? cleanupWindow = null)
+        TimeSpan? cleanupWindow = null,
+        Redactor? redactor = null)
     {
         var repository = new ThrowingRepository(thrownByRepository);
         var cleaner = new PerCollectionCleaner(
@@ -102,7 +104,8 @@ public class PerCollectionCleanerTimerCallbackTests
             cleanupWindow: cleanupWindow ?? CleanupWindow,
             loggerFactory: loggerFactory ?? NullLoggerFactory.Instance,
             onCollectionNotFound: onCollectionNotFound,
-            timeProvider: timeProvider);
+            timeProvider: timeProvider,
+            redactor: redactor);
         if (start)
         {
             cleaner.Start();
@@ -192,6 +195,21 @@ public class PerCollectionCleanerTimerCallbackTests
 
     private static TimeoutException CollectionNotFoundTimeout() =>
         new(new KeyValueErrorContext { RetryReasons = new List<RetryReason> { RetryReason.CollectionNotFound } });
+
+    // NCBC-4446. Bucket, scope and collection names are metadata, so the cleaner's logs tag them for redaction.
+    [Fact]
+    public async Task DisposeAsync_TagsTheBucketNameAsMetadata()
+    {
+        var loggerFactory = new ThrowingLoggerFactory();
+        var (cleaner, _) = Create(new InvalidOperationException("unused"), new FakeTimeProvider(),
+            loggerFactory: loggerFactory, redactor: new Redactor(RedactionLevel.Full));
+
+        await cleaner.DisposeAsync();
+
+        var message = Assert.Single(loggerFactory.Logged,
+            l => l.Message.StartsWith("Disposing of PerCollectionCleaner for ", StringComparison.Ordinal)).Message;
+        Assert.Equal($"Disposing of PerCollectionCleaner for <md>{cleaner.FullBucketName}</md>", message);
+    }
 
     /// <summary>
     /// The timer is built from the injected TimeProvider, so a fake clock drives it. Guards against a timer

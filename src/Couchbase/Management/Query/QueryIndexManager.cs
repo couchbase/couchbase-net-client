@@ -253,7 +253,7 @@ namespace Couchbase.Management.Query
             catch (Exception exception)
             {
                 tracker.SetError(exception);
-                _logger.LogError(exception, $"Error trying to drop query index {indexName} on {bucketName}",
+                _logger.LogError(exception, "Error trying to drop query index {indexName} on {bucketName}",
                     _redactor.MetaData(indexName), _redactor.MetaData(bucketName));
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
@@ -414,7 +414,7 @@ namespace Couchbase.Management.Query
                         break;
                     }
 
-                    _logger.LogInformation($"Still waiting for indexes to complete building ({indexesToWatch})",
+                    _logger.LogInformation("Still waiting for indexes to complete building ({indexesToWatch})",
                         _redactor.MetaData(indexesToWatch));
                     await Task.Delay(WatchIndexSleepDuration).ConfigureAwait(false);
                 }
@@ -431,7 +431,7 @@ namespace Couchbase.Management.Query
             {
                 tracker.SetError(exception);
                 _logger.LogError(exception,
-                    $"Error trying to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
+                    "Error trying to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
                     _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
