@@ -29,7 +29,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var config = builder.Build();
 
             Assert.Equal("travel-sample", config.Name);
-            Assert.False(config.IsGlobal);
             Assert.Equal("vbucket", config.NodeLocator);
             Assert.Equal(32, config.Uuid.Length);
             Assert.Equal(new ConfigVersion(3, 42), config.ConfigVersion);
@@ -86,15 +85,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 .ClusterCapabilities("n1ql", "enhancedPreparedStatements")
                 .ClusterLabels("my-cluster", "cluster-uuid-1");
 
-            var config = builder.Build();
+            var config = builder.BuildCluster();
 
-            Assert.Equal(BucketConfig.GlobalBucketName, config.Name);
-            Assert.True(config.IsGlobal);
+            Assert.Null(builder.Name);
+            Assert.DoesNotContain("\"name\"", builder.ToJson());
             Assert.Equal(new ConfigVersion(2, 7), config.ConfigVersion);
-            Assert.Empty(config.Nodes);
-            Assert.Empty(config.VBucketServerMap.ServerList);
-            Assert.Empty(config.VBucketServerMap.VBucketMap);
-            Assert.Empty(config.BucketCapabilities);
             Assert.Equal(["node-uuid-0", "node-uuid-1"], config.NodesExt.Select(n => n.NodeUuid));
             Assert.Equal([true, false], config.NodesExt.Select(n => n.ThisNode));
             Assert.True(config.HasClusterCap("n1ql.enhancedPreparedStatements"));
@@ -107,7 +102,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             ], config.GetNodes().Select(Describe));
 
             // An alternate address with ports offers only those ports. Without ports it keeps the node ports.
-            var external = builder.Build();
+            var external = builder.BuildCluster();
             external.ApplyNetwork(NetworkResolution.External);
             Assert.Equal(
             [
@@ -121,6 +116,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             Assert.Throws<InvalidOperationException>(() => ClusterMapBuilder.Global().VBuckets());
             Assert.Throws<InvalidOperationException>(() => ClusterMapBuilder.Global().BucketCapabilities("cccp"));
+            Assert.Throws<InvalidOperationException>(() => ClusterMapBuilder.Global().Build());
+            Assert.Throws<InvalidOperationException>(() => ClusterMapBuilder.Bucket("default").BuildCluster());
         }
 
         [Fact]
@@ -181,7 +178,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal("$HOST:8091", config.Nodes[0].Hostname);
             Assert.Equal("$HOST:11210", config.VBucketServerMap.ServerList[0]);
 
-            config = ConfigParser.Parse(builder.ToJson(), "10.0.0.5", TestNetworkSelector.Create())!;
+            config = ConfigParser.ParseBucketConfig(builder.ToJson(), "10.0.0.5", TestNetworkSelector.Create())!;
 
             Assert.Equal("10.0.0.5", config.NodesExt[0].Hostname);
             Assert.Equal("10.0.0.5:8091", config.Nodes[0].Hostname);

@@ -66,6 +66,7 @@ internal sealed class RunFolder
 
     public string BodyPath(string hash) => Path.Combine(Folder, "configs", hash + ".json");
 
+    // Older SDKs named the cluster config CLUSTER, and their runs keep that name in each sdk dispatch event.
     public static string ScopeOf(string? name) => name is null || name == "CLUSTER" ? "cluster" : "bucket";
 
     /// <summary>

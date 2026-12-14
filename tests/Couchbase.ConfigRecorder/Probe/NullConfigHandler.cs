@@ -15,7 +15,15 @@ internal sealed class NullConfigHandler : IConfigHandler
     {
     }
 
-    public void Publish(BucketConfig config)
+    public void PublishClusterConfig(ClusterConfig config)
+    {
+    }
+
+    public void PublishBucketConfig(BucketConfig config)
+    {
+    }
+
+    public void SubscribeCluster()
     {
     }
 

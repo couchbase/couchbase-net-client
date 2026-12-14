@@ -226,7 +226,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(BucketMap(11));
 
             harness.Server.PushBrief(Node0, 1, 11);
-            await harness.WaitForPublishedAsync(BucketConfig.GlobalBucketName, Rev(11), Timeout);
+            await harness.WaitForClusterPublishedAsync(Rev(11), Timeout);
             await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
             await harness.DrainAsync();
             await harness.SettleAsync();
@@ -258,7 +258,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 harness.Server.SetMap(ThreeKvNodes(ClusterMapBuilder.Bucket(BucketName), rev));
                 harness.Server.PushBrief(ThreeHosts[i % ThreeHosts.Length], 1, rev);
             }
-            await harness.WaitForPublishedAsync(BucketConfig.GlobalBucketName, last, Timeout);
+            await harness.WaitForClusterPublishedAsync(last, Timeout);
             await harness.WaitForPublishedAsync(BucketName, last, Timeout);
             await harness.DrainAsync();
             await harness.SettleAsync();

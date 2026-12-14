@@ -60,7 +60,8 @@ namespace Couchbase.Test.Common.Configuration
             """{"uid":"0","scopes":[{"name":"_default","uid":"0","collections":[{"name":"_default","uid":"0"}]}]}""");
 
         private readonly object _lock = new();
-        private readonly Dictionary<string, BucketMaps> _maps = new(StringComparer.Ordinal);
+        private readonly BucketMaps _clusterMaps = new();
+        private readonly Dictionary<string, BucketMaps> _bucketMaps = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _answersLeft = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Queue<byte[]>> _notMyVBucket = new(StringComparer.Ordinal);
         private readonly Dictionary<string, HostState> _hosts = new(StringComparer.Ordinal);
@@ -89,7 +90,7 @@ namespace Couchbase.Test.Common.Configuration
         private readonly Dictionary<(string Host, int Port), string> _plainEndpoints = new();
         private readonly Dictionary<(string Host, int Port), string> _tlsEndpoints = new();
         private readonly HashSet<string> _alternateHosts = new(StringComparer.Ordinal);
-        private readonly HashSet<(string Map, ConfigVersion Version)> _indexed = new();
+        private readonly HashSet<(string? Bucket, ConfigVersion Version)> _indexed = new();
         private long _requests;
 
         /// <summary>
@@ -165,8 +166,7 @@ namespace Couchbase.Test.Common.Configuration
 
         private string? FirstNodeOfLatestClusterMap()
         {
-            if (!_maps.TryGetValue(BucketConfig.GlobalBucketName, out var maps)) return null;
-
+            var maps = _clusterMaps;
             var latest = maps.Nodes.Values.Select(n => n.Map).Prepend(maps.Default)
                 .Where(m => m is not null)
                 .OrderByDescending(m => m!.Version)
@@ -258,7 +258,7 @@ namespace Couchbase.Test.Common.Configuration
         {
             lock (_lock)
             {
-                var maps = MapsFor(map.Name);
+                var maps = MapsFor(map.Bucket);
                 maps.Default = map;
                 maps.Nodes.Clear();
                 Index(map);
@@ -269,7 +269,7 @@ namespace Couchbase.Test.Common.Configuration
         /// <summary>
         /// Only these nodes serve the map, so the other nodes lag.
         /// </summary>
-        public void SetMap(ClusterMapBuilder map, params string[] hosts) => SetMap(map.Name, ServedMap.From(map), hosts);
+        public void SetMap(ClusterMapBuilder map, params string[] hosts) => SetMap(ServedMap.From(map), hosts);
 
         /// <summary>
         /// These nodes serve their current map for <paramref name="fetches"/> more fetches, then this map.
@@ -424,10 +424,10 @@ namespace Couchbase.Test.Common.Configuration
         /// <param name="notify">False to only set the map, so the connections learn of it on their next fetch.</param>
         public void Serve(string host, ServedMap map, bool notify = true)
         {
-            SetMap(map.Name, map, [host]);
+            SetMap(map, [host]);
             if (!notify) return;
 
-            var bucket = map.Name == BucketConfig.GlobalBucketName ? null : map.Name;
+            var bucket = map.Bucket;
             foreach (var connection in ConnectionsOn(host))
             {
                 if (!connection.Has(ServerFeatures.ClustermapChangeNotificationBrief)) continue;
@@ -587,11 +587,11 @@ namespace Couchbase.Test.Common.Configuration
             }
         }
 
-        private void SetMap(string name, ServedMap served, string[] hosts)
+        private void SetMap(ServedMap served, string[] hosts)
         {
             lock (_lock)
             {
-                var maps = MapsFor(name);
+                var maps = MapsFor(served.Bucket);
                 Index(served);
                 foreach (var host in hosts)
                 {
@@ -604,7 +604,7 @@ namespace Couchbase.Test.Common.Configuration
         // The caller holds the lock. A node that left is back once it serves a map that lists it as a bucket node.
         private void Rejoin(ServedMap map, IReadOnlyCollection<string> hosts)
         {
-            if (_left.Count == 0 || map.Name == BucketConfig.GlobalBucketName) return;
+            if (_left.Count == 0 || map.Bucket is null) return;
 
             foreach (var host in hosts)
             {
@@ -615,7 +615,7 @@ namespace Couchbase.Test.Common.Configuration
         // The caller holds the lock. Every node serves the same nodes for one version of a map, so one body per version is read.
         private void Index(ServedMap map)
         {
-            if (!map.HasAlternateAddresses || !_indexed.Add((map.Name, map.Version))) return;
+            if (!map.HasAlternateAddresses || !_indexed.Add((map.Bucket, map.Version))) return;
 
             foreach (var node in map.Nodes)
             {
@@ -628,15 +628,20 @@ namespace Couchbase.Test.Common.Configuration
             }
         }
 
-        private BucketMaps MapsFor(string name)
+        // The bucket is null for the cluster map.
+        private BucketMaps MapsFor(string? bucket)
         {
-            if (!_maps.TryGetValue(name, out var maps))
+            if (bucket is null) return _clusterMaps;
+            if (!_bucketMaps.TryGetValue(bucket, out var maps))
             {
                 maps = new BucketMaps();
-                _maps[name] = maps;
+                _bucketMaps[bucket] = maps;
             }
             return maps;
         }
+
+        private BucketMaps? FindMaps(string? bucket) =>
+            bucket is null ? _clusterMaps : _bucketMaps.TryGetValue(bucket, out var maps) ? maps : null;
 
         /// <summary>
         /// Records a request the node has read. Call <see cref="Answer"/> for it next, now or once the host stops hanging.
@@ -749,7 +754,6 @@ namespace Couchbase.Test.Common.Configuration
 
             lock (_lock)
             {
-                var name = connection.Bucket ?? BucketConfig.GlobalBucketName;
                 if (known is not null && !connection.Has(ServerFeatures.GetClusterConfigWithKnownVersion)
                     && Release != ServerRelease.Before76)
                 {
@@ -772,8 +776,8 @@ namespace Couchbase.Test.Common.Configuration
                     _answersLeft[connection.Host] = answersLeft - 1;
                 }
 
-                var map = Serve(name, connection.Host)
-                          ?? throw new InvalidOperationException($"No map of {name} is set for {connection.Host}.");
+                var map = Serve(connection.Bucket, connection.Host)
+                          ?? throw new InvalidOperationException($"No map of {connection.Bucket ?? "the cluster"} is set for {connection.Host}.");
 
                 // Like the server, answer with no map when the client already has this version or a newer one.
                 var newer = known is null || Release == ServerRelease.Before76 || map.Version > known.Value;
@@ -785,9 +789,9 @@ namespace Couchbase.Test.Common.Configuration
             }
         }
 
-        private ServedMap? Serve(string name, string host)
+        private ServedMap? Serve(string? bucket, string host)
         {
-            if (!_maps.TryGetValue(name, out var maps)) return null;
+            if (FindMaps(bucket) is not { } maps) return null;
             if (!maps.Nodes.TryGetValue(host, out var node)) return maps.Default;
 
             if (node.Next is not null && node.FetchesBeforeNext-- <= 0)
@@ -799,8 +803,8 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         // The map the node serves now, with no step towards a map set by SetMapAfter. The caller holds the lock.
-        private ServedMap? Current(string name, string host) =>
-            !_maps.TryGetValue(name, out var maps) ? null
+        private ServedMap? Current(string? bucket, string host) =>
+            FindMaps(bucket) is not { } maps ? null
             : maps.Nodes.TryGetValue(host, out var node) ? node.Map : maps.Default;
 
         private SlicedMemoryOwner<byte> DataOperation(Session connection, Request request)
@@ -910,13 +914,14 @@ namespace Couchbase.Test.Common.Configuration
         /// <summary>
         /// A map in the form the nodes serve it.
         /// </summary>
-        internal sealed class ServedMap(string name, byte[] json, ConfigVersion version)
+        /// <param name="bucket">The bucket of the map, or null for the cluster map.</param>
+        internal sealed class ServedMap(string? bucket, byte[] json, ConfigVersion version)
         {
             private bool? _hasAlternateAddresses;
             private IReadOnlyList<ServedNode>? _nodes;
             private HashSet<string>? _bucketNodes;
 
-            public string Name { get; } = name;
+            public string? Bucket { get; } = bucket;
 
             public byte[] Json { get; } = json;
 
@@ -938,7 +943,9 @@ namespace Couchbase.Test.Common.Configuration
             public static ServedMap From(ClusterMapBuilder map)
             {
                 var json = map.ToUtf8Bytes();
-                var config = JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig)!;
+                ConfigBase config = map.Name is null
+                    ? JsonSerializer.Deserialize(json, InternalSerializationContext.Default.ClusterConfig)!
+                    : JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig)!;
                 return new ServedMap(map.Name, json, config.ConfigVersion);
             }
 

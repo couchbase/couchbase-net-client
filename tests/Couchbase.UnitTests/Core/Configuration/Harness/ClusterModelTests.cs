@@ -209,7 +209,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Null(model.Cluster.Node(Node3));
             foreach (var map in Latest(model))
             {
-                var config = model.Render(map, Node3).Build();
+                var config = Parse(model.Render(map, Node3));
                 Assert.DoesNotContain(config.NodesExt, n => n.ThisNode);
                 Assert.DoesNotContain(config.NodesExt, n => n.Hostname == Node3);
             }
@@ -225,10 +225,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             {
                 foreach (var host in model.Cluster.Nodes.Select(n => n.Hostname))
                 {
-                    var config = model.Render(map, host).Build();
+                    var config = Parse(model.Render(map, host));
                     Assert.Equal([host], config.NodesExt.Where(n => n.ThisNode).Select(n => n.Hostname));
                 }
-                Assert.DoesNotContain(model.Render(map, null).Build().NodesExt, n => n.ThisNode);
+                Assert.DoesNotContain(Parse(model.Render(map, null)).NodesExt, n => n.ThisNode);
             }
         }
 
@@ -308,7 +308,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(4, node.Member);
             Assert.Equal(profile.NodeShape.NodeUuid(4), node.NodeUuid);
             Assert.NotEqual(profile.NodeShape.NodeUuid(3), node.NodeUuid);
-            var rendered = model.Render(model.Cluster, Node3).Build().NodesExt.Single(n => n.Hostname == Node3);
+            var rendered = model.Render(model.Cluster, Node3).BuildCluster().NodesExt.Single(n => n.Hostname == Node3);
             Assert.Equal(node.NodeUuid, rendered.NodeUuid);
             Assert.True(rendered.ThisNode);
 
@@ -488,6 +488,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(applied, model.Applied.Count);
             Assert.Equal(before, Latest(model).Select(m => model.Render(m, Node0).ToJson()));
         }
+
+        private static ConfigBase Parse(ClusterMapBuilder map) => map.Name is null ? map.BuildCluster() : map.Build();
 
         private static void AssertChains(short[][] chains, int servers) =>
             Assert.All(chains, chain =>

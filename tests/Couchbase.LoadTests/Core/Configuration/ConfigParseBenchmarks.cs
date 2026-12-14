@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Couchbase.LoadTests.Core.Configuration
 {
     /// <summary>
-    /// Turns cluster map bytes into a <see cref="BucketConfig"/> like a CCCP fetch does. ParseOnArrival adds the work the
+    /// Turns cluster map bytes into a <see cref="BucketConfig"/> or a <see cref="ClusterConfig"/> like a CCCP fetch does. ParseOnArrival adds the work the
     /// fetch does next. Every fetch, full push and poll pays this, and polling fetches from each node every 2.5 s.
     /// </summary>
     [MemoryDiagnoser]
@@ -67,12 +67,15 @@ namespace Couchbase.LoadTests.Core.Configuration
         [Benchmark(Baseline = true)]
         public object Parse() => Decode();
 
-        // The parse of ClusterNode.GetClusterMap, which also fixes the host names and maps the config on the network.
+        // The parse of a config fetch, which also fixes the host names and maps the config on the network.
         [Benchmark]
-        public object ParseOnArrival() =>
-            ConfigParser.Parse(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector)!;
+        public object ParseOnArrival() => Map == MapKind.Bucket
+            ? ConfigParser.ParseBucketConfig(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector)!
+            : ConfigParser.ParseClusterConfig(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector)!;
 
-        private BucketConfig Decode() => _transcoder.Decode<BucketConfig>(_json, default, OpCode.GetClusterConfig)!;
+        private object Decode() => Map == MapKind.Bucket
+            ? _transcoder.Decode<BucketConfig>(_json, default, OpCode.GetClusterConfig)!
+            : _transcoder.Decode<ClusterConfig>(_json, default, OpCode.GetClusterConfig)!;
     }
 }
 

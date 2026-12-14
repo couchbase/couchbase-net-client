@@ -29,8 +29,8 @@ internal sealed class ConfigProbe : IAsyncDisposable
     private readonly CancellationTokenSource _contextCts = new();
     private readonly Dictionary<HostEndpointWithPort, NodeProbe> _nodes = new();
     private readonly object _lock = new();
-    private BucketConfig? _latestCluster;
-    private BucketConfig? _latestBucket;
+    private ConfigBase? _latestCluster;
+    private ConfigBase? _latestBucket;
     private Task? _reconciler;
 
     public ConfigProbe(Recorder recorder, TapHub tap, ClusterOptions probeOptions, string bucket, TimeSpan interval,
@@ -171,7 +171,7 @@ internal sealed class ConfigProbe : IAsyncDisposable
         return (endpoints, string.Join(", ", sources));
     }
 
-    private List<HostEndpointWithPort> KvEndpoints(BucketConfig config) =>
+    private List<HostEndpointWithPort> KvEndpoints(ConfigBase config) =>
         config.GetNodes()
             .Where(n => n.IsKvNode)
             .Select(n => HostEndpointWithPort.Create(n, _options))
@@ -179,7 +179,7 @@ internal sealed class ConfigProbe : IAsyncDisposable
             .Distinct()
             .ToList();
 
-    private void OnConfig(string scope, BucketConfig config, HostEndpointWithPort from)
+    private void OnConfig(string scope, ConfigBase config, HostEndpointWithPort from)
     {
         lock (_lock)
         {
@@ -339,7 +339,9 @@ internal sealed class ConfigProbe : IAsyncDisposable
                 }
 
                 _fetches++;
-                var config = await _node.GetClusterMap(_known, cancellationToken: token).ConfigureAwait(false);
+                ConfigBase? config = bucket is null
+                    ? await _node.GetClusterConfig(_known, cancellationToken: token).ConfigureAwait(false)
+                    : await _node.GetBucketConfig(_known, cancellationToken: token).ConfigureAwait(false);
                 OnAnswer();
 
                 if (config is not null && config.ConfigVersion != _known)
@@ -349,7 +351,7 @@ internal sealed class ConfigProbe : IAsyncDisposable
                     fields["rev"] = config.ConfigVersion.Revision;
                     fields["prevEpoch"] = _known?.Epoch;
                     fields["prevRev"] = _known?.Revision;
-                    fields["name"] = config.Name;
+                    fields["name"] = bucket;
                     owner._recorder.Write(Stream, "version", fields);
                     _known = config.ConfigVersion;
                     try
