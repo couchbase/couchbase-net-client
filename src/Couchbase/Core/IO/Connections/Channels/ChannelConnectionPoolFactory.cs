@@ -59,7 +59,10 @@ namespace Couchbase.Core.IO.Connections.Channels
                 _redactor, _channelPoolLogger, _timeProvider, (int) _clusterOptions.KvSendQueueCapacity, bucketName)
             {
                 MinimumSize = minimumSize,
-                MaximumSize = maximumSize
+                MaximumSize = maximumSize,
+                ConnectTimeout = _clusterOptions.KvConnectTimeout,
+                ConnectClock = _timeProvider,
+                ConnectRedactor = _redactor
             };
         }
 

@@ -294,6 +294,39 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
             Assert.Equal($"n,,n={expected},r={Rfc5802Sha1.ClientNonce}", server.ClientFirst);
         }
 
+        // NCBC-4448. SASL has no limit of its own: the caller's token (the connect attempt deadline, or KvTimeout for a
+        // reauthentication) is the only one, and it cancels a SASL request that is still waiting for its reply.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task AuthenticateAsync_CallerCancelsWhileWaitingForAReply_ThrowsOperationCanceled(bool holdStart)
+        {
+            var server = new ScriptedServer(Rfc5802Sha1.ServerFirst, "v=" + Rfc5802Sha1.ServerSignature,
+                holdStart: holdStart, holdStep: !holdStart);
+            using var cts = new CancellationTokenSource();
+
+            var authenticating = Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, cts.Token);
+            await server.HeldSent.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(authenticating.IsCompleted);
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => authenticating.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+
+        // A reply that comes later still completes the exchange: only the caller's token limits the wait.
+        [Fact]
+        public async Task AuthenticateAsync_LateSaslStepReply_Succeeds()
+        {
+            var server = new ScriptedServer(Rfc5802Sha1.ServerFirst, "v=" + Rfc5802Sha1.ServerSignature, holdStep: true);
+
+            var authenticating = Mechanism(Rfc5802Sha1).AuthenticateAsync(server.Connection, CancellationToken.None);
+            await server.HeldSent.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(authenticating.IsCompleted);
+            server.ReleaseHeld();
+
+            await authenticating.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
         private static ScramShaMechanism Mechanism(Vector vector, string username = "user") =>
             new(vector.Mechanism, "pencil", username,
                 new Mock<ILogger<ScramShaMechanism>>().Object,
@@ -312,8 +345,11 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
         /// </summary>
         private sealed class ScriptedServer
         {
+            private Action _releaseHeld;
+            private readonly TaskCompletionSource<bool> _heldSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
             public ScriptedServer(string serverFirst, string serverFinal,
-                ResponseStatus finalStatus = ResponseStatus.Success)
+                ResponseStatus finalStatus = ResponseStatus.Success, bool holdStart = false, bool holdStep = false)
             {
                 var connection = new Mock<IConnection>();
                 connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
@@ -323,16 +359,30 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
                         It.IsAny<CancellationToken>()))
                     .Returns((ReadOnlyMemory<byte> _, IOperation op, CancellationToken _) =>
                     {
+                        Action reply;
+                        bool hold;
                         if (op is SaslStep step)
                         {
                             ClientFinal = step.Content;
-                            op.HandleOperationCompleted(Response(OpCode.SaslStep, finalStatus, serverFinal));
+                            reply = () => op.HandleOperationCompleted(Response(OpCode.SaslStep, finalStatus, serverFinal));
+                            hold = holdStep;
                         }
                         else
                         {
                             ClientFirst = ((SaslStart) op).Content;
-                            op.HandleOperationCompleted(Response(OpCode.SaslStart,
+                            reply = () => op.HandleOperationCompleted(Response(OpCode.SaslStart,
                                 ResponseStatus.AuthenticationContinue, serverFirst));
+                            hold = holdStart;
+                        }
+
+                        if (hold)
+                        {
+                            _releaseHeld = reply;
+                            _heldSent.TrySetResult(true);
+                        }
+                        else
+                        {
+                            reply();
                         }
 
                         return default;
@@ -341,6 +391,13 @@ namespace Couchbase.UnitTests.Core.IO.Authentication
             }
 
             public IConnection Connection { get; }
+
+            /// <summary>
+            /// Completes when the held request is sent. Its reply waits for <see cref="ReleaseHeld"/>.
+            /// </summary>
+            public Task HeldSent => _heldSent.Task;
+
+            public void ReleaseHeld() => _releaseHeld();
 
             /// <summary>
             /// The client-first-message, or null if the client never sent one.

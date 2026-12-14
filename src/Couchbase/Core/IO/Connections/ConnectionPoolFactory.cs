@@ -18,11 +18,13 @@ namespace Couchbase.Core.IO.Connections
         private readonly IConnectionPoolScaleControllerFactory _scaleControllerFactory;
         private readonly Redactor _redactor;
         private readonly ILogger<DataFlowConnectionPool> _dataFlowLogger;
+        private readonly TimeProvider _timeProvider;
 
         public ConnectionPoolFactory(IConnectionFactory connectionFactory, ClusterOptions clusterOptions,
             IConnectionPoolScaleControllerFactory scaleControllerFactory, Redactor redactor,
-            ILogger<DataFlowConnectionPool> dataFlowLogger)
+            ILogger<DataFlowConnectionPool> dataFlowLogger, TimeProvider timeProvider)
         {
+            _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
             _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _scaleControllerFactory = scaleControllerFactory ?? throw new ArgumentNullException(nameof(scaleControllerFactory));
@@ -46,7 +48,12 @@ namespace Couchbase.Core.IO.Connections
             {
                 _dataFlowLogger.LogInformation("Using the SingleConnectionPool.");
 
-                return new SingleConnectionPool(connectionInitializer, _connectionFactory, _dataFlowLogger, bucketName);
+                return new SingleConnectionPool(connectionInitializer, _connectionFactory, _dataFlowLogger, bucketName)
+                {
+                    ConnectTimeout = _clusterOptions.KvConnectTimeout,
+                    ConnectClock = _timeProvider,
+                    ConnectRedactor = _redactor
+                };
             }
 
             return CreateDataFlowPool(connectionInitializer, bucketName, _clusterOptions.NumKvConnections,
@@ -64,7 +71,10 @@ namespace Couchbase.Core.IO.Connections
                 _redactor, _dataFlowLogger, _clusterOptions.KvSendQueueCapacity, bucketName)
             {
                 MinimumSize = minimumSize,
-                MaximumSize = maximumSize
+                MaximumSize = maximumSize,
+                ConnectTimeout = _clusterOptions.KvConnectTimeout,
+                ConnectClock = _timeProvider,
+                ConnectRedactor = _redactor
             };
         }
     }

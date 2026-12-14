@@ -22,7 +22,6 @@ namespace Couchbase.Core.IO.Connections
     internal partial class ConnectionFactory : IConnectionFactory
     {
         internal static readonly TimeSpan ConnectAttemptInterval = TimeSpan.FromSeconds(1);
-        private const int ConnectionTimedOut = 10060;
 
         private readonly ClusterOptions _clusterOptions;
         private readonly IIpEndPointService _ipEndPointService;
@@ -70,11 +69,9 @@ namespace Couchbase.Core.IO.Connections
             _multiplexLogger.LogDebug("Connecting to {Host} at {Address}.",
                 _redactor.SystemData(hostEndpoint.Host), _redactor.SystemData(endPoint));
 
-            // One deadline bounds the TCP connect attempts and the TLS handshake.
-            using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            using var deadlineTimer = _timeProvider.CreateTimer(static s => CancelDeadline((CancellationTokenSource)s!),
-                deadlineCts, _clusterOptions.KvConnectTimeout, Timeout.InfiniteTimeSpan);
-            var token = deadlineCts.Token;
+            // The caller's token carries the deadline: the pool bounds the whole connect, from here to select
+            // bucket, with one KvConnectTimeout, and reports a timeout.
+            var token = cancellationToken;
             var start = _timeProvider.GetTimestamp();
 
             Socket socket;
@@ -89,12 +86,7 @@ namespace Couchbase.Core.IO.Connections
             }
             catch (Exception) when (token.IsCancellationRequested)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    throw new OperationCanceledException(cancellationToken);
-                }
-
-                throw new SocketException(ConnectionTimedOut);
+                throw new OperationCanceledException(token);
             }
 
             SslStream? sslStream = null;
@@ -155,17 +147,12 @@ namespace Couchbase.Core.IO.Connections
                     throw;
                 }
 
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    throw new OperationCanceledException(cancellationToken);
-                }
-
                 if (sslStream is not null)
                 {
-                    LogTlsTimeout(_sslLogger, _redactor.SystemData(hostEndpoint.Host), _clusterOptions.KvConnectTimeout);
+                    LogTlsCancelled(_sslLogger, _redactor.SystemData(hostEndpoint.Host));
                 }
 
-                throw new SocketException(ConnectionTimedOut);
+                throw new OperationCanceledException(token);
             }
         }
 
@@ -272,26 +259,14 @@ namespace Couchbase.Core.IO.Connections
             socket.Dispose();
         }
 
-        private static void CancelDeadline(CancellationTokenSource cts)
-        {
-            try
-            {
-                cts.Cancel();
-            }
-            catch
-            {
-                // The connect already ended, or a socket close failed. Either way the connect sees the cancel.
-            }
-        }
-
         [LoggerMessage(LogLevel.Debug, "Starting KV connect attempt {Attempt} to {Host}, {Elapsed} after the first.")]
         private static partial void LogAttemptStarted(ILogger logger, int attempt, Redacted<string> host, TimeSpan elapsed);
 
         [LoggerMessage(LogLevel.Debug, "KV connect attempt {Attempt} to {Host} connected first, {Elapsed} after the first attempt.")]
         private static partial void LogAttemptWon(ILogger logger, int attempt, Redacted<string> host, TimeSpan elapsed);
 
-        [LoggerMessage(LogLevel.Debug, "The TLS handshake with {Host} did not finish within the KV connect timeout of {Timeout}.")]
-        private static partial void LogTlsTimeout(ILogger logger, Redacted<string> host, TimeSpan timeout);
+        [LoggerMessage(LogLevel.Debug, "The TLS handshake with {Host} was cancelled before it finished.")]
+        private static partial void LogTlsCancelled(ILogger logger, Redacted<string> host);
     }
 }
 

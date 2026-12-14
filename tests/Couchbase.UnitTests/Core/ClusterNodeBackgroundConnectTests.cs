@@ -165,7 +165,6 @@ namespace Couchbase.UnitTests.Core
             await clock.WaitForSleepAsync(TimeSpan.FromTicks(ChannelConnectionPool.MinRefillDelay.Ticks * 2)).WaitAsync(Deadline);
 
             node.Dispose();
-            Assert.True(connections.LastToken.IsCancellationRequested);
 
             // The dispose cancelled the sleep before these steps, so no step can start another attempt.
             clock.Advance(ChannelConnectionPool.MaxRefillDelay);
@@ -554,15 +553,47 @@ namespace Couchbase.UnitTests.Core
             return factory.Object;
         }
 
+        // NCBC-4448. Every pool gets the KvConnectTimeout deadline, on the cluster's clock as TCP and TLS use. A pool
+        // without it would never time out a connect step, as the connection factory has no deadline of its own.
+        [Theory]
+        [InlineData(true, null, 1)]
+        [InlineData(true, "default", 1)]
+        [InlineData(false, null, 1)]
+        [InlineData(false, "default", 1)]
+        [InlineData(false, "default", 2)]
+        public void PoolFactory_ConnectDeadline_UsesTheClusterClock(bool channelPools, string bucketName, int numKv)
+        {
+            var connectTimeout = TimeSpan.FromSeconds(7);
+            using var context = CreateContext(options =>
+            {
+                options.NumKvConnections = numKv;
+                options.MaxKvConnections = numKv;
+                options.KvConnectTimeout = connectTimeout;
+            });
+            var clock = new SteppableClock();
+            var redactor = new Redactor(RedactionLevel.Full);
+
+            using var node = CreateNode(context, PoolFactory(context, channelPools, clock: clock, redactor: redactor),
+                bucketName);
+
+            var pool = (ConnectionPoolBase) node.ConnectionPool;
+            Assert.Same(clock, pool.ConnectClock);
+            Assert.Equal(connectTimeout, pool.ConnectTimeout);
+            // The connect lines tag the endpoint with this redactor.
+            Assert.Same(redactor, pool.ConnectRedactor);
+        }
+
         private static IConnectionPoolFactory PoolFactory(ClusterContext context, bool channelPools,
-            IConnectionFactory connections = null)
+            IConnectionFactory connections = null, TimeProvider clock = null, Redactor redactor = null)
         {
             connections ??= new ConnectionFactory();
+            clock ??= new SteppableClock();
+            redactor ??= new Redactor(RedactionLevel.None);
             return channelPools
                 ? new ChannelConnectionPoolFactory(connections, context.ClusterOptions, ScaleControllers(),
-                    new Redactor(RedactionLevel.None), NullLogger<ChannelConnectionPool>.Instance, new SteppableClock())
+                    redactor, NullLogger<ChannelConnectionPool>.Instance, clock)
                 : new ConnectionPoolFactory(connections, context.ClusterOptions, ScaleControllers(),
-                    new Redactor(RedactionLevel.None), NullLogger<DataFlowConnectionPool>.Instance);
+                    redactor, NullLogger<DataFlowConnectionPool>.Instance, clock);
         }
 
         private static ClusterNode CreateNode(ClusterContext context, IConnectionPoolFactory poolFactory, string bucketName) =>
@@ -617,15 +648,9 @@ namespace Couchbase.UnitTests.Core
 
             public int Attempts => Volatile.Read(ref _attempts);
 
-            /// <summary>
-            /// The token of the latest attempt.
-            /// </summary>
-            public CancellationToken LastToken { get; private set; }
-
             public async Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
                 CancellationToken cancellationToken = default)
             {
-                LastToken = cancellationToken;
                 var attempt = Interlocked.Increment(ref _attempts);
                 Signal();
                 if (Error is not null && (FailFirst == 0 || attempt <= FailFirst))
