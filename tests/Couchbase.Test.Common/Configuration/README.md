@@ -34,7 +34,7 @@ The captured maps hold no real host name, IP address or cluster id.
 The recorder replaces them with values such as `node-0.example.com` before it writes a profile.
 
 The branch also changes a few files that exist on `master`.
-It moves `SteppableClock` and `AsyncCounter` from `Couchbase.UnitTests.Helpers` to `Couchbase.Test.Common.Utils`, and it changes nine unit test files to match, mostly their `using` line.
+It moves `SteppableClock` and `AsyncCounter` from `Couchbase.UnitTests.Helpers` to `Couchbase.Test.Common.Utils`, and it changes 16 unit test files to match, mostly their `using` line.
 It also adds an `InternalsVisibleTo` line for the recorder in `src/Couchbase/AssemblyInfo.cs`.
 A small change to `master` is planned to move the clock there too, and then this paragraph can go.
 
