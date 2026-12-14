@@ -181,14 +181,14 @@ namespace Couchbase.Core.IO.Operations
         SlicedMemoryOwner<byte> ExtractBody();
 
         /// <summary>
-        /// Reads <see cref="BucketConfig"/> from the response body.
+        /// Reads the <see cref="BucketConfig"/> in the body of a
+        /// <see cref="ResponseStatus.VBucketBelongsToAnotherServer"/> reply.
         /// </summary>
         /// <param name="transcoder">Transcoder to use while reading.</param>
-        /// <returns>The bucket config if the response body contains a bucket config, otherwise null.</returns>
-        /// <remarks>
-        /// This method generally relates to <see cref="ResponseStatus.VBucketBelongsToAnotherServer"/> responses.
-        /// </remarks>
-        BucketConfig? ReadConfig(ITypeTranscoder transcoder);
+        /// <param name="originHost">The host of the node that sent the reply.</param>
+        /// <returns>The bucket config, or null when the reply has another status or an empty body.</returns>
+        /// <exception cref="Exception">The body is not a config the SDK can read.</exception>
+        BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost);
 
         long? LastServerDuration { get; }
 

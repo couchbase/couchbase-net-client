@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +10,7 @@ using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -16,6 +19,38 @@ namespace Couchbase.UnitTests.Core.Configuration
 {
     public class HttpStreamingConfigListenerTests
     {
+        // Bounds each wait, so a regression fails instead of hanging.
+        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+        [Fact]
+        public async Task StreamedConfig_WithAHostPlaceholder_IsPublishedWithTheNodeHost()
+        {
+            var json = ResourceHelper.ReadResource(@"Documents\Configs\config-localhost.json")
+                .Replace("\r", string.Empty).Replace("\n", string.Empty);
+            var published = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var configHandler = new Mock<IConfigHandler>();
+            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>()))
+                .Callback<BucketConfig>(config => published.TrySetResult(config));
+            const string testName = nameof(StreamedConfig_WithAHostPlaceholder_IsPublishedWithTheNodeHost);
+            await using var configListener = CreateListener(testName, new StreamsOneLineMessageHandler(json),
+                configHandler: configHandler.Object);
+
+            // The stream ends after one line, and the listener then waits here until it is disposed.
+            var held = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            configListener.Delay = (_, _) => held.Task;
+            configListener.StartListening();
+
+            var config = await published.Task.WaitAsync(Deadline);
+            configListener.Dispose();
+            held.TrySetResult(true);
+            await configListener.DisposeAsync();
+
+            var nodeHost = $"NOSUCHHOST{testName}0";
+            Assert.Equal(nodeHost, config.NodesExt.Single().Hostname);
+            Assert.Equal($"{nodeHost}:8091", config.Nodes.Single().Hostname);
+            Assert.Equal(new[] { $"{nodeHost}:11210" }, config.VBucketServerMap.ServerList);
+        }
+
         [Fact]
         public async Task Should_Continue_After_Failures()
         {
@@ -163,7 +198,7 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         private static HttpStreamingConfigListener CreateListener(string testName,
-            ThrowsEveryTimeMessageHandler messageHandler, int nodeCount = 1)
+            HttpMessageHandler messageHandler, int nodeCount = 1, IConfigHandler configHandler = null)
         {
 #pragma warning disable CS0618 // Type or member is obsolete
             var clusterOptions = new ClusterOptions()
@@ -172,7 +207,7 @@ namespace Couchbase.UnitTests.Core.Configuration
 #pragma warning restore CS0618 // Type or member is obsolete
 
             var httpClientFactory = new MockHttpClientFactory(() => new HttpClient(messageHandler, false));
-            var configHandler = new Mock<IConfigHandler>(MockBehavior.Loose).Object;
+            configHandler ??= new Mock<IConfigHandler>(MockBehavior.Loose).Object;
             var mockLogger = new Mock<ILogger<HttpStreamingConfigListener>>(MockBehavior.Loose).Object;
             var mockBucket = new Mock<BucketBase>();
 
@@ -197,6 +232,12 @@ namespace Couchbase.UnitTests.Core.Configuration
 
             return new HttpStreamingConfigListener(mockBucket.Object,
                 clusterOptions, httpClientFactory, configHandler, mockLogger);
+        }
+
+        class StreamsOneLineMessageHandler(string line) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(line + "\n") });
         }
 
         class ThrowsEveryTimeMessageHandler : HttpMessageHandler

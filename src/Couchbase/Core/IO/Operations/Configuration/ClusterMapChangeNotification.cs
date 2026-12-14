@@ -13,6 +13,11 @@ internal sealed class ClusterMapChangeNotification : OperationBase<BucketConfig>
 
     public override OpCode OpCode => OpCode.ClusterMapChangeNotification;
 
+    /// <summary>
+    /// The host of the node that sent the push.
+    /// </summary>
+    internal string OriginHost { get; init; }
+
     protected override void ReadExtras(ReadOnlySpan<byte> buffer)
     {
         Epoch =  ByteConverter.ToUInt64(buffer.Slice(Header.ExtrasOffset, 8));
@@ -30,7 +35,8 @@ internal sealed class ClusterMapChangeNotification : OperationBase<BucketConfig>
                 ReadExtras(buffer.Span);
                 var offset = Header.BodyOffset;
                 var length = Header.TotalLength - Header.BodyOffset;
-                bucketConfig = Transcoder.Decode<BucketConfig>(buffer.Slice(offset, length), Flags, OpCode);
+                bucketConfig = ConfigParser.Parse(buffer.Slice(offset, length), Header.DataType, OriginHost,
+                    Transcoder, OperationCompressor, Span);
             }
             catch (Exception e)
             {

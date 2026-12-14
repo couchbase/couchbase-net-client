@@ -1,56 +1,133 @@
 #nullable enable
 using System;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Transcoders;
+using Couchbase.Utils;
 
 namespace Couchbase.Core.Configuration.Server
 {
     /// <summary>
-    /// Turns the body of a KV config reply into a <see cref="BucketConfig"/>.
+    /// Turns a config from the network into a <see cref="BucketConfig"/>.
     /// </summary>
     internal static class ConfigParser
     {
-        /// <summary>
-        /// Decompresses the body when the Snappy flag is set, then deserializes it.
-        /// </summary>
-        public static BucketConfig? Parse(ReadOnlyMemory<byte> body, DataType dataType, IOperationCompressor compressor,
-            IRequestSpan span, ITypeTranscoder transcoder, Flags flags, OpCode opCode)
+        private const string HostPlaceholder = "$HOST";
+
+        private static readonly Flags JsonFlags = new()
         {
+            Compression = Couchbase.Core.IO.Operations.Compression.None,
+            DataFormat = DataFormat.Json,
+            TypeCode = TypeCode.Object
+        };
+
+        /// <summary>
+        /// Parses the body of a KV reply. It decompresses the body when the Snappy bit is set, deserializes it
+        /// and fixes the host names.
+        /// </summary>
+        /// <param name="body">The body of the reply.</param>
+        /// <param name="dataType">The data type of the reply.</param>
+        /// <param name="originHost">The host of the node that sent the reply.</param>
+        /// <param name="transcoder">The transcoder that deserializes the config.</param>
+        /// <param name="compressor">The compressor for a Snappy body.</param>
+        /// <param name="span">The parent span of the decompression.</param>
+        /// <returns>The config, or null when the body is empty.</returns>
+        public static BucketConfig? Parse(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
+            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span)
+        {
+            ThrowIfNoOriginHost(originHost);
+
+            BucketConfig? config;
             if ((dataType & DataType.Snappy) != DataType.None)
             {
+                if (compressor is null)
+                {
+                    ThrowHelper.ThrowInvalidOperationException(
+                        "The config body is compressed and no compressor is set.");
+                }
+
                 using var decompressed = compressor.Decompress(body, span);
-                return transcoder.Decode<BucketConfig>(decompressed.Memory, flags, opCode);
+                config = transcoder.Decode<BucketConfig>(decompressed.Memory, JsonFlags, OpCode.GetClusterConfig);
+            }
+            else
+            {
+                config = transcoder.Decode<BucketConfig>(body, JsonFlags, OpCode.GetClusterConfig);
             }
 
-            return transcoder.Decode<BucketConfig>(body, flags, opCode);
+            return config is null ? null : FixHostNames(config, originHost);
         }
 
         /// <summary>
-        /// Replaces the $HOST placeholder with the Uri.Host used to bootstrap. This occurs in a single-node cluster.
+        /// Parses one line of the HTTP config stream and fixes the host names.
         /// </summary>
-        /// <param name="config">Configuration to update.</param>
-        /// <param name="host">New host value for $HOST.</param>
-        public static void ReplacePlaceholderWithBootstrapHost(this BucketConfig config, string host)
+        /// <param name="json">The config as JSON text.</param>
+        /// <param name="originHost">The host of the node that sent the config.</param>
+        public static BucketConfig Parse(string json, string originHost)
         {
-            const string hostPlaceHolder = "$HOST";
+            ThrowIfNoOriginHost(originHost);
+
+            var config = JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig);
+            return FixHostNames(config, originHost);
+        }
+
+        /// <summary>
+        /// Parses the config in an HTTP reply and fixes the host names.
+        /// </summary>
+        /// <param name="stream">The body of the reply.</param>
+        /// <param name="originHost">The host of the node that sent the config.</param>
+        /// <param name="cancellationToken">Cancels the read.</param>
+        public static async Task<BucketConfig> ParseAsync(Stream stream, string originHost,
+            CancellationToken cancellationToken)
+        {
+            ThrowIfNoOriginHost(originHost);
+
+            var config = await JsonSerializer
+                .DeserializeAsync(stream, InternalSerializationContext.Default.BucketConfig, cancellationToken)
+                .ConfigureAwait(false);
+            return FixHostNames(config, originHost);
+        }
+
+        private static void ThrowIfNoOriginHost(string originHost)
+        {
+            if (string.IsNullOrEmpty(originHost))
+            {
+                ThrowHelper.ThrowArgumentException("A config needs the host of the node that sent it.",
+                    nameof(originHost));
+            }
+        }
+
+        /// <summary>
+        /// Replaces the $HOST placeholder with the origin host, and gives the origin host to a node entry with no
+        /// host name. A server node with no host name set names itself $HOST in its config.
+        /// </summary>
+        /// <exception cref="JsonException">The config is null or has no nodesExt list.</exception>
+        private static BucketConfig FixHostNames(BucketConfig? config, string originHost)
+        {
+            if (config is null)
+            {
+                ThrowHelper.ThrowJsonException("The config is null.");
+            }
+
+            if (config.NodesExt is null)
+            {
+                ThrowHelper.ThrowJsonException("The config has no nodesExt list, and the SDK cannot use it.");
+            }
+
             foreach (var nodesExt in config.NodesExt)
             {
-                nodesExt.Hostname ??= host;
-
-                if (nodesExt.Hostname.Contains(hostPlaceHolder))
-                    nodesExt.Hostname = nodesExt.Hostname.Replace(hostPlaceHolder, host);
+                nodesExt.Hostname = ReplacePlaceholder(nodesExt.Hostname, originHost);
             }
 
             if (config.Nodes != null)
             {
                 foreach (var node in config.Nodes)
                 {
-                    node.Hostname ??= host;
-
-                    if (node.Hostname.Contains(hostPlaceHolder))
-                        node.Hostname = node.Hostname.Replace(hostPlaceHolder, host);
+                    node.Hostname = ReplacePlaceholder(node.Hostname, originHost);
                 }
             }
 
@@ -59,10 +136,15 @@ namespace Couchbase.Core.Configuration.Server
                 var servers = config.VBucketServerMap.ServerList;
                 for (var i = 0; i < servers.Length; i++)
                 {
-                    servers[i] = servers[i].Replace(hostPlaceHolder, host);
+                    servers[i] = ReplacePlaceholder(servers[i], originHost);
                 }
             }
+
+            return config;
         }
+
+        private static string ReplacePlaceholder(string? hostname, string originHost) =>
+            hostname?.Replace(HostPlaceholder, originHost) ?? originHost;
     }
 }
 

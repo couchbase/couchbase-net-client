@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using Couchbase.Core.Diagnostics.Metrics;
+using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Operations.Configuration;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Utils;
@@ -14,13 +15,15 @@ namespace Couchbase.Core.Configuration.Server
     internal sealed class ConfigPushHandler
     {
         private readonly ITypeTranscoder _transcoder;
+        private readonly IOperationCompressor _compressor;
         private readonly ClusterOptions _clusterOptions;
         private readonly Action<BucketConfig> _publishConfig;
 
-        internal ConfigPushHandler(ITypeTranscoder transcoder, ClusterOptions clusterOptions,
-            Action<BucketConfig> publishConfig)
+        internal ConfigPushHandler(ITypeTranscoder transcoder, IOperationCompressor compressor,
+            ClusterOptions clusterOptions, Action<BucketConfig> publishConfig)
         {
             _transcoder = transcoder ?? throw new ArgumentNullException(nameof(transcoder));
+            _compressor = compressor ?? throw new ArgumentNullException(nameof(compressor));
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _publishConfig = publishConfig ?? throw new ArgumentNullException(nameof(publishConfig));
         }
@@ -29,7 +32,7 @@ namespace Couchbase.Core.Configuration.Server
         /// Handles one clustermap change notification.
         /// </summary>
         /// <param name="operationResponse">The frame of the push. This method disposes it.</param>
-        /// <param name="nodeHost">The host of the node that got the push, which replaces the $HOST placeholder.</param>
+        /// <param name="nodeHost">The host of the node that got the push, which fixes the host names of the config.</param>
         /// <param name="refresher">The refresher that a push with no config asks for a refresh, or null.</param>
         public void Handle(SlicedMemoryOwner<byte> operationResponse, string nodeHost, ConfigRefresher? refresher)
         {
@@ -38,7 +41,9 @@ namespace Couchbase.Core.Configuration.Server
             {
                 var clusterMapChangeNotificationOp = new ClusterMapChangeNotification
                 {
-                    Transcoder = _transcoder
+                    Transcoder = _transcoder,
+                    OperationCompressor = _compressor,
+                    OriginHost = nodeHost
                 };
                 clusterMapChangeNotificationOp.HandleOperationCompleted(operationResponse);
                 MetricTracker.KeyValue.TrackOperation(clusterMapChangeNotificationOp, TimeSpan.Zero, errorType: null);
@@ -56,7 +61,6 @@ namespace Couchbase.Core.Configuration.Server
 
             if (bucketConfig is not null)
             {
-                bucketConfig.ReplacePlaceholderWithBootstrapHost(nodeHost);
                 bucketConfig.NetworkResolution = _clusterOptions.EffectiveNetworkResolution;
 
                 _publishConfig(bucketConfig);

@@ -36,7 +36,8 @@ namespace Couchbase.UnitTests.Core.IO.Operations
         private const ulong ReplyCas = 0x0A0B0C0D0E0F1011;
         private const ushort EncodedServerDuration = 20;
 
-        private static readonly byte[] ConfigBody = Encoding.UTF8.GetBytes("{\"rev\":2,\"name\":\"default\"}");
+        private static readonly byte[] ConfigBody =
+            Encoding.UTF8.GetBytes("{\"rev\":2,\"name\":\"default\",\"nodesExt\":[]}");
 
         [Theory]
         [InlineData(OpCode.Set, 0u)]
@@ -132,7 +133,7 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             op.Read(Owner(Reply(OpCode.Replace, ResponseStatus.VBucketBelongsToAnotherServer, ReplyCas, body: ConfigBody)));
 
             Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, op.Header.Status);
-            Assert.Equal(2ul, op.ReadConfig(transcoder).Rev);
+            Assert.Equal(2ul, op.ReadConfig(transcoder, "10.0.0.5").Rev);
             Assert.NotNull(op.LastServerDuration);
         }
 

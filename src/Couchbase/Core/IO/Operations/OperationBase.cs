@@ -424,24 +424,19 @@ namespace Couchbase.Core.IO.Operations
         }
 
         /// <inheritdoc />
-        public BucketConfig? ReadConfig(ITypeTranscoder transcoder)
+        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost)
         {
-            BucketConfig? config = null;
-            if (GetResponseStatus() == ResponseStatus.VBucketBelongsToAnotherServer && Data.Length > 0 && Header.DataType == DataType.Json)
+            if (GetResponseStatus() != ResponseStatus.VBucketBelongsToAnotherServer)
             {
-                // TODO:  Handle DataType.Snappy when Snappy-everywhere is implemented.
-                var offset = Header.BodyOffset;
-                var length = Header.TotalLength - Header.BodyOffset;
-
-                //Override any flags settings since the body of the response has changed to a config
-                config = transcoder.Decode<BucketConfig>(Data.Slice(offset, length), new Flags
-                {
-                    Compression = Compression.None,
-                    DataFormat = DataFormat.Json,
-                    TypeCode = TypeCode.Object
-                }, OpCode);
+                return null;
             }
-            return config;
+
+            var offset = Header.BodyOffset;
+            var length = Header.TotalLength - offset;
+            return length > 0
+                ? ConfigParser.Parse(Data.Slice(offset, length), Header.DataType, originHost, transcoder,
+                    OperationCompressor, Span)
+                : null;
         }
 
         /// <summary>
