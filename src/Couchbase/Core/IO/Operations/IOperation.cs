@@ -174,6 +174,30 @@ namespace Couchbase.Core.IO.Operations
         void HandleOperationCompleted(in SlicedMemoryOwner<byte> data);
 
         /// <summary>
+        /// Starts the timing of an attempt: clears the timestamps of any earlier attempt, and sets the clock for
+        /// <see cref="DispatchLatency"/>. The node that sends the operation calls it once for each attempt.
+        /// </summary>
+        /// <param name="dispatchClock">The clock to time the attempt with, or null to not time it. An operation
+        /// that never gets this call is not timed.</param>
+        void BeginAttempt(TimeProvider? dispatchClock);
+
+        /// <summary>
+        /// Called by the connection immediately before it writes this attempt, after any wait for capacity.
+        /// </summary>
+        void MarkDispatched();
+
+        /// <summary>
+        /// Called by the connection when it reads the first response to this attempt, before it handles the
+        /// response. Later responses of a streamed operation do not change the time.
+        /// </summary>
+        void MarkResponseReceived();
+
+        /// <summary>
+        /// The time from the write of this attempt to the server's response, or null if the attempt got no response.
+        /// </summary>
+        TimeSpan? DispatchLatency { get; }
+
+        /// <summary>
         /// Returns a block of memory containing the body of the operation response. May only be called once.
         /// Ownership of the block of memory is transferred to the caller, which is then responsible for disposing it.
         /// </summary>

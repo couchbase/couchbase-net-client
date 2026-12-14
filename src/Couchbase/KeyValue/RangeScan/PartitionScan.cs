@@ -77,6 +77,7 @@ internal sealed class PartitionScan
         {
             var scanCreateOp = new RangeScanCreate
             {
+                BucketName = _bucket.Name,
                 Content = _scanType as IScanTypeExt, //need to change this
                 KeyOnly = _options!.IdsOnlyValue,
                 Cid = _collection.Cid,
@@ -114,6 +115,7 @@ internal sealed class PartitionScan
                     _uuid = scanCreateOp.ExtractBody();
                     var scanContinueOp = new RangeScanContinue
                     {
+                        BucketName = _bucket.Name,
                         Cid = _collection.Cid,
                         CName = _collection.Name,
                         SName = _collection.Scope.Name,
@@ -144,6 +146,7 @@ internal sealed class PartitionScan
             //this would be a range scan more - it would trigger the next loop through the vbuckets fetching those batches
             var scanContinueOp = new RangeScanContinue
             {
+                BucketName = _bucket.Name,
                 Cid = _collection.Cid,
                 CName = _collection.Name,
                 SName = _collection.Scope.Name,
@@ -243,6 +246,7 @@ internal sealed class PartitionScan
             _getLogger.LogDebug("Cancelling range scan for VBID {vbid}", _partitionId);
             var scanCancelOp = new RangeScanCancel
             {
+                BucketName = _bucket.Name,
                 Content = _uuid.Value,
                 VBucketId = _partitionId
             };

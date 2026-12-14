@@ -220,6 +220,9 @@ namespace Couchbase.Core.IO.Connections
                 throw;
             }
 
+            // RFC 0084 latency starts at the write, as in the Java SDK, so the waits above and the encoding are left out.
+            operation.MarkDispatched();
+
             try
             {
                 // A write cut by the token can leave part of a frame on the stream, so the catch below closes the connection.
