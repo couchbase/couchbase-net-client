@@ -309,4 +309,131 @@ public class ConfigParserTests
         Assert.Equal(new[] { $"{OriginHost}:11210" }, config.VBucketServerMap.ServerList);
         Assert.Equal(OriginHost, config.GetNodes().Single().Hostname);
     }
+
+    #region Receipt log (NCBC-4459, RFC 0087)
+
+    private static readonly ConfigSource KvSource = new($"{OriginHost}:11210", ConfigSourceKind.KvFetch);
+
+    // The log gives the JSON as the server sent it: with $HOST, before the parser replaces it.
+    [Fact]
+    public void Parse_KvBody_LogsTheJsonAsReceived()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+
+        var config = ConfigParser.Parse(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost, Transcoder,
+            Compressor, NoopRequestSpan.Instance, Selector, receiptLog: ReceiptLog(logger), source: KvSource);
+
+        Assert.NotNull(config);
+        Assert.Contains("$HOST", json);
+        Assert.Equal(
+            $"Saw config for bucket [default] for the first time, at revision 0.59, from {OriginHost}:11210 (KV fetch): {json}",
+            Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Parse_SnappyBody_LogsTheDecompressedJson()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        using var compressed = new SnappierCompression().Compress(Encoding.UTF8.GetBytes(json));
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+
+        ConfigParser.Parse(compressed.Memory, DataType.Json | DataType.Snappy, OriginHost, Transcoder, Compressor,
+            NoopRequestSpan.Instance, Selector, receiptLog: ReceiptLog(logger), source: KvSource);
+
+        Assert.EndsWith($"(KV fetch): {json}", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Parse_HttpStreamingLine_Logs()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+
+        var config = ConfigParser.Parse(json, OriginHost, Selector, ReceiptLog(logger),
+            new ConfigSource($"{OriginHost}:8091", ConfigSourceKind.HttpStreaming), "default");
+
+        Assert.Equal(ConfigParser.Parse(json, OriginHost, Selector), config);
+        Assert.EndsWith($"from {OriginHost}:8091 (HTTP streaming): {json}", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public async Task ParseAsync_HttpFetch_LogsAndGivesTheSameConfig()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+        using var logged = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        using var plain = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+        var config = await ConfigParser.ParseAsync(logged, OriginHost, Selector, CancellationToken.None,
+            ReceiptLog(logger), new ConfigSource($"{OriginHost}:8091", ConfigSourceKind.HttpFetch), "default")
+            .WaitAsync(Deadline);
+
+        Assert.Equal(await ConfigParser.ParseAsync(plain, OriginHost, Selector, CancellationToken.None)
+            .WaitAsync(Deadline), config);
+        Assert.EndsWith($"(HTTP fetch): {json}", Assert.Single(logger.Entries).Message);
+    }
+
+    [Theory]
+    [InlineData("{\"rev\":2,\"name\":\"default\",\"nodesExt\":[")]
+    [InlineData(ConfigWithNoNodesExt)]
+    public void Parse_ConfigTheSdkCannotRead_LogsAWarningAndStillThrows(string body)
+    {
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+
+        Assert.ThrowsAny<JsonException>(() => ConfigParser.Parse(Encoding.UTF8.GetBytes(body), DataType.Json,
+            OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, receiptLog: ReceiptLog(logger),
+            source: KvSource, bucketName: "default"));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+        Assert.StartsWith($"Ignored config for bucket [default] from {OriginHost}:11210 (KV fetch), as it could not be parsed (", entry.Message);
+        Assert.EndsWith(body, entry.Message);
+    }
+
+    // RFC 0087 logs a config as early as possible, so a config that the network selector then ignores is still logged.
+    [Fact]
+    public void Parse_ConfigIgnoredForItsNetwork_IsStillLogged()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+
+        var config = ConfigParser.Parse(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost, Transcoder,
+            Compressor, NoopRequestSpan.Instance, TestNetworkSelector.PickedExternal(), receiptLog: ReceiptLog(logger),
+            source: KvSource);
+
+        Assert.Null(config);
+        Assert.StartsWith("Saw config for bucket [default]", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Parse_HttpStreamingConfigIgnoredForItsNetwork_IsStillLogged()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+
+        Assert.Null(ConfigParser.Parse(json, OriginHost, TestNetworkSelector.PickedExternal(), ReceiptLog(logger),
+            new ConfigSource($"{OriginHost}:8091", ConfigSourceKind.HttpStreaming), "default"));
+
+        Assert.StartsWith("Saw config for bucket [default]", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Forget_NextConfigIsLoggedAsTheFirst()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ConfigReceiptLogTests.LevelLogger();
+        var log = ReceiptLog(logger);
+        ConfigParser.Parse(json, OriginHost, Selector, log, KvSource);
+
+        log.Forget();
+        ConfigParser.Parse(json, OriginHost, Selector, log, KvSource);
+
+        Assert.Equal(2, logger.Entries.Count(e => e.Message.StartsWith("Saw config for bucket [default] for the first time")));
+    }
+
+    private static ConfigReceiptLog ReceiptLog(ConfigReceiptLogTests.LevelLogger logger) =>
+        new(logger, new Couchbase.Core.Logging.Redactor(Couchbase.Core.Logging.RedactionLevel.None));
+
+    #endregion
 }

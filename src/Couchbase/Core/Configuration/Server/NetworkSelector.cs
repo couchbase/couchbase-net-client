@@ -31,11 +31,9 @@ namespace Couchbase.Core.Configuration.Server
 
         private string? _selected;
 
-        // The last config version logged for each kind of repeated log, as the parse runs on every
-        // not-my-vbucket reply and every poll.
-        private LoggedVersion? _lastMissingNetworkWarning;
-        private LoggedVersion? _lastIgnoredConfigError;
-        private LoggedVersion? _lastNodesWithoutAddressError;
+        // What each config name last logged, as the parse runs on every not-my-vbucket reply and every poll. It is
+        // kept per name: revisions of the cluster config and of each bucket config cannot be compared.
+        private readonly Dictionary<string, LoggedState> _logged = new(StringComparer.Ordinal);
 
         /// <summary>
         /// Creates the selector of one cluster.
@@ -107,9 +105,10 @@ namespace Couchbase.Core.Configuration.Server
         public string SelectAgain(BucketConfig config)
         {
             // The new cluster can have lower config versions, so the repeated logs start again.
-            Volatile.Write(ref _lastMissingNetworkWarning, null);
-            Volatile.Write(ref _lastIgnoredConfigError, null);
-            Volatile.Write(ref _lastNodesWithoutAddressError, null);
+            lock (_logged)
+            {
+                _logged.Clear();
+            }
 
             var requested = Requested;
             var picked = PickFromConnectionString(config, requested, out var seedMatched);
@@ -142,9 +141,9 @@ namespace Couchbase.Core.Configuration.Server
 
         private string MissingRequestedNetwork(BucketConfig config, string requested)
         {
-            if (ShouldLog(ref _lastMissingNetworkWarning, config.ConfigVersion, LogLevel.Warning))
+            if (ShouldLog(config, LogLevel.Warning, static state => ref state.MissingNetwork))
             {
-                LogRequestedNetworkMissing(requested);
+                LogRequestedNetworkMissing(requested, Describe(config), config.ConfigVersion);
             }
 
             return NetworkResolution.Default;
@@ -189,43 +188,83 @@ namespace Couchbase.Core.Configuration.Server
 
             if (found == 0)
             {
-                if (ShouldLog(ref _lastIgnoredConfigError, config.ConfigVersion, LogLevel.Error))
+                if (ShouldLog(config, LogLevel.Error, static state => ref state.Ignored))
                 {
-                    LogConfigIgnored(network);
+                    LogConfigIgnored(Describe(config), config.ConfigVersion, network);
                 }
 
                 return null;
             }
 
-            if (missing > 0 && ShouldLog(ref _lastNodesWithoutAddressError, config.ConfigVersion, LogLevel.Error))
-            {
-                LogNodesWithoutAddress(_redactor.SystemData(JoinNodesWithoutAddress(nodes!, network)), network);
-            }
-
+            LogNodesWithoutAddressIfChanged(config, missing > 0 ? JoinNodesWithoutAddress(nodes!, network) : null,
+                network);
             return network;
         }
+
+        // A node can lack the address for many revisions, as during a rebalance, so the error is logged when the set
+        // of such nodes changes and not on each revision.
+        private void LogNodesWithoutAddressIfChanged(BucketConfig config, string? nodes, string network)
+        {
+            lock (_logged)
+            {
+                var state = GetState(config);
+                if (string.Equals(state.NodesWithoutAddress, nodes, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                state.NodesWithoutAddress = nodes;
+            }
+
+            if (nodes is not null && _logger.IsEnabled(LogLevel.Error))
+            {
+                LogNodesWithoutAddress(_redactor.SystemData(nodes), network, Describe(config), config.ConfigVersion);
+            }
+        }
+
+        private LoggedState GetState(BucketConfig config)
+        {
+            var name = config.Name ?? BucketConfig.GlobalBucketName;
+            if (!_logged.TryGetValue(name, out var state))
+            {
+                state = new LoggedState();
+                _logged[name] = state;
+            }
+
+            return state;
+        }
+
+        // The config as the log lines name it, with the bucket name redacted as metadata.
+        private string Describe(BucketConfig config) =>
+            config.Name is null || config.Name == BucketConfig.GlobalBucketName
+                ? "the cluster-level config"
+                : $"the config for bucket [{_redactor.MetaData(config.Name)}]";
 
         private static string JoinNodesWithoutAddress(List<NodesExt> nodes, string network) =>
             string.Join(", ", nodes
                 .Where(node => !NodeNetworkAddress.TryResolve(node, network, out _, out _))
                 .Select(node => node.Hostname));
 
-        private bool ShouldLog(ref LoggedVersion? lastLogged, ConfigVersion version, LogLevel level)
+        private delegate ref ConfigVersion? LastLogged(LoggedState state);
+
+        private bool ShouldLog(BucketConfig config, LogLevel level, LastLogged lastLogged)
         {
             if (!_logger.IsEnabled(level))
             {
                 return false;
             }
 
-            // A race can log the same version twice, which is fine.
-            var last = Volatile.Read(ref lastLogged);
-            if (last is not null && version <= last.Version)
+            lock (_logged)
             {
-                return false;
-            }
+                ref var last = ref lastLogged(GetState(config));
+                if (last is { } version && config.ConfigVersion <= version)
+                {
+                    return false;
+                }
 
-            Volatile.Write(ref lastLogged, new LoggedVersion(version));
-            return true;
+                last = config.ConfigVersion;
+                return true;
+            }
         }
 
         /// <summary>
@@ -354,20 +393,23 @@ namespace Couchbase.Core.Configuration.Server
         private partial void LogNetworkPickedAgain(string network, string previous, string requested, bool seedMatched);
 
         [LoggerMessage(1, LogLevel.Warning,
-            "Network {network} was asked and no node has an address on it. The SDK uses the default addresses for this config.")]
-        private partial void LogRequestedNetworkMissing(string network);
+            "Network {network} was asked and no node in {config} at revision {revision} has an address on it. The SDK uses the default addresses for this config.")]
+        private partial void LogRequestedNetworkMissing(string network, string config, ConfigVersion revision);
 
         [LoggerMessage(2, LogLevel.Error,
-            "The config has no node with an address on network {network}. The SDK ignores it and keeps its current config.")]
-        private partial void LogConfigIgnored(string network);
+            "No node in {config} at revision {revision} has an address on network {network}. The SDK ignores this config and keeps its current one.")]
+        private partial void LogConfigIgnored(string config, ConfigVersion revision, string network);
 
         [LoggerMessage(3, LogLevel.Error,
-            "Nodes {nodes} have no address on network {network}. The SDK creates no connection to them.")]
-        private partial void LogNodesWithoutAddress(Redacted<string> nodes, string network);
+            "Nodes {nodes} have no address on network {network}, in {config} at revision {revision}. The SDK creates no connection to them.")]
+        private partial void LogNodesWithoutAddress(Redacted<string> nodes, string network, string config,
+            ConfigVersion revision);
 
-        private sealed class LoggedVersion(ConfigVersion version)
+        private sealed class LoggedState
         {
-            public ConfigVersion Version { get; } = version;
+            public ConfigVersion? MissingNetwork;
+            public ConfigVersion? Ignored;
+            public string? NodesWithoutAddress;
         }
     }
 

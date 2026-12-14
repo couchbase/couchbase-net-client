@@ -119,14 +119,12 @@ namespace Couchbase
                     return;
                 }
 
+                // The config itself was logged when it was received (RFC 0087).
                 if (Logger.IsEnabled(LogLevel.Debug))
                 {
                     Logger.LogDebug(
                         "Processing cluster map for #rev{revision} on {bucketName} - old rev#{oldRevision}",
                         newConfig.ConfigVersion, Name, current.Config?.ConfigVersion);
-
-                    Logger.LogDebug("New config {config}", Redactor.SystemData(JsonSerializer.Serialize(newConfig,
-                        InternalSerializationContext.Default.BucketConfig!)));
                 }
 
                 // Every accepted config updates the nodes, so no port or address change is missed.

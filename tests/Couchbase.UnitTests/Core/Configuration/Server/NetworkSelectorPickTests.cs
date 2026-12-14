@@ -814,25 +814,69 @@ public class NetworkSelectorPickTests
         Assert.Equal(2, logger.Count(LogLevel.Error));
     }
 
+    // NCBC-4459: a node can lack the address for many revisions, as during a rebalance, so the error is logged when
+    // the set of such nodes changes and not on each revision.
     [Fact]
-    public void Select_NodesWithoutAddress_LogsErrorOncePerVersion()
+    public void Select_NodesWithoutAddress_LogsErrorWhenTheSetChanges()
     {
         var logger = new CountingLogger();
         var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        var withExternal = Node("node-0.example.com", External("203.0.113.10"));
 
-        for (var i = 0; i < 3; i++)
+        for (ulong rev = 5; rev <= 7; rev++)
         {
-            selector.Select(CreateConfig(5,
-                Node("node-0.example.com", External("203.0.113.10")),
-                Node("node-1.example.com")));
+            selector.Select(CreateConfig(rev, withExternal, Node("node-1.example.com")));
         }
 
         Assert.Equal(1, logger.Count(LogLevel.Error));
 
-        selector.Select(CreateConfig(6,
-            Node("node-0.example.com", External("203.0.113.10")),
-            Node("node-1.example.com")));
+        selector.Select(CreateConfig(8, withExternal, Node("node-1.example.com"), Node("node-2.example.com")));
         Assert.Equal(2, logger.Count(LogLevel.Error));
+
+        // All nodes have the address, then one lacks it again: that is a change.
+        selector.Select(CreateConfig(9, withExternal));
+        selector.Select(CreateConfig(10, withExternal, Node("node-1.example.com")));
+        Assert.Equal(3, logger.Count(LogLevel.Error));
+    }
+
+    // NCBC-4459: revisions of the cluster config and of a bucket config cannot be compared, so a higher revision
+    // logged for one config must not hide the error of another.
+    [Fact]
+    public void Select_IgnoredConfig_IsLoggedForEachConfigName()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        selector.Select(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
+
+        Assert.Null(selector.Select(CreateConfig(100, Node("node-0.example.com"))));
+        var bucketConfig = CreateConfig(80, Node("node-0.example.com"));
+        bucketConfig.Name = "travel-sample";
+        Assert.Null(selector.Select(bucketConfig));
+
+        Assert.Equal(2, logger.Count(LogLevel.Error));
+    }
+
+    [Fact]
+    public void Select_ErrorLines_NameTheConfigAndTheRevision()
+    {
+        var logger = new CountingLogger();
+        var selector = new NetworkSelector(
+            new ClusterOptions { NetworkResolution = NetworkResolution.External },
+            logger, new Redactor(RedactionLevel.Full));
+        selector.Select(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
+
+        var missing = CreateConfig(5, Node("node-0.example.com", External("203.0.113.10")), Node("node-1.example.com"));
+        missing.Name = "travel-sample";
+        selector.Select(missing);
+        var ignored = CreateConfig(6, Node("node-0.example.com"));
+        ignored.Name = "travel-sample";
+        selector.Select(ignored);
+        selector.Select(CreateConfig(7, Node("node-0.example.com")));
+
+        Assert.Collection(logger.Messages(LogLevel.Error),
+            m => Assert.Contains("in the config for bucket [<md>travel-sample</md>] at revision 0.5.", m),
+            m => Assert.StartsWith("No node in the config for bucket [<md>travel-sample</md>] at revision 0.6 has", m),
+            m => Assert.StartsWith("No node in the cluster-level config at revision 0.7 has", m));
     }
 
     [Fact]

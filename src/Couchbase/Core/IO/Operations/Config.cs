@@ -70,6 +70,17 @@ namespace Couchbase.Core.IO.Operations
         /// </summary>
         internal bool PickNetworkAgain { get; init; }
 
+        /// <summary>
+        /// The config log of the cluster, which logs the config when it is parsed.
+        /// </summary>
+        internal ConfigReceiptLog ReceiptLog { get; init; }
+
+        /// <summary>
+        /// The bucket of the connection, or null for a cluster-level fetch. Only the log of a config that the SDK
+        /// cannot read uses it, so it is kept apart from <see cref="OperationBase.BucketName"/>, which goes on spans.
+        /// </summary>
+        internal string ConfigBucketName { get; init; }
+
         protected override void BeginSend()
         {
             Flags = new Flags
@@ -121,7 +132,8 @@ namespace Couchbase.Core.IO.Operations
                     var length = Header.TotalLength - Header.BodyOffset;
 
                     bucketConfig = ConfigParser.Parse(buffer.Slice(offset, length), Header.DataType, EndPoint.Host,
-                        Transcoder, OperationCompressor, Span, NetworkSelector, PickNetworkAgain);
+                        Transcoder, OperationCompressor, Span, NetworkSelector, PickNetworkAgain, ReceiptLog,
+                        new ConfigSource(EndPoint.ToString(), ConfigSourceKind.KvFetch), ConfigBucketName);
                 }
                 catch (Exception e)
                 {

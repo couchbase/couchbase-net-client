@@ -364,6 +364,53 @@ namespace Couchbase.UnitTests.Core
             Assert.Empty(published);
         }
 
+        // NCBC-4459 (RFC 0087): each config is logged when it is parsed, with the node that sent it and how.
+        [Fact]
+        public async Task GetClusterMap_LogsTheConfigWithTheNode()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
+
+            await clusterNode.GetClusterMap().WaitAsync(Deadline);
+
+            Assert.StartsWith($"Saw config for bucket [default] for the first time, at revision ",
+                Assert.Single(loggerFactory.MessagesOf(nameof(ConfigReceiptLog))));
+            Assert.Contains($"from {OriginHost}:11210 (KV fetch): {{", loggerFactory.MessagesOf(nameof(ConfigReceiptLog))[0]);
+        }
+
+        [Fact]
+        public async Task NotMyVBucket_LogsTheConfigWithTheNode()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            using var clusterNode = CreateClusterNode(context, PoolThatReplies(DataType.Json, body), host: OriginHost);
+
+            using var op = new Get<object> { Key = "key" };
+            await clusterNode.SendAsync(op).WaitAsync(Deadline);
+
+            Assert.Contains($"from {OriginHost}:11210 (not-my-vbucket): {{",
+                Assert.Single(loggerFactory.MessagesOf(nameof(ConfigReceiptLog))));
+        }
+
+        // A DNS SRV rebootstrap can lead to another cluster with lower revisions, so its configs are logged as new.
+        [Fact]
+        public async Task GetClusterMapAndPickNetwork_LogsTheConfigAsTheFirst()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
+            await clusterNode.GetClusterMap().WaitAsync(Deadline);
+
+            await clusterNode.GetClusterMapAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
+
+            Assert.Equal(2, loggerFactory.MessagesOf(nameof(ConfigReceiptLog))
+                .Count(m => m.StartsWith("Saw config for bucket [default] for the first time")));
+        }
+
         [Fact]
         public async Task GetClusterMap_GivesTheConfigOnTheNetworkOfTheSelector()
         {

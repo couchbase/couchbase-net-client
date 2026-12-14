@@ -400,8 +400,16 @@ namespace Couchbase.Core
                 Span = rootSpan,
                 Timeout = timeout ?? _context.ClusterOptions.KvTimeout,
                 NetworkSelector = _context.NetworkSelector,
-                PickNetworkAgain = pickNetworkAgain
+                PickNetworkAgain = pickNetworkAgain,
+                ReceiptLog = _context.ConfigReceiptLog,
+                ConfigBucketName = FixedBucketName
             };
+
+            if (pickNetworkAgain)
+            {
+                // The DNS SRV records can lead to another cluster with lower revisions.
+                _context.ConfigReceiptLog.Forget();
+            }
 
             //This is necessary for compression
             _operationConfigurator.Configure(configOp);
@@ -453,7 +461,8 @@ namespace Couchbase.Core
             BucketConfig config;
             try
             {
-                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector);
+                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector,
+                    _context.ConfigReceiptLog, new ConfigSource(EndPoint.ToString(), ConfigSourceKind.NotMyVBucket));
             }
             catch (Exception e)
             {

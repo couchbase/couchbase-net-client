@@ -19,7 +19,8 @@ internal readonly struct ConfigVersion : IEquatable<ConfigVersion>, IComparable<
     {
         Epoch = epoch;
         Revision = revision;
-        _configVersionToString = $"{Epoch}/{Revision}";
+        // RFC 0087 writes a revision as epoch.rev.
+        _configVersionToString = FormattableString.Invariant($"{Epoch}.{Revision}");
     }
 
     /// <summary>

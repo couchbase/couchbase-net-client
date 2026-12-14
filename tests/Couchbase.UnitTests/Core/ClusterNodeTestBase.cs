@@ -43,7 +43,7 @@ namespace Couchbase.UnitTests.Core
         /// A context with no polling that records each config it publishes.
         /// </summary>
         private protected static ClusterContext CreateContextThatRecordsConfigs(List<BucketConfig> published,
-            string networkResolution = NetworkResolution.Auto)
+            string networkResolution = NetworkResolution.Auto, ILoggerFactory loggerFactory = null)
         {
             var configHandler = new Mock<IConfigHandler>();
             configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
@@ -51,6 +51,11 @@ namespace Couchbase.UnitTests.Core
             options.EnableConfigPolling = false;
             options.NetworkResolution = networkResolution;
             options.AddClusterService(configHandler.Object);
+            if (loggerFactory is not null)
+            {
+                options.WithLogging(loggerFactory);
+            }
+
             return new ClusterContext(null, options);
         }
 

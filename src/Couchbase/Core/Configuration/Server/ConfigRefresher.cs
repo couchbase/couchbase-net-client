@@ -699,7 +699,7 @@ internal abstract partial class ConfigRefresher : IDisposable
     [LoggerMessage(8, LogLevel.Debug, "The config refresher of {name} stopped")]
     private partial void LogLoopExited(Redacted<string> name);
 
-    [LoggerMessage(9, LogLevel.Warning, "Server returned an older config than was pushed for {name}, fetched {fetchedVersion}, pushed {pushedVersion}")]
+    [LoggerMessage(9, LogLevel.Debug, "Server returned an older config than was pushed for {name}, fetched {fetchedVersion}, pushed {pushedVersion}")]
     private partial void LogFetchedConfigOlder(Redacted<string> name, ConfigVersion fetchedVersion, ConfigVersion pushedVersion);
 
     [LoggerMessage(10, LogLevel.Warning, "No live KV node to fetch the config of {name} from")]
