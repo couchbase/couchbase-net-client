@@ -21,7 +21,7 @@ namespace Couchbase.Core.Configuration.Server
         /// Publishes a cluster config. It goes to App Telemetry and to the cluster context, not to the buckets.
         /// </summary>
         /// <param name="config">The cluster config to publish.</param>
-        void PublishClusterConfig(BucketConfig config);
+        void PublishClusterConfig(ClusterConfig config);
 
         /// <summary>
         /// Publishes a bucket config. It goes to App Telemetry, to the cluster context for the cluster capabilities

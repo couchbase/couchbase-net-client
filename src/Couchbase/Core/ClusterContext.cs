@@ -150,7 +150,7 @@ namespace Couchbase.Core
         /// </summary>
         public ICouchbaseServiceProvider ServiceProvider { get; }
 
-        public BucketConfig GlobalConfig => Topology.GlobalConfig;
+        public ClusterConfig GlobalConfig => Topology.GlobalConfig;
 
         internal ConfigBase ClusterCapsConfig => Topology.ClusterCapsConfig;
 
@@ -165,8 +165,6 @@ namespace Couchbase.Core
         /// Handles the config pushes that the server sends on the KV connections of every node.
         /// </summary>
         internal ConfigPushHandler ConfigPushHandler { get; }
-
-        public bool IsGlobal => GlobalConfig != null && GlobalConfig.IsGlobal;
 
         internal bool HasOpenBuckets => !Buckets.IsEmpty;
 
@@ -252,7 +250,7 @@ namespace Couchbase.Core
         /// <summary>
         /// Feeds a cluster config to App Telemetry.
         /// </summary>
-        internal void UpdateAppTelemetryClusterConfig(BucketConfig config) =>
+        internal void UpdateAppTelemetryClusterConfig(ClusterConfig config) =>
             ServiceProvider.GetService<IAppTelemetryCollector>()?.OnClusterConfigUpdated(config);
 
         /// <summary>
@@ -457,7 +455,7 @@ namespace Couchbase.Core
         /// <summary>
         /// Applies a cluster config from the config handler.
         /// </summary>
-        internal async Task ClusterConfigUpdatedAsync(BucketConfig globalConfig)
+        internal async Task ClusterConfigUpdatedAsync(ClusterConfig globalConfig)
         {
 #if DEBUG
             _logger.LogDebug("Global nodes: {nodes}", this.Nodes.Count);

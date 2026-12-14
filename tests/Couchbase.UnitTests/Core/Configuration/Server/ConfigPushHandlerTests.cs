@@ -156,7 +156,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             // Arrange
 
             var clock = new SteppableClock();
-            var published = new List<BucketConfig>();
+            var published = new List<ConfigBase>();
             using var context = CreateContext(clock, published);
             var fetches = new AsyncCounter();
             context.Topology.AddNode(MockKvNode(owner: null, onFetch: fetches.Increment).Object);
@@ -182,11 +182,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             // Arrange
 
             var clock = new SteppableClock();
-            var published = new List<BucketConfig>();
+            var published = new List<ConfigBase>();
             using var context = CreateContext(clock, published);
             var node = MockKvNode(owner: null, onFetch: () => { });
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Config(epoch: 0, rev: 7));
+            node.Setup(x => x.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(ClusterConfig(epoch: 0, rev: 7));
             context.Topology.AddNode(node.Object);
             context.GlobalConfigRefresher.Start();
             await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -305,11 +305,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         /// <summary>
         /// A context with no polling that records each config it publishes.
         /// </summary>
-        private static ClusterContext CreateContext(TimeProvider? clock = null, List<BucketConfig>? published = null)
+        private static ClusterContext CreateContext(TimeProvider? clock = null, List<ConfigBase>? published = null)
         {
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<BucketConfig>()))
-                .Callback<BucketConfig>(config => published?.Add(config));
+            configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<ClusterConfig>()))
+                .Callback<ClusterConfig>(config => published?.Add(config));
             configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback<BucketConfig>(config => published?.Add(config));
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
@@ -344,6 +344,13 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var node = CreateClusterNode(context, new Mock<IConnectionPool>().Object, BucketName);
             node.Owner = bucket;
             return node;
+        }
+
+        private static ClusterConfig ClusterConfig(ulong epoch, ulong rev)
+        {
+            var config = new ClusterConfig { RevEpoch = epoch, Rev = rev };
+            config.OnDeserialized();
+            return config;
         }
 
         private static BucketConfig Config(ulong epoch, ulong rev)

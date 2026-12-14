@@ -410,11 +410,11 @@ public class AllNodesReadersTests
             await client.Bucket.ForceConfigUpdateAsync().WaitAsync(Timeout);
         }
 
-        connected.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+        connected.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
             It.IsAny<CancellationToken>()), Times.Exactly(calls));
         foreach (var node in notConnected)
         {
-            node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+            node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }
     }
@@ -543,9 +543,8 @@ public class AllNodesReadersTests
         var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
         OneBucketClient.Configure(options);
         var context = new ClusterContext(new CancellationTokenSource(), options);
-        context.Topology.GlobalConfig = new BucketConfig
+        context.Topology.GlobalConfig = new ClusterConfig
         {
-            Name = BucketConfig.GlobalBucketName,
             NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210, Capi = 8092 } }]
         };
 
@@ -577,7 +576,7 @@ public class AllNodesReadersTests
         internal OneBucketClient(ClusterContext context, string? hostWithoutFeatures)
         {
             Context = context;
-            context.Topology.GlobalConfig = Config(BucketConfig.GlobalBucketName, withQueryHost: true);
+            context.Topology.GlobalConfig = new ClusterConfig { NodesExt = CreateNodesExt(withQueryHost: true) };
 
             Bucket = new CouchbaseBucket(BucketName,
                 context,
@@ -727,6 +726,13 @@ public class AllNodesReadersTests
 
         private static BucketConfig Config(string name, bool withQueryHost)
         {
+            // A bucket config lists its KV hosts in nodes too, or the KV service of the host is not ready yet.
+            var nodes = withQueryHost ? null : KvHosts.Select(host => new Node { Hostname = $"{host}:8091" }).ToList();
+            return new BucketConfig { Name = name, NodesExt = CreateNodesExt(withQueryHost), Nodes = nodes! };
+        }
+
+        private static List<NodesExt> CreateNodesExt(bool withQueryHost)
+        {
             var nodesExt = KvHosts
                 .Select(host => new NodesExt
                 {
@@ -739,9 +745,7 @@ public class AllNodesReadersTests
                 nodesExt.Add(new NodesExt { Hostname = QueryHost, Services = new Services { N1Ql = 8093 } });
             }
 
-            // A bucket config lists its KV hosts in nodes too, or the KV service of the host is not ready yet.
-            var nodes = withQueryHost ? null : KvHosts.Select(host => new Node { Hostname = $"{host}:8091" }).ToList();
-            return new BucketConfig { Name = name, NodesExt = nodesExt, Nodes = nodes! };
+            return nodesExt;
         }
     }
 }

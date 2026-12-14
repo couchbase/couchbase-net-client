@@ -48,7 +48,7 @@ namespace Couchbase.Core
         /// </summary>
         internal ClusterNodeList Nodes { get; } = new();
 
-        internal BucketConfig GlobalConfig { get; set; }
+        internal ClusterConfig GlobalConfig { get; set; }
 
         /// <summary>
         /// The newest config from any source that carries cluster capabilities. A bucket config is often newer than
@@ -227,7 +227,7 @@ namespace Couchbase.Core
         /// Stores the config of a bootstrap as <see cref="GlobalConfig"/>, <see cref="ClusterCapsConfig"/> and
         /// <see cref="ClusterNodesConfig"/>, in place of any newer one, under the config lock.
         /// </summary>
-        internal async Task StoreBootstrapConfigAsync(BucketConfig config)
+        internal async Task StoreBootstrapConfigAsync(ClusterConfig config)
         {
             // The wait ignores a dispose, as the caller's seed handover handles one and closes the seed.
             await _configMutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -740,7 +740,7 @@ namespace Couchbase.Core
         /// Applies a cluster config from the config handler. It updates the cluster capabilities, then
         /// <see cref="GlobalConfig"/> and the cluster nodes, under the config lock.
         /// </summary>
-        internal async Task ApplyClusterConfigAsync(BucketConfig globalConfig)
+        internal async Task ApplyClusterConfigAsync(ClusterConfig globalConfig)
         {
             ApplyClusterPart(globalConfig);
 
@@ -751,7 +751,9 @@ namespace Couchbase.Core
             {
                 _logger.LogDebug("Got global config revision: {rev}", globalConfig.Rev);
 
-                if (!globalConfig.HasConfigChanges(GlobalConfig))
+                // Compare versions first, so a duplicate skips the compare of the nodes.
+                var current = GlobalConfig;
+                if (current is not null && (!globalConfig.IsNewerThan(current) || globalConfig.Equals(current)))
                 {
                     return;
                 }

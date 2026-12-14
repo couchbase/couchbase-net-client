@@ -529,7 +529,7 @@ namespace Couchbase.Core.IO.Operations
             var offset = Header.BodyOffset;
             var length = Header.TotalLength - offset;
             return length > 0
-                ? ConfigParser.Parse(Data.Slice(offset, length), Header.DataType, originHost, transcoder,
+                ? ConfigParser.ParseBucketConfig(Data.Slice(offset, length), Header.DataType, originHost, transcoder,
                     OperationCompressor, Span, selector)
                 : null;
         }

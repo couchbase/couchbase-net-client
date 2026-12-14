@@ -32,7 +32,7 @@ internal interface IAppTelemetryCollector : IDisposable
     /// <summary>
     /// Updates the App Telemetry endpoints from a cluster config.
     /// </summary>
-    void OnClusterConfigUpdated(BucketConfig config);
+    void OnClusterConfigUpdated(ClusterConfig config);
 
     /// <summary>
     /// Updates the App Telemetry endpoints from a bucket config.

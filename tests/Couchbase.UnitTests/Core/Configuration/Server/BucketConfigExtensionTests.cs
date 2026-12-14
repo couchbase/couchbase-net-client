@@ -1501,7 +1501,7 @@ public class BucketConfigExtensionTests
         var seedEndPoint = new HostEndpointWithPort("nodeB", 11210);
         var seed = new Mock<IClusterNode>();
         seed.Setup(x => x.EndPoint).Returns(seedEndPoint);
-        seed.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        seed.Setup(x => x.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => ClusterQueryConfig(rev: 2, queryPort: 8093));
         nodeFactory.Setup(x => x.CreateAndConnectAsync(seedEndPoint, It.IsAny<CancellationToken>()))
             .ReturnsAsync(seed.Object);
@@ -1523,16 +1523,22 @@ public class BucketConfigExtensionTests
     /// <summary>
     /// The cluster config that matches <see cref="QueryConfig"/>.
     /// </summary>
-    private static BucketConfig ClusterQueryConfig(ulong rev, int queryPort) => AsClusterConfig(QueryConfig(rev, queryPort));
+    private static ClusterConfig ClusterQueryConfig(ulong rev, int queryPort) => AsClusterConfig(QueryConfig(rev, queryPort));
 
     /// <summary>
-    /// Makes a bucket config the cluster config with the same nodes. A cluster config has no vbucket map.
+    /// The cluster config with the version, the nodes and the cluster capabilities of a bucket config.
     /// </summary>
-    private static BucketConfig AsClusterConfig(BucketConfig config)
+    private static ClusterConfig AsClusterConfig(BucketConfig config)
     {
-        config.Name = BucketConfig.GlobalBucketName;
-        config.VBucketServerMap = new VBucketServerMapDto();
-        return config;
+        var clusterConfig = new ClusterConfig
+        {
+            RevEpoch = config.RevEpoch,
+            Rev = config.Rev,
+            NodesExt = config.NodesExt,
+            ClusterCapabilities = config.ClusterCapabilities
+        };
+        clusterConfig.OnDeserialized();
+        return clusterConfig;
     }
 
     private static ClusterNode GetClusterNode(CouchbaseBucket bucket, HostEndpointWithPort endPoint)

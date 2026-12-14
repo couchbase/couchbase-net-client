@@ -327,7 +327,7 @@ namespace Couchbase.UnitTests.Diagnostics
         {
             //arrange
 
-            var config = CreateConfigWithKvNodes();
+            var config = new ClusterConfig { NodesExt = CreateConfig().NodesExt };
             using var context = new ClusterContext(new CancellationTokenSource(),
                 new ClusterOptions().WithPasswordAuthentication("username", "password"));
             context.Topology.GlobalConfig = config;

@@ -303,14 +303,13 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         [Fact]
-        public async Task PublishClusterConfig_ConfigWithNoName_IsProcessed()
+        public async Task PublishClusterConfig_BecomesTheGlobalConfig()
         {
             var sink = new HeldSink();
             using var handler = CreateStartedHandler(sink, out var context);
             handler.SubscribeCluster();
             sink.Release();
-            var config = ClusterConfig(1);
-            config.Name = null;
+            var config = ClusterConfigAt(1);
 
             handler.PublishClusterConfig(config);
             await WaitForWorkerAsync(handler, sink);
@@ -325,7 +324,7 @@ namespace Couchbase.UnitTests.Core.Configuration
             using var handler = CreateStartedHandler(sink, out var context);
             handler.SubscribeCluster();
             sink.Release();
-            var clusterConfig = ClusterConfig(1);
+            var clusterConfig = ClusterConfigAt(1);
             var bucketConfig = Config("a", 1);
 
             handler.PublishClusterConfig(clusterConfig);
@@ -347,7 +346,7 @@ namespace Couchbase.UnitTests.Core.Configuration
             handler.PublishBucketConfig(held);
             Assert.Same(held, await sink.NextAsync());
 
-            var clusterConfig = ClusterConfig(5);
+            var clusterConfig = ClusterConfigAt(5);
             var bucketNamedCluster = Config("CLUSTER", 6);
             handler.PublishClusterConfig(clusterConfig);
             handler.PublishBucketConfig(bucketNamedCluster);
@@ -365,12 +364,12 @@ namespace Couchbase.UnitTests.Core.Configuration
             using var handler = CreateStartedHandler(sink, out var context);
             sink.Release();
 
-            handler.PublishClusterConfig(ClusterConfig(1));
+            handler.PublishClusterConfig(ClusterConfigAt(1));
             await WaitForWorkerAsync(handler, sink);
             Assert.Null(context.GlobalConfig);
 
             handler.SubscribeCluster();
-            var after = ClusterConfig(2);
+            var after = ClusterConfigAt(2);
             handler.PublishClusterConfig(after);
             await WaitForWorkerAsync(handler, sink);
             Assert.Same(after, context.GlobalConfig);
@@ -383,7 +382,7 @@ namespace Couchbase.UnitTests.Core.Configuration
             using var handler = CreateStartedHandler(sink, out var context);
             handler.SubscribeCluster();
             sink.Release();
-            var clusterConfig = ClusterConfig(1);
+            var clusterConfig = ClusterConfigAt(1);
             handler.PublishClusterConfig(clusterConfig);
             await WaitForWorkerAsync(handler, sink);
 
@@ -409,7 +408,7 @@ namespace Couchbase.UnitTests.Core.Configuration
 
             // With a newer node view, the context stores a cluster config with no node change. The configs of these
             // tests then need no node list.
-            context.Topology.UpdateClusterNodesConfig(ClusterConfig(1000));
+            context.Topology.UpdateClusterNodesConfig(ClusterConfigAt(1000));
             var handler = new ConfigHandler(context, listenerFactory.Object, new Mock<ILogger<ConfigHandler>>().Object);
             handler.Start();
             handler.Subscribe(sink);
@@ -428,9 +427,9 @@ namespace Couchbase.UnitTests.Core.Configuration
 
         private static BucketConfig Config(string name, ulong rev) => new() { Name = name, Rev = rev };
 
-        private static BucketConfig ClusterConfig(ulong rev)
+        private static ClusterConfig ClusterConfigAt(ulong rev)
         {
-            var config = new BucketConfig { Rev = rev };
+            var config = new ClusterConfig { Rev = rev };
             config.OnDeserialized();
             return config;
         }

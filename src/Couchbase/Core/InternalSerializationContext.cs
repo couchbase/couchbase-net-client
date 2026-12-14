@@ -18,6 +18,7 @@ namespace Couchbase.Core
     /// </summary>
     [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = false)]
     [JsonSerializable(typeof(BucketConfig))]
+    [JsonSerializable(typeof(ClusterConfig))]
     [JsonSerializable(typeof(ErrorMapDto))]
     [JsonSerializable(typeof(Hello.HelloKey))]
     [JsonSerializable(typeof(Manifest))]

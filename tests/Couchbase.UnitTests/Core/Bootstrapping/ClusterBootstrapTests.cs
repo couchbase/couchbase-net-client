@@ -104,7 +104,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         {
             const string privateEndpoint = "private-endpoint.ui0cn1dkh45zmrb.cloud.couchbase.com";
             var config = ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
             ClusterContext context = null;
             var seed = SeedNode(new HostEndpointWithPort(privateEndpoint, 11207), config, () => context);
             var created = new List<IClusterNode>();
@@ -157,7 +157,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var seed = new Mock<IClusterNode>();
             seed.SetupAllProperties();
             seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort("localhost", DockerKvPort(0)));
-            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            seed.Setup(node => node.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new SocketException((int)SocketError.ConnectionReset));
             using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
                 DockerOptions(NodeFactory([], seed.Object)));
@@ -286,7 +286,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Same(config, context.GlobalConfig);
             Assert.Equal(NetworkResolution.External, context.GlobalConfig.NetworkResolution);
             first.Verify(node => node.Dispose(), Times.Once);
-            second.Verify(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+            second.Verify(node => node.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -332,7 +332,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var seed = new Mock<IClusterNode>();
             seed.SetupAllProperties();
             seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort(PlainHost(0), 11210));
-            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            seed.Setup(node => node.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
                     context.Dispose();
@@ -372,7 +372,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var seed = new Mock<IClusterNode>();
             seed.SetupAllProperties();
             seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort("localhost", DockerKvPort(0)));
-            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            seed.Setup(node => node.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new CouchbaseException(new KeyValueErrorContext { Status = ResponseStatus.BucketNotConnected }));
             using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
                 DockerOptions(NodeFactory(new List<IClusterNode>(), seed.Object)));
@@ -394,7 +394,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var seed = new Mock<IClusterNode>();
             seed.SetupAllProperties();
             seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort("localhost", DockerKvPort(0)));
-            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            seed.Setup(node => node.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => clusterConfig);
             var created = new List<IClusterNode>();
             using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
@@ -436,12 +436,10 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                 .Throws(new AuthenticationFailureException());
 
             var config = ResourceHelper.ReadResource(@"Documents\Configs\cluster-level-config-rev69.json",
-                InternalSerializationContext.Default.BucketConfig);
-
-            config.VBucketServerMap = new Couchbase.Core.Sharding.VBucketServerMapDto();
+                InternalSerializationContext.Default.ClusterConfig);
 
             var mockClusterNode = new Mock<IClusterNode>();
-            mockClusterNode.Setup(cn => cn.GetClusterMap(null, null, It.IsAny<CancellationToken>())).Returns(Task.FromResult(config));
+            mockClusterNode.Setup(cn => cn.GetClusterConfig(null, null, It.IsAny<CancellationToken>())).Returns(Task.FromResult(config));
 
             mockNodeFactory.Setup(cnf => cnf.CreateAndConnectAsync(new HostEndpointWithPort("localhost2", 11210), It.IsAny<CancellationToken>()))
                .Returns(Task.FromResult(mockClusterNode.Object));

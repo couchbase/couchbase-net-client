@@ -91,7 +91,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
         Enable();
     }
 
-    public void OnClusterConfigUpdated(BucketConfig config)
+    public void OnClusterConfigUpdated(ClusterConfig config)
     {
         if (!_enabledInOptions || _endpoint is not null) return;
 
@@ -157,7 +157,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
     /// Builds the entry of a config newer than <paramref name="current"/>, the entry tracked for the same config.
     /// Returns false when the config changes nothing.
     /// </summary>
-    private bool TryTrackLocked(TrackedConfig? current, BucketConfig config, out TrackedConfig tracked)
+    private bool TryTrackLocked(TrackedConfig? current, ConfigBase config, out TrackedConfig tracked)
     {
         // Polling republishes the same revision from every node, so skip those before building URIs. A rebootstrap
         // can map the same revision on another network, which changes the URIs.

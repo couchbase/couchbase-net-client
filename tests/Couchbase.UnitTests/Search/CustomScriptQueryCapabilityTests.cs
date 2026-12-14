@@ -111,7 +111,7 @@ namespace Couchbase.UnitTests.Search
                     It.IsAny<VectorSearch>(), It.IsAny<IScope>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(searchResult.Object);
             using var cluster = CreateCluster(searchClient.Object, "vectorSearch");
-            var bucketConfig = CreateConfig(1, "vectorSearch", "udfQuery");
+            var bucketConfig = CreateConfig<BucketConfig>(1, "vectorSearch", "udfQuery");
             bucketConfig.Name = "default";
 
             cluster.Context.BucketConfigUpdated(bucketConfig);
@@ -142,14 +142,15 @@ namespace Couchbase.UnitTests.Search
                 LazySearchClient = LazyServiceShimFactory.Create(searchClient)
             };
             // Bootstrap sets both.
-            cluster.Context.Topology.GlobalConfig = CreateConfig(0, searchCapabilities);
+            cluster.Context.Topology.GlobalConfig = CreateConfig<ClusterConfig>(0, searchCapabilities);
             cluster.Context.Topology.UpdateClusterCapsConfig(cluster.Context.GlobalConfig);
             return cluster;
         }
 
-        private static BucketConfig CreateConfig(ulong rev, params string[] searchCapabilities)
+        private static TConfig CreateConfig<TConfig>(ulong rev, params string[] searchCapabilities)
+            where TConfig : ConfigBase, new()
         {
-            var config = new BucketConfig
+            var config = new TConfig
             {
                 Rev = rev,
                 ClusterCapabilities = new Dictionary<string, IEnumerable<string>>

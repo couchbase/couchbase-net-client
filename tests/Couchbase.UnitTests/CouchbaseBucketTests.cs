@@ -104,13 +104,13 @@ namespace Couchbase.UnitTests
             node.SetupGet(x => x.HasKv).Returns(true);
             node.SetupGet(x => x.KeyEndPoints).Returns(new List<HostEndpointWithPort>());
             node.SetupGet(x => x.ConnectionPool).Returns(new Mock<IConnectionPool>().Object);
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new TemporaryFailureException());
             bucket.Nodes.Add(node.Object);
 
             await bucket.ForceConfigUpdateAsync();
 
-            node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()));
+            node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()));
         }
 
         private static CouchbaseBucket CreateBucket() => CreateBucket(new BucketConfig());

@@ -475,7 +475,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var clusterOptions = new ClusterOptions().WithConnectionString("couchbase://UNIT_TEST_NO_SUCH_HOST").WithPasswordAuthentication("username", "password");
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-management.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
             var clusterContext = new ClusterContext(new CancellationTokenSource(), new ClusterOptions().WithPasswordAuthentication("username", "password"));
             clusterContext.Topology.GlobalConfig = config;
             Assert.Contains(config.NodesExt, n => n.Services.Mgmt == 0

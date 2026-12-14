@@ -61,9 +61,12 @@ namespace Couchbase.UnitTests.Core
             node.SetupGet(x => x.HasKv).Returns(true);
             node.SetupGet(x => x.KeyEndPoints).Returns(new List<HostEndpointWithPort>());
             node.SetupProperty(x => x.Owner, owner);
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .Callback(onFetch)
                 .ReturnsAsync((BucketConfig)null);
+            node.Setup(x => x.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Callback(onFetch)
+                .ReturnsAsync((ClusterConfig)null);
             return node;
         }
 

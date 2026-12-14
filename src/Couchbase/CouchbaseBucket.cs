@@ -184,7 +184,7 @@ namespace Couchbase
             {
                 try
                 {
-                    var config = await configNode.GetClusterMap(CurrentConfig?.ConfigVersion).ConfigureAwait(false);
+                    var config = await configNode.GetBucketConfig(CurrentConfig?.ConfigVersion).ConfigureAwait(false);
                     Context.PublishConfig(config);
                 }
                 catch (Exception ex)

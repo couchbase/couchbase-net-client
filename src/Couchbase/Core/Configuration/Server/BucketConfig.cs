@@ -190,11 +190,9 @@ namespace Couchbase.Core.Configuration.Server
             }
             else
             {
-                // A cluster config has no nodes list, and each of its nodesExt entries keeps its KV ports.
-                var kv = IsGlobal ? NodeAdapterKv.Keep : NodeAdapterKv.Default;
                 foreach (var nodeExt in nodesExt)
                 {
-                    AddIfResolved(nodeAdapters, null, nodeExt, this, kv);
+                    AddIfResolved(nodeAdapters, null, nodeExt, this, NodeAdapterKv.Default);
                 }
             }
 

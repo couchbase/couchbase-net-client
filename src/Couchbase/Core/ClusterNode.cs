@@ -379,29 +379,36 @@ namespace Couchbase.Core
             return manifestOp.GetValue();
         }
 
-        public Task<BucketConfig> GetClusterMap(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
-            CancellationToken cancellationToken = default) =>
-            FetchClusterMapAsync(latestVersionOnClient, timeout, pickNetworkAgain: false, cancellationToken);
+        /// <inheritdoc />
+        public Task<ClusterConfig> GetClusterConfig(ConfigVersion? latestVersionOnClient = default,
+            TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
+            FetchConfigAsync(new ClusterConfigOperation { NetworkSelector = _context.NetworkSelector },
+                latestVersionOnClient, timeout, cancellationToken);
 
         /// <inheritdoc />
-        public Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken) =>
-            FetchClusterMapAsync(latestVersionOnClient: null, timeout: null, pickNetworkAgain: true, cancellationToken);
+        public Task<ClusterConfig> GetClusterConfigAndPickNetwork(CancellationToken cancellationToken) =>
+            FetchConfigAsync(
+                new ClusterConfigOperation { NetworkSelector = _context.NetworkSelector, PickNetworkAgain = true },
+                latestVersionOnClient: null, timeout: null, cancellationToken);
 
-        private async Task<BucketConfig> FetchClusterMapAsync(ConfigVersion? latestVersionOnClient, TimeSpan? timeout,
-            bool pickNetworkAgain, CancellationToken cancellationToken)
+        /// <inheritdoc />
+        public Task<BucketConfig> GetBucketConfig(ConfigVersion? latestVersionOnClient = default,
+            TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
+            FetchConfigAsync(new BucketConfigOperation { NetworkSelector = _context.NetworkSelector },
+                latestVersionOnClient, timeout, cancellationToken);
+
+        private async Task<TConfig> FetchConfigAsync<TConfig>(ConfigOperation<TConfig> configOp,
+            ConfigVersion? latestVersionOnClient, TimeSpan? timeout, CancellationToken cancellationToken)
+            where TConfig : ConfigBase
         {
             // TODO: we should address implicit usage of default cancellation token.
             using var rootSpan = _tracer.KvRootSpan(OuterRequestSpans.ServiceSpan.Internal.GetClusterMap);
-            using var configOp = new Config
-            {
-                OperationBuilderPool = _operationBuilderPool,
-                Opaque = SequenceGenerator.GetNext(),
-                EndPoint = EndPoint,
-                Span = rootSpan,
-                Timeout = timeout ?? _context.ClusterOptions.KvTimeout,
-                NetworkSelector = _context.NetworkSelector,
-                PickNetworkAgain = pickNetworkAgain
-            };
+            using var ownedOp = configOp;
+            configOp.OperationBuilderPool = _operationBuilderPool;
+            configOp.Opaque = SequenceGenerator.GetNext();
+            configOp.EndPoint = EndPoint;
+            configOp.Span = rootSpan;
+            configOp.Timeout = timeout ?? _context.ClusterOptions.KvTimeout;
 
             //This is necessary for compression
             _operationConfigurator.Configure(configOp);

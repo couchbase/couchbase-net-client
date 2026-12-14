@@ -144,7 +144,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                 {
                                     if (config != string.Empty)
                                     {
-                                        var bucketConfig = ConfigParser.Parse(config, node.EndPoint.Host,
+                                        var bucketConfig = ConfigParser.ParseBucketConfig(config, node.EndPoint.Host,
                                             _networkSelector);
                                         if (bucketConfig is not null)
                                         {

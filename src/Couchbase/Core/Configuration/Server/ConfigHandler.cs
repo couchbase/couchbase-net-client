@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Threading.Tasks.Dataflow;
@@ -28,7 +29,7 @@ namespace Couchbase.Core.Configuration.Server
 
         // One cluster config and one config per bucket until the worker takes it. A newer config replaces it and keeps
         // its place. Both are guarded by the lock on _pendingBucketConfigs.
-        private BucketConfig? _pendingClusterConfig;
+        private ClusterConfig? _pendingClusterConfig;
         private readonly Dictionary<string, BucketConfig> _pendingBucketConfigs = new();
 
         private readonly CancellationTokenSource _tokenSource = new();
@@ -90,7 +91,7 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        private BucketConfig TakePendingClusterConfig()
+        private ClusterConfig TakePendingClusterConfig()
         {
             lock (_pendingBucketConfigs)
             {
@@ -110,7 +111,7 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        private async Task ProcessClusterConfigAsync(BucketConfig config)
+        private async Task ProcessClusterConfigAsync(ClusterConfig config)
         {
             try
             {
@@ -163,9 +164,17 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        public void PublishClusterConfig(BucketConfig config)
+        public void PublishClusterConfig(ClusterConfig config)
         {
-            var configQueue = GetQueueForPublish(config);
+            //A null config should not make it to the processor
+            if (config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
+
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                LogPublishing(config, InternalSerializationContext.Default.ClusterConfig);
+            }
+
+            var configQueue = GetQueueForPublish();
             lock (_pendingBucketConfigs)
             {
                 if (_pendingClusterConfig is { } pending)
@@ -189,7 +198,15 @@ namespace Couchbase.Core.Configuration.Server
 
         public void PublishBucketConfig(BucketConfig config)
         {
-            var configQueue = GetQueueForPublish(config);
+            //A null config should not make it to the processor
+            if (config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
+
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                LogPublishing(config, InternalSerializationContext.Default.BucketConfig);
+            }
+
+            var configQueue = GetQueueForPublish();
             var name = config.Name;
             lock (_pendingBucketConfigs)
             {
@@ -213,29 +230,10 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// The checks that both publish entries make. Returns the queue, or throws when the handler is stopped.
+        /// Returns the queue, or throws when the handler is stopped.
         /// </summary>
-        private ActionBlock<string?> GetQueueForPublish(BucketConfig config)
+        private ActionBlock<string?> GetQueueForPublish()
         {
-            //A null config should not make it to the processor
-            if(config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
-
-            // Trace only: this runs for every config a not-my-vbucket reply carries, before the newer check, and
-            // serializing it is costly during a rebalance.
-            if (_logger.IsEnabled(LogLevel.Trace))
-            {
-                try
-                {
-                    _logger.LogTrace(LoggingEvents.ConfigEvent, "Publishing config {config}",
-                        _redactor.SystemData(
-                            JsonSerializer.Serialize(config, InternalSerializationContext.Default.BucketConfig)));
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to serialize config");
-                }
-            }
-
             var configQueue = _configQueue;
             if (configQueue?.Completion.IsCompleted ?? true)
             {
@@ -243,6 +241,21 @@ namespace Couchbase.Core.Configuration.Server
             }
 
             return configQueue;
+        }
+
+        // Trace only: this runs for every config a not-my-vbucket reply carries, before the newer check, and
+        // serializing it is costly during a rebalance.
+        private void LogPublishing<TConfig>(TConfig config, JsonTypeInfo<TConfig> typeInfo) where TConfig : ConfigBase
+        {
+            try
+            {
+                _logger.LogTrace(LoggingEvents.ConfigEvent, "Publishing config {config}",
+                    _redactor.SystemData(JsonSerializer.Serialize(config, typeInfo)));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to serialize config");
+            }
         }
 
         public void SubscribeCluster() => _clusterSubscribed = true;

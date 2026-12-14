@@ -464,7 +464,7 @@ namespace Couchbase
                             }
                         }
 
-                        if (!_context.IsGlobal)
+                        if (_context.GlobalConfig is null)
                             throw new NotSupportedException(
                                 "Cluster level WaitUntilReady is only supported by Couchbase Server 6.5 or greater. " +
                                 "If you think this exception is caused by another error, please check your SDK logs for detail.");

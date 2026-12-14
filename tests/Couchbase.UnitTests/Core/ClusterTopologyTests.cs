@@ -180,7 +180,7 @@ namespace Couchbase.UnitTests.Core
                 Times.Exactly(2));
 
             // Hosts 1 and 3 have an external address and host 2 has none, mapped on the external network.
-            BucketConfig ThreeNodeExternalConfig(ulong rev)
+            ClusterConfig ThreeNodeExternalConfig(ulong rev)
             {
                 var config = CreateGlobalConfig(rev, vectorSearch: false, GlobalHost1, GlobalHost2);
                 config.NodesExt.Add(new NodesExt { Hostname = GlobalHost3, Services = new Services { Kv = 11210 } });
@@ -195,7 +195,7 @@ namespace Couchbase.UnitTests.Core
             nodeFactory.Setup(f => f.CreateClusterNode(new HostEndpointWithPort(host, 11210), It.IsAny<NodeAdapter>()))
                 .Returns(CreateGlobalNode(host));
 
-        private static void SetExternalAddress(BucketConfig config, string host, string externalHost)
+        private static void SetExternalAddress(ConfigBase config, string host, string externalHost)
         {
             config.NodesExt.Single(nodeExt => nodeExt.Hostname == host).AlternateAddresses =
                 new Dictionary<string, ExternalAddressesConfig>
@@ -204,7 +204,7 @@ namespace Couchbase.UnitTests.Core
                 };
         }
 
-        private static void AddExternalAddress(BucketConfig config, string host)
+        private static void AddExternalAddress(ConfigBase config, string host)
         {
             // Same host as the internal address, so the existing node is still found by host name.
             config.NodesExt.Single(nodeExt => nodeExt.Hostname == host).AlternateAddresses =
@@ -214,19 +214,16 @@ namespace Couchbase.UnitTests.Core
                 };
         }
 
-        private static BucketConfig CreateGlobalConfig(ulong rev, bool vectorSearch, params string[] hosts) =>
+        private static ClusterConfig CreateGlobalConfig(ulong rev, bool vectorSearch, params string[] hosts) =>
             CreateGlobalConfig(revEpoch: 0, rev, vectorSearch, hosts);
 
-        private static BucketConfig CreateGlobalConfig(ulong revEpoch, ulong rev, bool vectorSearch, params string[] hosts)
+        private static ClusterConfig CreateGlobalConfig(ulong revEpoch, ulong rev, bool vectorSearch, params string[] hosts)
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\cluster-level-config-rev69.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
 
             config.RevEpoch = revEpoch;
             config.Rev = rev;
-            config.Name = BucketConfig.GlobalBucketName;
-            // Real global configs omit the vBucket map, and the fixture sets it to null.
-            config.VBucketServerMap = new VBucketServerMapDto();
             config.NodesExt = config.NodesExt.Where(nodeExt => hosts.Contains(nodeExt.Hostname)).ToList();
 
             var caps = new Dictionary<string, IEnumerable<string>>
@@ -243,7 +240,7 @@ namespace Couchbase.UnitTests.Core
             return config;
         }
 
-        private static ClusterContext CreateContextWithGlobalConfig(BucketConfig globalConfig,
+        private static ClusterContext CreateContextWithGlobalConfig(ClusterConfig globalConfig,
             string networkResolution = NetworkResolution.Auto, IClusterNodeFactory nodeFactory = null)
         {
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
@@ -488,9 +485,8 @@ namespace Couchbase.UnitTests.Core
 
             for (ulong rev = 1; rev <= 2; rev++)
             {
-                var bucketConfig = DockerConfig(rev, DockerNode(0, kv: true), DockerNode(1, kv: true),
+                var bucketConfig = BucketDockerConfig(rev, DockerNode(0, kv: true), DockerNode(1, kv: true),
                     DockerNode(2, query: true), DockerNode(3, search: true));
-                bucketConfig.Name = "default";
                 await AssertCompleted(context.ProcessClusterMapAsync(bucket, bucketConfig));
             }
 
@@ -509,7 +505,7 @@ namespace Couchbase.UnitTests.Core
                 .WithPasswordAuthentication("username", "password");
             options.AddClusterService(NodeFactory(created));
             using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
-            var nodes = AddGlobalNodes(context, ClusterRunConfig(1, BucketConfig.GlobalBucketName));
+            var nodes = AddGlobalNodes(context, DockerConfig(1, ClusterRunNodes()));
             Assert.Equal(new[] { 12000, 12002, 0, 0 }, nodes.Select(node => node.EndPoint.Port));
             var query = nodes[2];
             var search = nodes[3];
@@ -517,7 +513,7 @@ namespace Couchbase.UnitTests.Core
 
             for (ulong rev = 1; rev <= 2; rev++)
             {
-                await AssertCompleted(context.ProcessClusterMapAsync(bucket, ClusterRunConfig(rev, "default")));
+                await AssertCompleted(context.ProcessClusterMapAsync(bucket, ClusterRunBucketConfig(rev)));
             }
 
             Assert.Empty(created);
@@ -532,15 +528,19 @@ namespace Couchbase.UnitTests.Core
         /// <summary>
         /// Two K/V nodes, a query node and a search node, all on 127.0.0.1 with their own ports.
         /// </summary>
-        private static BucketConfig ClusterRunConfig(ulong rev, string name)
+        private static NodesExt[] ClusterRunNodes() =>
+        [
+            ClusterRunNode(0, kv: true), ClusterRunNode(1, kv: true),
+            ClusterRunNode(2, query: true), ClusterRunNode(3, search: true)
+        ];
+
+        /// <summary>
+        /// The config of the bucket "default" on the nodes of <see cref="ClusterRunNodes"/>.
+        /// </summary>
+        private static BucketConfig ClusterRunBucketConfig(ulong rev)
         {
-            NodesExt[] nodes =
-            [
-                ClusterRunNode(0, kv: true), ClusterRunNode(1, kv: true),
-                ClusterRunNode(2, query: true), ClusterRunNode(3, search: true)
-            ];
-            var config = DockerConfig(rev, nodes);
-            config.Name = name;
+            var nodes = ClusterRunNodes();
+            var config = BucketDockerConfig(rev, nodes);
 
             // With no alternate address, a bucket map node keeps its K/V port only if nodes lists it.
             config.Nodes = nodes.Where(node => node.Services.Kv > 0)

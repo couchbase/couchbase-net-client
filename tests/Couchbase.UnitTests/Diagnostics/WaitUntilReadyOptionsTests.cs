@@ -79,7 +79,7 @@ namespace Couchbase.UnitTests.Diagnostics
 
             var options = new WaitUntilReadyOptions();
             var clusterContext = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
-            clusterContext.Topology.GlobalConfig = new BucketConfig();
+            clusterContext.Topology.GlobalConfig = new ClusterConfig();
 
             //act
             var serviceTypes = options.EffectiveServiceTypes(clusterContext).ToList();
@@ -161,12 +161,17 @@ namespace Couchbase.UnitTests.Diagnostics
                 throw new NotImplementedException();
             }
 
-            public Task<BucketConfig> GetClusterMap(ConfigVersion? configVersion = default, TimeSpan? timeout = default, CancellationToken cancellationToken = default)
+            public Task<ClusterConfig> GetClusterConfig(ConfigVersion? configVersion = default, TimeSpan? timeout = default, CancellationToken cancellationToken = default)
             {
                 throw new NotImplementedException();
             }
 
-            public Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken)
+            public Task<BucketConfig> GetBucketConfig(ConfigVersion? configVersion = default, TimeSpan? timeout = default, CancellationToken cancellationToken = default)
+            {
+                throw new NotImplementedException();
+            }
+
+            public Task<ClusterConfig> GetClusterConfigAndPickNetwork(CancellationToken cancellationToken)
             {
                 throw new NotImplementedException();
             }

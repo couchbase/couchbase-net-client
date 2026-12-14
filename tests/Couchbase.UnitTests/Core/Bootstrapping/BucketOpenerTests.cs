@@ -97,7 +97,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
         /// <summary>
         /// Cancellation is cooperative, and several of the awaits inside
-        /// CreateAndBootStrapBucketAsync (the node connect, GetClusterMap, BootstrapAsync) don't
+        /// CreateAndBootStrapBucketAsync (the node connect, GetBucketConfig, BootstrapAsync) don't
         /// observe the token Dispose() cancels. So a bootstrap can still complete successfully after
         /// Dispose() has already drained Buckets - without a guard, GetOrCreateBucketAsync would
         /// hand back a "successfully bootstrapped" bucket owned by an already-disposed context, and
@@ -116,7 +116,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var mockNode = new Mock<IClusterNode>();
             mockNode.SetupGet(n => n.EndPoint).Returns(endpoint);
             mockNode.SetupGet(n => n.KeyEndPoints).Returns([endpoint]);
-            mockNode.Setup(n => n.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
+            mockNode.Setup(n => n.GetBucketConfig(null, null, It.IsAny<CancellationToken>()))
                 .Returns(Task.FromResult(config));
             var nodeFactoryMock = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             SetupSeedOrBucketNode(nodeFactoryMock, endpoint, (_, _, _) => Task.FromResult(mockNode.Object));
@@ -182,7 +182,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var mockNode1 = new Mock<IClusterNode>();
             mockNode1.SetupGet(n => n.EndPoint).Returns(endpoint1);
             mockNode1.SetupGet(n => n.KeyEndPoints).Returns([endpoint1]);
-            mockNode1.Setup(n => n.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
+            mockNode1.Setup(n => n.GetBucketConfig(null, null, It.IsAny<CancellationToken>()))
                 .Returns(Task.FromResult(config));
 
             // The gate lets BootstrapAsync fail after Dispose() has run.
@@ -410,8 +410,12 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         {
             var clock = new SteppableClock();
             using var fixture = new BucketOpenFixture(clock, "node1");
-            var globalConfig = OneNodeBucketConfig("node1", map: false);
-            globalConfig.Name = BucketConfig.GlobalBucketName;
+            var globalConfig = new ClusterConfig
+            {
+                Rev = 1,
+                NodesExt = [new NodesExt { Hostname = "node1", Services = new Services { Kv = 11210 } }]
+            };
+            globalConfig.OnDeserialized();
             fixture.Context.Topology.GlobalConfig = globalConfig;
             var view = OneNodeBucketConfig("node2", map: true);
             view.Rev = 5;
@@ -1285,13 +1289,13 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                 node.Setup(x => x.BucketName).Returns(() => node.Object.Owner?.Name);
                 if (httpStreaming)
                 {
-                    node.Setup(x => x.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
+                    node.Setup(x => x.GetBucketConfig(null, null, It.IsAny<CancellationToken>()))
                         .ThrowsAsync(new DocumentNotFoundException());
                     SetupHttpConfig(host, fetch);
                 }
                 else
                 {
-                    node.Setup(x => x.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
+                    node.Setup(x => x.GetBucketConfig(null, null, It.IsAny<CancellationToken>()))
                         .Returns(() => Task.FromResult(fetch()));
                 }
 
