@@ -1623,7 +1623,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         Action<BucketConfig> onPublish, out Mock<IClusterNode> node, ILogger<CouchbaseBucket>? bucketLogger = null)
     {
         var configHandler = new Mock<IConfigHandler>();
-        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback(onPublish);
+        configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>())).Callback(onPublish);
         var options = new ClusterOptions().WithConnectionString("couchbase://node-0:11210")
             .WithPasswordAuthentication("username", "password")
             .WithLogging(new TestOutputLoggerFactory(outputHelper));
@@ -1747,7 +1747,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         Action doNothing = () => { };
         var mockCluster = new Mock<ICluster>(MockBehavior.Strict);
         var mockConfigHandler = new Mock<IConfigHandler>(MockBehavior.Strict);
-        mockConfigHandler.Setup(ch => ch.Publish(It.IsAny<BucketConfig>())).Callback(onPublish);
+        mockConfigHandler.Setup(ch => ch.PublishBucketConfig(It.IsAny<BucketConfig>())).Callback(onPublish);
         mockConfigHandler.Setup(ch => ch.Subscribe(It.IsAny<IConfigUpdateEventSink>())).Callback(doNothing);
         mockConfigHandler.Setup(ch => ch.StartHttpStreaming(It.IsAny<string?>())).Callback(onStartHttpStreaming);
         mockConfigHandler.Setup(ch => ch.Dispose()); // the tests dispose the ClusterContext

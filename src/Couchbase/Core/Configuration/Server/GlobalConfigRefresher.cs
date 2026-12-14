@@ -31,7 +31,7 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher
     {
         // A node with no bucket selected returns the cluster config with no name.
         config.Name ??= BucketConfig.GlobalBucketName;
-        base.Publish(config);
+        ConfigHandler.PublishClusterConfig(config);
     }
 
     // With a bucket open only the bucket refreshers start the rebootstrap, as it also reloads the config of every
@@ -44,7 +44,7 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher
         }
     }
 
-    // With no config over KV, the cluster and every bucket switch to HTTP streaming.
+    // With no config over KV, every bucket switches to HTTP streaming. The cluster config has no stream of its own.
     protected override void StartHttpStreaming() => ConfigHandler.StartHttpStreaming();
 }
 

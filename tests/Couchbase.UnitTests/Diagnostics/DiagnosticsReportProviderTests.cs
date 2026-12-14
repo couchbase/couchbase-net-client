@@ -164,7 +164,7 @@ namespace Couchbase.UnitTests.Diagnostics
 
             //act
 
-            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null,
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null, bucketName: null,
                 new PingOptions { ServiceTypesValue = new[] { ServiceType.Query } });
 
             //assert
@@ -200,7 +200,7 @@ namespace Couchbase.UnitTests.Diagnostics
 
             //act
 
-            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null,
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null, bucketName: null,
                 new PingOptions { ServiceTypesValue = new[] { ServiceType.Query } });
 
             //assert

@@ -51,6 +51,8 @@ internal sealed class BucketConfigRefresher : ConfigRefresher
         }
     }
 
+    protected override void Publish(BucketConfig config) => ConfigHandler.PublishBucketConfig(config);
+
     protected override void StartHttpStreaming() => ConfigHandler.StartHttpStreaming(Name);
 }
 

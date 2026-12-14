@@ -125,7 +125,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = CreateContext(out var configHandler);
         context.ClusterOptions.ConfigPollInterval = pollInterval;
         var published = new List<BucketConfig>();
-        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback((BucketConfig c) => published.Add(c));
+        configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<BucketConfig>())).Callback((BucketConfig c) => published.Add(c));
 
         var clusterNodes = new[] { AddNode(context, "host1", owner: null), AddNode(context, "host2", owner: null) };
         foreach (var clusterNode in clusterNodes)
@@ -232,7 +232,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         var published = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var context = CreateContext(out var configHandler);
         configHandler.Setup(x => x.StartHttpStreaming(It.IsAny<string?>())).Callback(() => streaming.Increment());
-        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback((BucketConfig c) => published.TrySetResult(c));
+        configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<BucketConfig>())).Callback((BucketConfig c) => published.TrySetResult(c));
         var refusing = AddNode(context, "host1", owner: null);
         refusing.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DocumentNotFoundException());
@@ -350,7 +350,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         });
         var published = new List<ConfigVersion>();
         var publishes = new AsyncCounter();
-        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
+        configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
         {
             published.Add(config.ConfigVersion);
             publishes.Increment();
@@ -460,7 +460,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = CreateContext(out var configHandler, options => options.EnableConfigPolling = false);
         var published = new List<ConfigVersion>();
         var publishes = new AsyncCounter();
-        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
+        configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
         {
             published.Add(config.ConfigVersion);
             publishes.Increment();
@@ -523,7 +523,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         context.ClusterOptions.ConfigPollInterval = pollInterval;
         var published = new List<ConfigVersion>();
         var publishes = new AsyncCounter();
-        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
+        configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<BucketConfig>())).Callback((BucketConfig config) =>
         {
             published.Add(config.ConfigVersion);
             publishes.Increment();
@@ -769,7 +769,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(1, fetches.Count);
-        configHandler.Verify(x => x.Publish(It.IsAny<BucketConfig>()), Times.Never);
+        configHandler.Verify(x => x.PublishClusterConfig(It.IsAny<BucketConfig>()), Times.Never);
         Assert.Equal(0, dnsLookups.Count);
     }
 
@@ -816,7 +816,7 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
         Assert.Equal(nodes.Length * (ConfigRefresher.MaxNullConfigRetries + 1), fetches.Count);
-        configHandler.Verify(x => x.Publish(It.IsAny<BucketConfig>()), Times.Never);
+        configHandler.Verify(x => x.PublishClusterConfig(It.IsAny<BucketConfig>()), Times.Never);
         Assert.Equal(0, dnsLookups.Count);
     }
 

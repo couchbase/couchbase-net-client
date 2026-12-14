@@ -1190,7 +1190,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 15, queryPort: 8093);
         await bucket.ConfigUpdatedAsync(incoming).WaitAsync(Deadline);
@@ -1205,7 +1205,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 15, queryPort: 8093);
         incoming.IgnoreRev = true;
@@ -1221,7 +1221,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 21, queryPort: 8093);
         await bucket.ConfigUpdatedAsync(incoming).WaitAsync(Deadline);
@@ -1238,7 +1238,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 20, queryPort: 8093);
         await bucket.ConfigUpdatedAsync(incoming).WaitAsync(Deadline);
@@ -1275,7 +1275,7 @@ public class BucketConfigExtensionTests
 
         var clusterConfig = ClusterQueryConfig(rev: 20, queryPort: 9093);
         clusterConfig.NodesExt.Add(new NodesExt { Hostname = "nodeC", Services = new Services { N1Ql = 8093 } });
-        await bucket.Context.ConfigUpdatedAsync(clusterConfig).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(clusterConfig).WaitAsync(Deadline);
         await bucketUpdate.WaitAsync(Deadline);
 
         Assert.Equal(new ConfigVersion(0, 20), nodeAViewBefore);
@@ -1292,7 +1292,7 @@ public class BucketConfigExtensionTests
         var nodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
         var bucket = CreateBucket(CreateConfig(rev: 1, activeNode: 0), nodeFactory: nodeFactory);
         SetupCreateNode(nodeFactory, bucket.Context, NodeC);
-        await bucket.Context.ConfigUpdatedAsync(AsClusterConfig(CreateConfigWithNodeC(rev: 2))).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(AsClusterConfig(CreateConfigWithNodeC(rev: 2))).WaitAsync(Deadline);
         var clusterNodeC = Assert.Single(bucket.Context.Nodes, node => node.EndPoint.Equals(NodeC));
 
         var incoming = CreateConfigWithNodeC(rev: 3);
@@ -1438,23 +1438,23 @@ public class BucketConfigExtensionTests
 
     // A recreated cluster behind the same host names starts again at low revisions.
     [Fact]
-    public async Task ConfigUpdatedAsync_ClusterConfigAfterRebootstrap_ReplacesViewOfOldCluster()
+    public async Task ClusterConfigUpdatedAsync_AfterRebootstrap_ReplacesViewOfOldCluster()
     {
         var (context, oldNode, nodeFactory) = CreateContextWithOldClusterNode();
 
         await RebootstrapToNewClusterAsync(context, nodeFactory);
-        await context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
+        await context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
 
         AssertNodeView(oldNode, rev: 6, queryPort: 7093);
     }
 
     [Fact]
-    public async Task ConfigUpdatedAsync_ClusterConfigOlderThanNodeViewWithoutRebootstrap_KeepsNodeView()
+    public async Task ClusterConfigUpdatedAsync_OlderThanNodeViewWithoutRebootstrap_KeepsNodeView()
     {
         var (context, oldNode, nodeFactory) = CreateContextWithOldClusterNode();
         SetupCreateNode(nodeFactory, context, new HostEndpointWithPort("nodeB", 11210));
 
-        await context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
+        await context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
 
         AssertNodeView(oldNode, rev: 100, queryPort: 9093);
     }

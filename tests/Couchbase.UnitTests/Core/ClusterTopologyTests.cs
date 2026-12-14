@@ -28,26 +28,26 @@ namespace Couchbase.UnitTests.Core
         private const string GlobalHost3 = "10.112.192.103";
 
         [Fact]
-        public async Task ConfigUpdatedAsync_NewerConfigWithSameNodes_ReplacesGlobalConfig()
+        public async Task ClusterConfigUpdatedAsync_NewerConfigWithSameNodes_ReplacesGlobalConfig()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
             var incoming = CreateGlobalConfig(11, vectorSearch: true, GlobalHost1, GlobalHost2);
 
-            await context.ConfigUpdatedAsync(incoming);
+            await context.ClusterConfigUpdatedAsync(incoming);
 
             Assert.Same(incoming, context.GlobalConfig);
             Assert.True(context.GlobalConfig.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
         }
 
         [Fact]
-        public async Task ConfigUpdatedAsync_NewerConfigWithRemovedNode_ReplacesGlobalConfig()
+        public async Task ClusterConfigUpdatedAsync_NewerConfigWithRemovedNode_ReplacesGlobalConfig()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
             var incoming = CreateGlobalConfig(11, vectorSearch: true, GlobalHost1);
 
-            await context.ConfigUpdatedAsync(incoming);
+            await context.ClusterConfigUpdatedAsync(incoming);
 
             Assert.Contains(context.Nodes, node => node.EndPoint.Host == GlobalHost1);
             Assert.DoesNotContain(context.Nodes, node => node.EndPoint.Host == GlobalHost2);
@@ -58,40 +58,40 @@ namespace Couchbase.UnitTests.Core
         [Theory]
         [InlineData(3UL, 5UL, true)]
         [InlineData(1UL, 50UL, false)]
-        public async Task ConfigUpdatedAsync_ComparesRevEpochBeforeRev(ulong revEpoch, ulong rev, bool replaces)
+        public async Task ClusterConfigUpdatedAsync_ComparesRevEpochBeforeRev(ulong revEpoch, ulong rev, bool replaces)
         {
             var current = CreateGlobalConfig(revEpoch: 2, rev: 10, vectorSearch: false, GlobalHost1, GlobalHost2);
             using var context = CreateContextWithGlobalConfig(current);
             var incoming = CreateGlobalConfig(revEpoch, rev, vectorSearch: false, GlobalHost1, GlobalHost2);
 
-            await context.ConfigUpdatedAsync(incoming);
+            await context.ClusterConfigUpdatedAsync(incoming);
 
             Assert.Same(replaces ? incoming : current, context.GlobalConfig);
         }
 
         [Fact]
-        public async Task ConfigUpdatedAsync_ConfigOlderThanLatest_IsIgnored()
+        public async Task ClusterConfigUpdatedAsync_ConfigOlderThanLatest_IsIgnored()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
             var latest = CreateGlobalConfig(12, vectorSearch: true, GlobalHost1, GlobalHost2);
 
-            await context.ConfigUpdatedAsync(latest);
-            await context.ConfigUpdatedAsync(CreateGlobalConfig(11, vectorSearch: false, GlobalHost1, GlobalHost2));
+            await context.ClusterConfigUpdatedAsync(latest);
+            await context.ClusterConfigUpdatedAsync(CreateGlobalConfig(11, vectorSearch: false, GlobalHost1, GlobalHost2));
 
             Assert.Same(latest, context.GlobalConfig);
             Assert.True(context.GlobalConfig.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
         }
 
         [Fact]
-        public async Task ConfigUpdatedAsync_IncomingConfigWithoutClusterName_KeepsCurrentName()
+        public async Task ClusterConfigUpdatedAsync_IncomingConfigWithoutClusterName_KeepsCurrentName()
         {
             var current = CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2);
             current.ClusterName = "cluster-a";
             using var context = CreateContextWithGlobalConfig(current);
             var incoming = CreateGlobalConfig(11, vectorSearch: false, GlobalHost1, GlobalHost2);
 
-            await context.ConfigUpdatedAsync(incoming);
+            await context.ClusterConfigUpdatedAsync(incoming);
 
             Assert.Same(incoming, context.GlobalConfig);
             Assert.Equal("cluster-a", context.GlobalConfig.ClusterName);
@@ -100,7 +100,7 @@ namespace Couchbase.UnitTests.Core
         [Theory]
         [InlineData(NetworkResolution.Auto)]
         [InlineData(NetworkResolution.External)]
-        public async Task ConfigUpdatedAsync_FirstNodeWithoutAlternateAddress_KeepsExternalNetwork(string networkResolution)
+        public async Task ClusterConfigUpdatedAsync_FirstNodeWithoutAlternateAddress_KeepsExternalNetwork(string networkResolution)
         {
             var current = CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2);
             AddExternalAddress(current, GlobalHost1);
@@ -112,7 +112,7 @@ namespace Couchbase.UnitTests.Core
             incoming.NodesExt.Reverse();
             context.NetworkSelector.Map(incoming);
 
-            await context.ConfigUpdatedAsync(incoming);
+            await context.ClusterConfigUpdatedAsync(incoming);
 
             Assert.Same(incoming, context.GlobalConfig);
             Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
@@ -122,7 +122,7 @@ namespace Couchbase.UnitTests.Core
         // A new cluster node joins at once and connects in the background, so a connect that fails later cannot hold
         // back the config. The context asks the factory once per new node.
         [Fact]
-        public async Task ConfigUpdatedAsync_NewNodes_JoinAtOnceAndTheConfigIsStored()
+        public async Task ClusterConfigUpdatedAsync_NewNodes_JoinAtOnceAndTheConfigIsStored()
         {
             var nodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             var current = CreateGlobalConfig(10, vectorSearch: false, GlobalHost1);
@@ -138,8 +138,8 @@ namespace Couchbase.UnitTests.Core
             nodeFactory.Setup(f => f.CreateClusterNode(endPointB, It.IsAny<NodeAdapter>()))
                 .Returns(CreateGlobalNode(GlobalHost3));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(incoming));
-            await AssertCompleted(context.ConfigUpdatedAsync(incoming));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(incoming));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(incoming));
 
             Assert.Same(incoming, context.GlobalConfig);
             Assert.Equal(new[] { GlobalHost1, GlobalHost2, GlobalHost3 },
@@ -151,7 +151,7 @@ namespace Couchbase.UnitTests.Core
         // NCBC-4421. On the external network a node with no external address gets no cluster node, and the other
         // nodes still join. A later config that gives the node an external address creates its node.
         [Fact]
-        public async Task ConfigUpdatedAsync_External_NodeWithNoExternalAddress_GetsANodeOnlyWhenItHasOne()
+        public async Task ClusterConfigUpdatedAsync_External_NodeWithNoExternalAddress_GetsANodeOnlyWhenItHasOne()
         {
             var nodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             var current = CreateGlobalConfig(10, vectorSearch: false, GlobalHost1);
@@ -161,7 +161,7 @@ namespace Couchbase.UnitTests.Core
             var withoutAddress = ThreeNodeExternalConfig(11);
             SetupCreateGlobalNode(nodeFactory, "ext-3");
 
-            await AssertCompleted(context.ConfigUpdatedAsync(withoutAddress));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(withoutAddress));
 
             Assert.Same(withoutAddress, context.GlobalConfig);
             Assert.Equal(new[] { "ext-1", "ext-3" }, context.Nodes.Select(node => node.EndPoint.Host).OrderBy(host => host));
@@ -171,7 +171,7 @@ namespace Couchbase.UnitTests.Core
             Assert.Same(withAddress, context.NetworkSelector.Map(withAddress));
             SetupCreateGlobalNode(nodeFactory, "ext-2");
 
-            await AssertCompleted(context.ConfigUpdatedAsync(withAddress));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(withAddress));
 
             Assert.Same(withAddress, context.GlobalConfig);
             Assert.Equal(new[] { "ext-1", "ext-2", "ext-3" },
@@ -271,62 +271,62 @@ namespace Couchbase.UnitTests.Core
         #region Cluster capabilities
 
         [Fact]
-        public async Task ConfigUpdatedAsync_NewerBucketConfigWithNewCap_HasClusterCap()
+        public void BucketConfigUpdated_NewerBucketConfigWithNewCap_HasClusterCap()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
 
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 11, "vectorSearch"));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 11, "vectorSearch"));
 
             Assert.True(context.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
             Assert.False(context.GlobalConfig.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
         }
 
         [Fact]
-        public async Task ConfigUpdatedAsync_OlderBucketConfigWithFewerCaps_KeepsCap()
+        public void BucketConfigUpdated_OlderBucketConfigWithFewerCaps_KeepsCap()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: true, GlobalHost1, GlobalHost2));
 
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 9));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 9));
 
             Assert.True(context.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
             context.AssertClusterCap(ClusterCapabilities.VECTOR_SEARCH);
         }
 
         [Fact]
-        public async Task ConfigUpdatedAsync_HigherRevEpoch_WinsOverHigherRev()
+        public void BucketConfigUpdated_HigherRevEpoch_WinsOverHigherRev()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
 
-            await context.ConfigUpdatedAsync(CreateBucketConfig(1, 5, "vectorSearch"));
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 100));
+            context.BucketConfigUpdated(CreateBucketConfig(1, 5, "vectorSearch"));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 100));
 
             Assert.True(context.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
             Assert.Equal(new ConfigVersion(1, 5), context.ClusterCapsConfig.ConfigVersion);
         }
 
         [Fact]
-        public async Task ConfigUpdatedAsync_NewerConfigWithoutCaps_KeepsCaps()
+        public void BucketConfigUpdated_NewerConfigWithoutCaps_KeepsCaps()
         {
             var current = CreateGlobalConfig(10, vectorSearch: true, GlobalHost1, GlobalHost2);
             using var context = CreateContextWithGlobalConfig(current);
             var incoming = CreateBucketConfig(0, 11);
             incoming.ClusterCapabilities = null;
 
-            await context.ConfigUpdatedAsync(incoming);
+            context.BucketConfigUpdated(incoming);
 
             Assert.Same(current, context.ClusterCapsConfig);
             Assert.True(context.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
         }
 
         [Fact]
-        public async Task UpdateClusterCapsConfig_Replace_StoresOlderVersion()
+        public void UpdateClusterCapsConfig_Replace_StoresOlderVersion()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: true, GlobalHost1, GlobalHost2));
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 20, "vectorSearch"));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 20, "vectorSearch"));
             var notifications = 0;
             context.ClusterCapsChanged += () => notifications++;
 
@@ -350,7 +350,7 @@ namespace Couchbase.UnitTests.Core
         }
 
         [Fact]
-        public async Task ConfigUpdatedAsync_CapsChange_NotifiesOnce()
+        public void BucketConfigUpdated_CapsChange_NotifiesOnce()
         {
             using var context = CreateContextWithGlobalConfig(
                 CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
@@ -358,14 +358,14 @@ namespace Couchbase.UnitTests.Core
             context.ClusterCapsChanged += () => notifications++;
 
             // An empty search section flattens to the same set as no search section.
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 11));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 11));
             Assert.Equal(0, notifications);
 
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 12, "vectorSearch"));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 12, "vectorSearch"));
             Assert.Equal(1, notifications);
 
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 13, "vectorSearch"));
-            await context.ConfigUpdatedAsync(CreateBucketConfig(0, 12, "scoreFusion"));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 13, "vectorSearch"));
+            context.BucketConfigUpdated(CreateBucketConfig(0, 12, "scoreFusion"));
             Assert.Equal(1, notifications);
         }
 
@@ -444,7 +444,7 @@ namespace Couchbase.UnitTests.Core
             var newer = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true),
                 DockerNode(2, query: true), DockerNode(3, search: true), DockerNode(4, search: true));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(newer));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(newer));
 
             AssertNodePerMapNode(context, newer);
             Assert.Single(created);
@@ -465,7 +465,7 @@ namespace Couchbase.UnitTests.Core
             var hosts = staying.Select(node => node.NodesAdapter.CanonicalHostname).ToList();
             var newer = DockerConfig(2, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(3, search: true));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(newer));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(newer));
 
             AssertNodePerMapNode(context, newer);
             Assert.Empty(created);
@@ -576,7 +576,7 @@ namespace Couchbase.UnitTests.Core
             var options = PlainOptions(NodeFactory(created, onClusterNode: _ => context.Dispose()));
             using var ownedContext = context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(1, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(1, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, kv: true))));
 
             Assert.Empty(context.Nodes);
@@ -593,7 +593,7 @@ namespace Couchbase.UnitTests.Core
                 PlainOptions(NodeFactory(created)));
             context.Dispose();
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true))));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true))));
 
             Assert.Empty(context.Nodes);
             Assert.Empty(created);
@@ -637,7 +637,7 @@ namespace Couchbase.UnitTests.Core
             using var ownedContext = context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
                 PlainOptions(factory.Object));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true))));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true))));
 
             Assert.Empty(context.Nodes);
             var node = Assert.Single(nodes);
@@ -725,7 +725,7 @@ namespace Couchbase.UnitTests.Core
             switch (callSite)
             {
                 case "cluster":
-                    await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(2, PlainNode(0, kv: true),
+                    await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(2, PlainNode(0, kv: true),
                         PlainNode(1, kv: true), PlainNode(3, query: true))));
                     break;
                 case "bucket":
@@ -733,7 +733,7 @@ namespace Couchbase.UnitTests.Core
                         PlainNode(0, kv: true), PlainNode(1, kv: true), PlainNode(3, query: true))));
                     break;
                 default:
-                    await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(2, PlainNode(0, kv: true),
+                    await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(2, PlainNode(0, kv: true),
                         PlainNode(1, kv: true), PlainNode(2, query: true), PlainNode(4, query: true))));
                     await bucketUpdate.WaitAsync(Deadline);
                     Assert.True(waitedForTheLock);
@@ -767,7 +767,7 @@ namespace Couchbase.UnitTests.Core
 
             await AssertCompleted(retry == "bucket"
                 ? context.ProcessClusterMapAsync(bucket, PlainBucketConfig(2, "default", WithQuery()))
-                : context.ConfigUpdatedAsync(DockerConfig(2, WithQuery())));
+                : context.ClusterConfigUpdatedAsync(DockerConfig(2, WithQuery())));
 
             Assert.Same(query, Assert.Single(context.Nodes, node => node.EndPoint.Host == PlainHost(3)));
             Assert.Single(created);
@@ -801,7 +801,7 @@ namespace Couchbase.UnitTests.Core
                 PlainNode(3, query: true));
             await AssertCompleted(context.ProcessClusterMapAsync(bucket, reconciled));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(3, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(3, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(4, query: true))));
             await again.WaitAsync(Deadline);
 
@@ -880,7 +880,7 @@ namespace Couchbase.UnitTests.Core
 
             var stale = DockerConfig(rev);
             Assert.Throws<ServiceMissingException>(() => stale.GetClusterNodes());
-            await AssertCompleted(context.ConfigUpdatedAsync(stale));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(stale));
 
             Assert.Same(stale, context.GlobalConfig);
             Assert.Equal(nodes, context.Nodes);
@@ -919,7 +919,7 @@ namespace Couchbase.UnitTests.Core
                 PlainBucketConfig(5, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
             var nodeCount = context.Nodes.Count;
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(9, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(9, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(4, query: true))));
 
             Assert.NotNull(lagging);
@@ -989,7 +989,7 @@ namespace Couchbase.UnitTests.Core
             var nodeCount = context.Nodes.Count;
             var createdCount = created.Count;
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(4, DockerNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(4, DockerNode(0, kv: true),
                 DockerNode(1, kv: true), DockerNode(3, search: true))));
 
             Assert.NotNull(laggingUpdate);
@@ -1008,7 +1008,7 @@ namespace Couchbase.UnitTests.Core
             await AssertCompleted(context.ProcessClusterMapAsync(bucket,
                 BucketDockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true))));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(5, DockerNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(5, DockerNode(0, kv: true),
                 DockerNode(1, kv: true), DockerNode(2, query: true))));
             var query = Assert.Single(created);
             await AssertCompleted(context.ProcessClusterMapAsync(bucket,
@@ -1034,7 +1034,7 @@ namespace Couchbase.UnitTests.Core
 
             var older = DockerConfig(4, DockerNode(0, kv: true), DockerNode(1, kv: true), DockerNode(2, query: true),
                 DockerNode(3, search: true));
-            await AssertCompleted(context.ConfigUpdatedAsync(older));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(older));
 
             Assert.Same(older, context.GlobalConfig);
             Assert.Same(bucketConfig, context.Topology.ClusterNodesConfig);
@@ -1042,7 +1042,7 @@ namespace Couchbase.UnitTests.Core
             Assert.Empty(created);
 
             var equal = DockerConfig(5, DockerNode(0, kv: true), DockerNode(1, kv: true));
-            await AssertCompleted(context.ConfigUpdatedAsync(equal));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(equal));
 
             Assert.Same(equal, context.GlobalConfig);
         }
@@ -1060,10 +1060,10 @@ namespace Couchbase.UnitTests.Core
             var bucketConfig = BucketDockerConfig(5, DockerNode(0, kv: true), DockerNode(1, kv: true));
             await AssertCompleted(context.ProcessClusterMapAsync(bucket, bucketConfig));
             var current = DockerConfig(4, DockerNode(0, kv: true), DockerNode(1, kv: true));
-            await AssertCompleted(context.ConfigUpdatedAsync(current));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(current));
             var nodes = context.Nodes.ToList();
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(rev, DockerNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(rev, DockerNode(0, kv: true),
                 DockerNode(1, kv: true), DockerNode(2, query: true))));
 
             Assert.Same(current, context.GlobalConfig);
@@ -1170,7 +1170,7 @@ namespace Couchbase.UnitTests.Core
             await AssertCompleted(context.ProcessClusterMapAsync(bucket,
                 PlainBucketConfig(10, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, query: true))));
 
             await AssertCompleted(newer);
@@ -1201,7 +1201,7 @@ namespace Couchbase.UnitTests.Core
             await AssertCompleted(context.ProcessClusterMapAsync(bucket,
                 PlainBucketConfig(10, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, query: true))));
             await bucketUpdate.WaitAsync(Deadline);
 
@@ -1250,7 +1250,7 @@ namespace Couchbase.UnitTests.Core
                 PlainNode(0, kv: true), PlainNode(1, query: true), PlainNode(2, query: true))));
             Assert.Equal(3, context.Nodes.Count);
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true))));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true))));
 
             Assert.NotNull(newer);
             Assert.True(newer.Status == TaskStatus.RanToCompletion, "The newer config did not take the lock free path.");
@@ -1302,7 +1302,7 @@ namespace Couchbase.UnitTests.Core
                 PlainOptions(NodeFactory(created)));
             AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true),
                 PlainNode(2, query: true)));
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(5, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(5, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, query: true))));
             using var memcached = new LateBucket("cache", context, Task.CompletedTask, new AsyncCounter(),
                 bucketType: BucketType.Memcached);
@@ -1313,7 +1313,7 @@ namespace Couchbase.UnitTests.Core
             Assert.Contains(context.Nodes, node => node.EndPoint.Host == PlainHost(2));
 
             // The view stayed at rev 5, so a cluster config at rev 7 still applies.
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(7, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(7, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, query: true), PlainNode(3, query: true))));
 
             Assert.Contains(context.Nodes, node => node.EndPoint.Host == PlainHost(3));
@@ -1343,7 +1343,7 @@ namespace Couchbase.UnitTests.Core
             await AssertCompleted(context.ProcessClusterMapAsync(bucket,
                 PlainBucketConfig(10, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
 
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(12, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, query: true))));
             await bucketUpdate.WaitAsync(Deadline);
 
@@ -1363,7 +1363,7 @@ namespace Couchbase.UnitTests.Core
             AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true),
                 PlainNode(2, query: true), PlainNode(3, query: true)));
             using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(20, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(20, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, query: true), PlainNode(3, query: true))));
 
             var forced = PlainBucketConfig(5, "default", PlainNode(0, kv: true), PlainNode(1, kv: true),
@@ -1389,7 +1389,7 @@ namespace Couchbase.UnitTests.Core
                 PlainOptions(NodeFactory(created)));
             AddGlobalNodes(context, DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true)));
             using var bucket = new LateBucket("default", context, Task.CompletedTask, new AsyncCounter());
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(20, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(20, PlainNode(0, kv: true),
                 PlainNode(1, kv: true))));
 
             await AssertCompleted(context.ProcessClusterMapAsync(bucket, PlainBucketConfig(10, "default",
@@ -1460,7 +1460,7 @@ namespace Couchbase.UnitTests.Core
             // Every node of this config has its node already, so it takes the path with no lock.
             await AssertCompleted(context.ProcessClusterMapAsync(bucket,
                 PlainBucketConfig(8, "default", PlainNode(0, kv: true), PlainNode(1, kv: true))));
-            await AssertCompleted(context.ConfigUpdatedAsync(DockerConfig(6, PlainNode(0, kv: true),
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(DockerConfig(6, PlainNode(0, kv: true),
                 PlainNode(1, kv: true), PlainNode(2, query: true))));
 
             Assert.DoesNotContain(context.Nodes, node => node.EndPoint.Host == PlainHost(2));

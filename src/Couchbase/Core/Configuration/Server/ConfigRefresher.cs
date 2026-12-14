@@ -104,9 +104,9 @@ internal abstract partial class ConfigRefresher : IDisposable
     protected virtual bool PollsWithPollingOff => false;
 
     /// <summary>
-    /// Sends a fetched config that is newer than <see cref="CurrentVersion"/> to the subscribers.
+    /// Sends a fetched config that is newer than <see cref="CurrentVersion"/> to the config handler entry of its kind.
     /// </summary>
-    protected virtual void Publish(BucketConfig config) => ConfigHandler.Publish(config);
+    protected abstract void Publish(BucketConfig config);
 
     /// <summary>
     /// Gets the config over HTTP streaming from now on, because KV does not serve it.

@@ -420,7 +420,7 @@ namespace Couchbase
             options ??= new PingOptions();
 
             return await DiagnosticsReportProvider.
-               CreatePingReportAsync(_context, _context.GlobalConfig, options).
+               CreatePingReportAsync(_context, _context.GlobalConfig, bucketName: null, options).
                ConfigureAwait(false);
         }
 
@@ -449,8 +449,8 @@ namespace Couchbase
             var bootstrappable = (IBootstrappable)this;
             try
             {
-                await WaitUntilReadyEvaluator.PollAsync(_context, options, bucketLevel: false,
-                    () => _context.GlobalConfig,
+                await WaitUntilReadyEvaluator.PollAsync(_context, options, bucketName: null,
+                    () => (_context.GlobalConfig, false),
                     async cancellationToken =>
                     {
                         if (!IsBootstrapped)

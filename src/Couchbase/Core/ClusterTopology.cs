@@ -722,67 +722,71 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Applies a config from the config handler. Every config updates the cluster capabilities, and a cluster
-        /// config also updates <see cref="GlobalConfig"/> and the cluster nodes, under the config lock.
+        /// Applies the part of a config that every config carries, the cluster capabilities and the cluster labels.
         /// </summary>
-        internal async Task ApplyClusterConfigAsync(BucketConfig globalConfig)
+        internal void ApplyClusterPart(ConfigBase config)
         {
-            // Every config reaches here, bucket configs included.
-            UpdateClusterCapsConfig(globalConfig);
+            UpdateClusterCapsConfig(config);
 
             // Merge ClusterLabels: prefer incoming values (latest from server), carry forward current values as fallback.
             // Both configs are updated so labels survive even if GlobalConfig is replaced.
             if (GlobalConfig is not null)
             {
-                globalConfig.MergeClusterLabels(GlobalConfig);
+                config.MergeClusterLabels(GlobalConfig);
             }
+        }
 
-            if (globalConfig.Name == BucketConfig.GlobalBucketName)
+        /// <summary>
+        /// Applies a cluster config from the config handler. It updates the cluster capabilities, then
+        /// <see cref="GlobalConfig"/> and the cluster nodes, under the config lock.
+        /// </summary>
+        internal async Task ApplyClusterConfigAsync(BucketConfig globalConfig)
+        {
+            ApplyClusterPart(globalConfig);
+
+            using var cts = new CancellationTokenSource();
+            await _configMutex.WaitAsync(cts.Token).ConfigureAwait(false);
+
+            try
             {
-                using var cts = new CancellationTokenSource();
-                await _configMutex.WaitAsync(cts.Token).ConfigureAwait(false);
+                _logger.LogDebug("Got global config revision: {rev}", globalConfig.Rev);
 
-                try
+                if (!globalConfig.HasConfigChanges(GlobalConfig))
                 {
-                    _logger.LogDebug("Got global config revision: {rev}", globalConfig.Rev);
+                    return;
+                }
 
-                    if (!globalConfig.HasConfigChanges(GlobalConfig, BucketConfig.GlobalBucketName))
+                // A newer bucket config can have removed nodes that this config still lists. So an older config
+                // changes no node, but it is still the newest cluster config and the poll sends its version.
+                // A config at the revision of a reconciled view has no node work left.
+                var view = ClusterNodesConfig;
+                ConfigBase target = globalConfig;
+                if (!globalConfig.IgnoreRev && view is not null && globalConfig.ConfigVersion <= view.ConfigVersion)
+                {
+                    if (globalConfig.ConfigVersion < view.ConfigVersion || IsReconciled(view))
                     {
+                        if (_logger.IsEnabled(LogLevel.Debug))
+                        {
+                            _logger.LogDebug("Storing global config revision {rev} with no node change, as config revision {view} set the nodes.",
+                                globalConfig.ConfigVersion, view.ConfigVersion);
+                        }
+
+                        GlobalConfig = globalConfig;
                         return;
                     }
 
-                    // A newer bucket config can have removed nodes that this config still lists. So an older config
-                    // changes no node, but it is still the newest cluster config and the poll sends its version.
-                    // A config at the revision of a reconciled view has no node work left.
-                    var view = ClusterNodesConfig;
-                    ConfigBase target = globalConfig;
-                    if (!globalConfig.IgnoreRev && view is not null && globalConfig.ConfigVersion <= view.ConfigVersion)
-                    {
-                        if (globalConfig.ConfigVersion < view.ConfigVersion || IsReconciled(view))
-                        {
-                            if (_logger.IsEnabled(LogLevel.Debug))
-                            {
-                                _logger.LogDebug("Storing global config revision {rev} with no node change, as config revision {view} set the nodes.",
-                                    globalConfig.ConfigVersion, view.ConfigVersion);
-                            }
-
-                            GlobalConfig = globalConfig;
-                            return;
-                        }
-
-                        // The view at this revision has not finished a reconcile, as its apply waits for the lock.
-                        target = view;
-                    }
-
-                    ReconcileClusterNodes(target);
-
-                    GlobalConfig = globalConfig;
-                    UpdateClusterNodesConfig(globalConfig);
+                    // The view at this revision has not finished a reconcile, as its apply waits for the lock.
+                    target = view;
                 }
-                finally
-                {
-                    _configMutex.Release();
-                }
+
+                ReconcileClusterNodes(target);
+
+                GlobalConfig = globalConfig;
+                UpdateClusterNodesConfig(globalConfig);
+            }
+            finally
+            {
+                _configMutex.Release();
             }
         }
     }

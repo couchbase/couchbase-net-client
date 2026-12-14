@@ -295,7 +295,7 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(null, config,
-                new[] { ServiceType.Query, ServiceType.Search, ServiceType.Analytics }, bucketLevel: true);
+                new[] { ServiceType.Query, ServiceType.Search, ServiceType.Analytics }, bucketName: "default", hasCouchApi: true);
 
             //assert
 
@@ -315,7 +315,7 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(null, config,
-                new[] { ServiceType.Views }, bucketLevel: true);
+                new[] { ServiceType.Views }, bucketName: "default", hasCouchApi: true);
 
             //assert
 
@@ -335,7 +335,7 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(context, config,
-                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketLevel: false);
+                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketName: null, hasCouchApi: false);
 
             //assert
 
@@ -352,11 +352,28 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(null, config,
-                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketLevel: true);
+                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketName: "default", hasCouchApi: true);
 
             //assert
 
             Assert.Equal(new HashSet<ServiceType> { ServiceType.KeyValue, ServiceType.Query }, expected);
+        }
+
+        [Fact]
+        public void HasCouchApi_Is_True_When_The_Config_Has_The_Capability()
+        {
+            Assert.True(WaitUntilReadyEvaluator.HasCouchApi(CreateConfig()));
+        }
+
+        [Fact]
+        public void HasCouchApi_Is_False_Without_The_Capability_Or_Without_A_Config()
+        {
+            var config = CreateConfig();
+            config.BucketCapabilities = new List<string> { BucketCapabilities.COLLECTIONS };
+
+            Assert.False(WaitUntilReadyEvaluator.HasCouchApi(config));
+            Assert.False(WaitUntilReadyEvaluator.HasCouchApi(new BucketConfig { Name = "default" }));
+            Assert.False(WaitUntilReadyEvaluator.HasCouchApi(null));
         }
 
         [Fact]

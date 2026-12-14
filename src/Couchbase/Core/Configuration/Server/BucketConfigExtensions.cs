@@ -58,7 +58,14 @@ namespace Couchbase.Core.Configuration.Server
                 return false;
             }
 
-            //first config received matches the bucket name
+            return newConfig.HasConfigChanges(oldConfig);
+        }
+
+        /// <summary>
+        /// Whether the config is the first one, or is newer than <paramref name="oldConfig"/> and not equal to it.
+        /// </summary>
+        public static bool HasConfigChanges(this BucketConfig newConfig, BucketConfig? oldConfig)
+        {
             if (oldConfig == null)
             {
                 return true;

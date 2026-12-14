@@ -64,11 +64,11 @@ namespace Couchbase.UnitTests.Core.Configuration
             };
 
             //act
-            handler.Publish(config1);
+            handler.PublishBucketConfig(config1);
 
             mutex.Wait();
 
-            handler.Publish(config2);
+            handler.PublishBucketConfig(config2);
 
             mutex.Wait();
 
@@ -112,7 +112,7 @@ namespace Couchbase.UnitTests.Core.Configuration
             };
 
             //act
-            handler.Publish(config);
+            handler.PublishBucketConfig(config);
             mutex.Wait();
 
             //assert
@@ -146,10 +146,10 @@ namespace Couchbase.UnitTests.Core.Configuration
                 Rev = 3
             };
 
-            handler.Publish(config1);
+            handler.PublishBucketConfig(config1);
             mutex.Wait();
 
-            handler.Publish(config2);
+            handler.PublishBucketConfig(config2);
             mutex.Wait();
 
             //assert
@@ -183,10 +183,10 @@ namespace Couchbase.UnitTests.Core.Configuration
             };
 
             //act
-            handler.Publish(config1);
+            handler.PublishBucketConfig(config1);
             mutex.Wait();
 
-            handler.Publish(config2);
+            handler.PublishBucketConfig(config2);
 
             //assert
             Assert.Equal(config1.Rev, bucket.LatestConfig.Rev);
@@ -217,7 +217,7 @@ namespace Couchbase.UnitTests.Core.Configuration
             //act
             Assert.Throws<ContextStoppedException>(() =>
             {
-                handler.Publish(config);
+                handler.PublishBucketConfig(config);
                 mutex.Wait();
             });
         }
@@ -231,14 +231,14 @@ namespace Couchbase.UnitTests.Core.Configuration
             var sink = new HeldSink();
             using var handler = CreateStartedHandler(sink);
             var held = Config("a", 10);
-            handler.Publish(held);
+            handler.PublishBucketConfig(held);
             Assert.Same(held, await sink.NextAsync());
 
-            handler.Publish(Config("a", 11));
-            handler.Publish(Config("a", 12));
+            handler.PublishBucketConfig(Config("a", 11));
+            handler.PublishBucketConfig(Config("a", 12));
             var newest = Config("a", 13);
-            handler.Publish(newest);
-            handler.Publish(Config("barrier", 1));
+            handler.PublishBucketConfig(newest);
+            handler.PublishBucketConfig(Config("barrier", 1));
             sink.Release();
 
             Assert.Same(newest, await sink.NextAsync());
@@ -251,14 +251,14 @@ namespace Couchbase.UnitTests.Core.Configuration
             var sink = new HeldSink();
             using var handler = CreateStartedHandler(sink);
             var held = Config("a", 2);
-            handler.Publish(held);
+            handler.PublishBucketConfig(held);
             Assert.Same(held, await sink.NextAsync());
 
             // The refresher publishes the same version on every poll while the apply fails.
-            for (var i = 0; i < 10; i++) handler.Publish(Config("a", 2));
+            for (var i = 0; i < 10; i++) handler.PublishBucketConfig(Config("a", 2));
             var other = Config("b", 1);
-            handler.Publish(other);
-            for (var i = 0; i < 10; i++) handler.Publish(Config("a", 2));
+            handler.PublishBucketConfig(other);
+            for (var i = 0; i < 10; i++) handler.PublishBucketConfig(Config("a", 2));
             sink.Release();
 
             Assert.Equal("a", (await sink.NextAsync()).Name);
@@ -271,11 +271,11 @@ namespace Couchbase.UnitTests.Core.Configuration
             var sink = new HeldSink();
             using var handler = CreateStartedHandler(sink);
             var held = Config("a", 2);
-            handler.Publish(held);
+            handler.PublishBucketConfig(held);
             Assert.Same(held, await sink.NextAsync());
 
             var again = Config("a", 2);
-            handler.Publish(again);
+            handler.PublishBucketConfig(again);
             sink.Release();
 
             Assert.Same(again, await sink.NextAsync());
@@ -289,13 +289,13 @@ namespace Couchbase.UnitTests.Core.Configuration
             var sink = new HeldSink();
             using var handler = CreateStartedHandler(sink);
             var held = Config("a", 1);
-            handler.Publish(held);
+            handler.PublishBucketConfig(held);
             Assert.Same(held, await sink.NextAsync());
 
             var pending = Config("a", 5);
-            handler.Publish(pending);
-            handler.Publish(Config("a", rev));
-            handler.Publish(Config("barrier", 1));
+            handler.PublishBucketConfig(pending);
+            handler.PublishBucketConfig(Config("a", rev));
+            handler.PublishBucketConfig(Config("barrier", 1));
             sink.Release();
 
             Assert.Same(pending, await sink.NextAsync());
@@ -303,28 +303,137 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         [Fact]
-        public async Task Publish_ConfigWithNoName_IsProcessed()
+        public async Task PublishClusterConfig_ConfigWithNoName_IsProcessed()
         {
             var sink = new HeldSink();
-            using var handler = CreateStartedHandler(sink);
+            using var handler = CreateStartedHandler(sink, out var context);
+            handler.SubscribeCluster();
             sink.Release();
-            var config = Config(null, 1);
+            var config = ClusterConfig(1);
+            config.Name = null;
 
-            handler.Publish(config);
+            handler.PublishClusterConfig(config);
+            await WaitForWorkerAsync(handler, sink);
 
-            Assert.Same(config, await sink.NextAsync());
+            Assert.Same(config, context.GlobalConfig);
         }
 
-        private ConfigHandler CreateStartedHandler(IConfigUpdateEventSink sink)
+        [Fact]
+        public async Task PublishClusterConfig_IsNotSentToBuckets_AndABucketConfigIs()
         {
-            var listenerFactory = CreateHttpStreamingConfigListenerFactoryMock(sink, out var context);
+            var sink = new HeldSink();
+            using var handler = CreateStartedHandler(sink, out var context);
+            handler.SubscribeCluster();
+            sink.Release();
+            var clusterConfig = ClusterConfig(1);
+            var bucketConfig = Config("a", 1);
+
+            handler.PublishClusterConfig(clusterConfig);
+            handler.PublishBucketConfig(bucketConfig);
+
+            Assert.Same(bucketConfig, await sink.NextAsync());
+            Assert.Same(clusterConfig, context.GlobalConfig);
+            Assert.False(sink.TryNext(out _));
+        }
+
+        // A bucket can have the name CLUSTER. Its config and the cluster config wait in their own slots.
+        [Fact]
+        public async Task Publish_ClusterConfigAndBucketNamedClusterWhileApplyHeld_BothAreDelivered()
+        {
+            var sink = new HeldSink();
+            using var handler = CreateStartedHandler(sink, out var context);
+            handler.SubscribeCluster();
+            var held = Config("a", 1);
+            handler.PublishBucketConfig(held);
+            Assert.Same(held, await sink.NextAsync());
+
+            var clusterConfig = ClusterConfig(5);
+            var bucketNamedCluster = Config("CLUSTER", 6);
+            handler.PublishClusterConfig(clusterConfig);
+            handler.PublishBucketConfig(bucketNamedCluster);
+            sink.Release();
+
+            Assert.Same(bucketNamedCluster, await sink.NextAsync());
+            Assert.Same(clusterConfig, context.GlobalConfig);
+            Assert.False(sink.TryNext(out _));
+        }
+
+        [Fact]
+        public async Task SubscribeCluster_BeforeTheCall_TheContextGetsNoConfig()
+        {
+            var sink = new HeldSink();
+            using var handler = CreateStartedHandler(sink, out var context);
+            sink.Release();
+
+            handler.PublishClusterConfig(ClusterConfig(1));
+            await WaitForWorkerAsync(handler, sink);
+            Assert.Null(context.GlobalConfig);
+
+            handler.SubscribeCluster();
+            var after = ClusterConfig(2);
+            handler.PublishClusterConfig(after);
+            await WaitForWorkerAsync(handler, sink);
+            Assert.Same(after, context.GlobalConfig);
+        }
+
+        [Fact]
+        public async Task PublishBucketConfig_UpdatesClusterCapabilities_AndKeepsGlobalConfig()
+        {
+            var sink = new HeldSink();
+            using var handler = CreateStartedHandler(sink, out var context);
+            handler.SubscribeCluster();
+            sink.Release();
+            var clusterConfig = ClusterConfig(1);
+            handler.PublishClusterConfig(clusterConfig);
+            await WaitForWorkerAsync(handler, sink);
+
+            var bucketConfig = Config("a", 2);
+            bucketConfig.ClusterCapabilities = new Dictionary<string, IEnumerable<string>>
+            {
+                ["search"] = new[] { "vectorSearch" }
+            };
+            bucketConfig.OnDeserialized();
+            handler.PublishBucketConfig(bucketConfig);
+
+            Assert.Same(bucketConfig, await sink.NextAsync());
+            Assert.Same(bucketConfig, context.ClusterCapsConfig);
+            Assert.True(context.HasClusterCap(ClusterCapabilities.VECTOR_SEARCH));
+            Assert.Same(clusterConfig, context.GlobalConfig);
+        }
+
+        private ConfigHandler CreateStartedHandler(IConfigUpdateEventSink sink) => CreateStartedHandler(sink, out _);
+
+        private ConfigHandler CreateStartedHandler(IConfigUpdateEventSink sink, out ClusterContext context)
+        {
+            var listenerFactory = CreateHttpStreamingConfigListenerFactoryMock(sink, out context);
+
+            // With a newer node view, the context stores a cluster config with no node change. The configs of these
+            // tests then need no node list.
+            context.Topology.UpdateClusterNodesConfig(ClusterConfig(1000));
             var handler = new ConfigHandler(context, listenerFactory.Object, new Mock<ILogger<ConfigHandler>>().Object);
             handler.Start();
             handler.Subscribe(sink);
             return handler;
         }
 
+        /// <summary>
+        /// Waits until the worker has processed every config published before, as it processes them in order.
+        /// </summary>
+        private static async Task WaitForWorkerAsync(ConfigHandler handler, HeldSink sink)
+        {
+            var barrier = Config("barrier", 1);
+            handler.PublishBucketConfig(barrier);
+            Assert.Same(barrier, await sink.NextAsync());
+        }
+
         private static BucketConfig Config(string name, ulong rev) => new() { Name = name, Rev = rev };
+
+        private static BucketConfig ClusterConfig(ulong rev)
+        {
+            var config = new BucketConfig { Rev = rev };
+            config.OnDeserialized();
+            return config;
+        }
 
         /// <summary>
         /// Records each config it gets, and holds the first apply until <see cref="Release"/>.
@@ -343,6 +452,8 @@ namespace Couchbase.UnitTests.Core.Configuration
 
             public async Task<BucketConfig> NextAsync() =>
                 await _received.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
+
+            public bool TryNext(out BucketConfig config) => _received.Reader.TryRead(out config);
 
             public Task ConfigUpdatedAsync(BucketConfig newConfig)
             {

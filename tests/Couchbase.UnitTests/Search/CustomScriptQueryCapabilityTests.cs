@@ -114,7 +114,7 @@ namespace Couchbase.UnitTests.Search
             var bucketConfig = CreateConfig(1, "vectorSearch", "udfQuery");
             bucketConfig.Name = "default";
 
-            await cluster.Context.ConfigUpdatedAsync(bucketConfig);
+            cluster.Context.BucketConfigUpdated(bucketConfig);
             var result = await cluster.SearchAsync("index", SearchRequest.Create(Score()));
 
             Assert.Same(searchResult.Object, result);

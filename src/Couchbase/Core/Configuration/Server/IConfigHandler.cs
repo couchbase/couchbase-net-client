@@ -12,16 +12,28 @@ namespace Couchbase.Core.Configuration.Server
         void Start();
 
         /// <summary>
-        /// Starts the HTTP streaming listener of a subscriber, for a cluster where KV does not serve configs.
+        /// Starts the HTTP streaming listener of a bucket, for a cluster where KV does not serve configs.
         /// </summary>
-        /// <param name="name">The name of the subscriber, or null to start the listener of every subscriber.</param>
+        /// <param name="name">The name of the bucket, or null to start the listener of every bucket.</param>
         void StartHttpStreaming(string? name = null);
 
         /// <summary>
-        /// Publishes a config to the handler and any subscribers
+        /// Publishes a cluster config. It goes to App Telemetry and to the cluster context, not to the buckets.
         /// </summary>
-        /// <param name="config">The <see cref="BucketConfig"/> to publish.</param>
-        void Publish(BucketConfig config);
+        /// <param name="config">The cluster config to publish.</param>
+        void PublishClusterConfig(BucketConfig config);
+
+        /// <summary>
+        /// Publishes a bucket config. It goes to App Telemetry, to the cluster context for the cluster capabilities
+        /// and labels, and to every bucket subscriber.
+        /// </summary>
+        /// <param name="config">The bucket config to publish.</param>
+        void PublishBucketConfig(BucketConfig config);
+
+        /// <summary>
+        /// Starts to send configs to the cluster context. Before this call the context gets no config.
+        /// </summary>
+        void SubscribeCluster();
 
         /// <summary>
         /// Subscribe to the config handler to receive cluster map updates.

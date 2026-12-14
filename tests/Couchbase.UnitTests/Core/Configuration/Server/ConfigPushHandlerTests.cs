@@ -308,7 +308,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         private static ClusterContext CreateContext(TimeProvider? clock = null, List<BucketConfig>? published = null)
         {
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>()))
+            configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<BucketConfig>()))
+                .Callback<BucketConfig>(config => published?.Add(config));
+            configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback<BucketConfig>(config => published?.Add(config));
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             options.EnableConfigPolling = false;

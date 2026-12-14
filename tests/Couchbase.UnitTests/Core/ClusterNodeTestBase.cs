@@ -46,7 +46,7 @@ namespace Couchbase.UnitTests.Core
             string networkResolution = NetworkResolution.Auto)
         {
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
+            configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             options.EnableConfigPolling = false;
             options.NetworkResolution = networkResolution;

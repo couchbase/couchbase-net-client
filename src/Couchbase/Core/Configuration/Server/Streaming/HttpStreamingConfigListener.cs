@@ -148,7 +148,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                             _networkSelector);
                                         if (bucketConfig is not null)
                                         {
-                                            _configHandler.Publish(bucketConfig);
+                                            _configHandler.PublishBucketConfig(bucketConfig);
                                         }
                                     }
 

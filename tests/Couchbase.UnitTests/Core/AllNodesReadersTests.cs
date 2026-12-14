@@ -79,7 +79,7 @@ public class AllNodesReadersTests
 
         var report = await DiagnosticsReportProvider.CreateDiagnosticsReportAsync(client.Context, "report")
             .WaitAsync(Timeout);
-        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig,
+        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig, bucketName: null,
             new PingOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(Timeout);
 
         foreach (var kv in new[] { report.Services["kv"], ping.Services["kv"] })
@@ -128,7 +128,7 @@ public class AllNodesReadersTests
     {
         using var client = OneBucketClient.Create();
 
-        var report = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig,
+        var report = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig, bucketName: null,
             new PingOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(Timeout);
 
         var kv = report.Services["kv"].ToList();
@@ -157,7 +157,7 @@ public class AllNodesReadersTests
         var options = new WaitUntilReadyOptions();
 
         var expected = WaitUntilReadyEvaluator.ExpectedServices(client.Context, client.Context.GlobalConfig,
-            options.EffectiveServiceTypes(client.Context), bucketLevel: false);
+            options.EffectiveServiceTypes(client.Context), bucketName: null, hasCouchApi: false);
         var states = await PollClusterAsync(client.Context, options);
 
         Assert.Equal(new HashSet<ServiceType> { ServiceType.Query }, expected);
@@ -246,7 +246,7 @@ public class AllNodesReadersTests
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
 
-        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig,
+        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig, bucketName: null,
             new PingOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(Timeout);
 
         Assert.Equal(connected, ping.Services["kv"].Select(e => e.Remote).OrderBy(r => r, StringComparer.Ordinal));
@@ -260,7 +260,8 @@ public class AllNodesReadersTests
 
         using var cts = new CancellationTokenSource(Timeout);
         var pass = await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, new WaitUntilReadyOptions(),
-            bucketLevel: true, client.Bucket.CurrentConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+            OneBucketClient.BucketName, client.Bucket.CurrentConfig, HasCouchApi(client), NullLogger.Instance, cts.Token)
+            .WaitAsync(Timeout);
         // Online on the first pass, so the wait has no backoff delay.
         await client.Bucket.WaitUntilReadyAsync(Timeout).WaitAsync(Timeout);
 
@@ -492,17 +493,20 @@ public class AllNodesReadersTests
         WaitUntilReadyOptions options)
     {
         using var cts = new CancellationTokenSource(Timeout);
-        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, bucketLevel: false,
-            client.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, bucketName: null,
+            client.Context.GlobalConfig, hasCouchApi: false, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
 
     private static async Task<WaitUntilReadyPass> EvaluateBucketPassAsync(OneBucketClient client,
         WaitUntilReadyOptions options)
     {
         using var cts = new CancellationTokenSource(Timeout);
-        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, bucketLevel: true,
-            client.Bucket.CurrentConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, OneBucketClient.BucketName,
+            client.Bucket.CurrentConfig, HasCouchApi(client), NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
+
+    private static bool HasCouchApi(OneBucketClient client) =>
+        WaitUntilReadyEvaluator.HasCouchApi(client.Bucket.CurrentConfig);
 
     /// <returns>The state of each pass.</returns>
     private static async Task<List<ClusterState>> PollClusterAsync(ClusterContext context, WaitUntilReadyOptions options,
@@ -510,8 +514,8 @@ public class AllNodesReadersTests
     {
         using var cts = new CancellationTokenSource(Timeout);
         var states = new List<ClusterState>();
-        await WaitUntilReadyEvaluator.PollAsync(context, options, bucketLevel: false,
-            () => context.GlobalConfig,
+        await WaitUntilReadyEvaluator.PollAsync(context, options, bucketName: null,
+            () => (context.GlobalConfig, false),
             _ => new ValueTask<bool>(true),
             states.Add,
             logger ?? NullLogger.Instance, cts.Token).WaitAsync(Timeout);

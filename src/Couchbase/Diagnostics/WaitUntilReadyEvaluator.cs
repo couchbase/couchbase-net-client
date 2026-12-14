@@ -52,11 +52,19 @@ namespace Couchbase.Diagnostics
         /// The result must never contain a service the ping report cannot produce an entry for, otherwise
         /// WaitUntilReady waits for something that will never arrive and only ends on timeout.
         /// </remarks>
-        internal static ISet<ServiceType> ExpectedServices(ClusterContext? context, BucketConfig? bucketConfig,
-            IEnumerable<ServiceType> requested, bool bucketLevel)
+        /// <param name="context">The cluster context.</param>
+        /// <param name="bucketConfig">The config of the bucket. A cluster level wait reads the cluster config instead.</param>
+        /// <param name="requested">The services the wait asks for.</param>
+        /// <param name="bucketName">The name of the bucket, or null for a cluster level wait.</param>
+        /// <param name="hasCouchApi">Whether the bucket config has the COUCHAPI capability, which views need. See
+        /// <see cref="HasCouchApi"/>.</param>
+        internal static ISet<ServiceType> ExpectedServices(ClusterContext? context, ConfigBase? bucketConfig,
+            IEnumerable<ServiceType> requested, string? bucketName, bool hasCouchApi)
         {
-            var config = bucketLevel ? bucketConfig : context?.GlobalConfig;
-            var advertised = AdvertisedFromConfig(config) ?? AdvertisedFromNodes(context, bucketLevel ? config?.Name : null);
+            var bucketLevel = bucketName is not null;
+            ConfigBase? config = bucketLevel ? bucketConfig : context?.GlobalConfig;
+            var advertised = AdvertisedFromConfig(config)
+                             ?? AdvertisedFromNodes(context, DiagnosticsReportProvider.NodesName(config, bucketName));
             var serviceProvider = context?.ServiceProvider;
 
             var expected = new HashSet<ServiceType>();
@@ -78,7 +86,7 @@ namespace Couchbase.Diagnostics
                     ServiceType.KeyValue => bucketLevel,
 #pragma warning disable CS0618 // Type or member is obsolete
                     ServiceType.Views => bucketLevel
-                                         && HasCouchApi(config)
+                                         && hasCouchApi
                                          && serviceProvider?.IsService<IViewClient>() == true,
 #pragma warning restore CS0618 // Type or member is obsolete
                     _ => true
@@ -94,12 +102,19 @@ namespace Couchbase.Diagnostics
         }
 
         /// <summary>
+        /// Whether the bucket config has the COUCHAPI capability, which views need.
+        /// </summary>
+        internal static bool HasCouchApi(BucketConfig? config) =>
+            config?.BucketCapabilities?.Contains(BucketCapabilities.COUCHAPI) ?? false;
+
+        /// <summary>
         /// Pings and evaluates until the desired state is reached or the token ends the wait.
         /// </summary>
         /// <param name="context">The cluster context.</param>
         /// <param name="options">The options given to WaitUntilReady.</param>
-        /// <param name="bucketLevel">True for a bucket level wait, false for a cluster level wait.</param>
-        /// <param name="currentConfig">The config to evaluate and ping against, read again on every pass.</param>
+        /// <param name="bucketName">The name of the bucket, or null for a cluster level wait.</param>
+        /// <param name="currentConfig">The config to evaluate and ping against, and whether it has the COUCHAPI
+        /// capability, read again on every pass.</param>
         /// <param name="canEvaluate">Gate for a pass, false backs off and retries.</param>
         /// <param name="onState">Receives the state of every pass.</param>
         /// <param name="logger">The caller's logger.</param>
@@ -107,8 +122,8 @@ namespace Couchbase.Diagnostics
         internal static async Task PollAsync(
             ClusterContext context,
             WaitUntilReadyOptions options,
-            bool bucketLevel,
-            Func<BucketConfig?> currentConfig,
+            string? bucketName,
+            Func<(ConfigBase? Config, bool HasCouchApi)> currentConfig,
             Func<CancellationToken, ValueTask<bool>> canEvaluate,
             Action<ClusterState> onState,
             ILogger logger,
@@ -126,7 +141,8 @@ namespace Couchbase.Diagnostics
                     continue;
                 }
 
-                var pass = await EvaluatePassAsync(context, options, bucketLevel, currentConfig(), logger, token)
+                var (config, hasCouchApi) = currentConfig();
+                var pass = await EvaluatePassAsync(context, options, bucketName, config, hasCouchApi, logger, token)
                     .ConfigureAwait(false);
                 onState(pass.Readiness.State);
 
@@ -151,14 +167,15 @@ namespace Couchbase.Diagnostics
         internal static async Task<WaitUntilReadyPass> EvaluatePassAsync(
             ClusterContext context,
             WaitUntilReadyOptions options,
-            bool bucketLevel,
-            BucketConfig? config,
+            string? bucketName,
+            ConfigBase? config,
+            bool hasCouchApi,
             ILogger logger,
             CancellationToken token)
         {
             // Recomputed every pass because the topology can change while we wait.
             var requested = options.EffectiveServiceTypes(context).ToList();
-            var expected = ExpectedServices(context, config, requested, bucketLevel);
+            var expected = ExpectedServices(context, config, requested, bucketName, hasCouchApi);
 
             if (expected.Count == 0)
             {
@@ -176,11 +193,11 @@ namespace Couchbase.Diagnostics
             // nodes that host the bucket. We count before the ping, which means a node that connects in between is
             // still counted as not connected for this pass.
             var kvNodesWithNoConnection = expected.Contains(ServiceType.KeyValue)
-                ? CountKvNodesWithNoConnection(BucketNodesToCount(context, config))
+                ? CountKvNodesWithNoConnection(BucketNodesToCount(context, config, bucketName))
                 : 0;
 
             // Ping only what we evaluate, otherwise every pass pays for a service we ignore.
-            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, config,
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, config, bucketName,
                 new PingOptions
                 {
                     ServiceTypesValue = expected.ToList(),
@@ -223,10 +240,12 @@ namespace Couchbase.Diagnostics
         /// The nodes of the bucket, the list the ping of a bucket wait reads.
         /// </summary>
         /// <remarks>
-        /// A bucket wait with no bucket config counts no node, because its ping then reads every node of the client.
+        /// A cluster level wait counts no node, as it does not expect KV. A bucket wait with no bucket config counts
+        /// no node either, because its ping then reads every node of the client.
         /// </remarks>
-        private static IEnumerable<IClusterNode> BucketNodesToCount(ClusterContext context, BucketConfig? config) =>
-            config is null || config.IsGlobal ? [] : context.GetNodes(config.Name);
+        private static IEnumerable<IClusterNode> BucketNodesToCount(ClusterContext context, ConfigBase? config,
+            string? bucketName) =>
+            bucketName is null || config is null ? [] : context.GetNodes(bucketName);
 
         /// <summary>
         /// True once there is something to evaluate, a config with nodes or at least one connected node.
@@ -235,7 +254,7 @@ namespace Couchbase.Diagnostics
         /// Without a topology nothing is advertised, so an empty expected set would make WaitUntilReady succeed
         /// before the bucket is bootstrapped.
         /// </remarks>
-        internal static bool HasTopology(BucketConfig? config, IEnumerable<IClusterNode>? nodes)
+        internal static bool HasTopology(ConfigBase? config, IEnumerable<IClusterNode>? nodes)
         {
             if (NodesFromConfig(config) is not null)
             {
@@ -363,10 +382,7 @@ namespace Couchbase.Diagnostics
             }
         }
 
-        private static bool HasCouchApi(BucketConfig? config) =>
-            config?.BucketCapabilities?.Contains(BucketCapabilities.COUCHAPI) ?? false;
-
-        private static List<NodeAdapter>? NodesFromConfig(BucketConfig? config)
+        private static List<NodeAdapter>? NodesFromConfig(ConfigBase? config)
         {
             if (config is null)
             {
@@ -386,7 +402,7 @@ namespace Couchbase.Diagnostics
             }
         }
 
-        private static HashSet<ServiceType>? AdvertisedFromConfig(BucketConfig? config)
+        private static HashSet<ServiceType>? AdvertisedFromConfig(ConfigBase? config)
         {
             var nodes = NodesFromConfig(config);
             if (nodes is null)
