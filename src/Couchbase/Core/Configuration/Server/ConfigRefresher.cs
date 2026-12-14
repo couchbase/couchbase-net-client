@@ -13,9 +13,9 @@ using Microsoft.Extensions.Logging;
 namespace Couchbase.Core.Configuration.Server;
 
 /// <summary>
-/// Keeps one config up to date over KV, like the config refreshers of the Java SDK. One background loop fetches the
-/// config from a random KV node when a poll is due, and at once when the server pushes a newer version. Each fetch
-/// sends the version the client has, so a node returns a config only when it has a newer one.
+/// Keeps one config up to date over KV. One background loop fetches the config from a random KV node when a poll is
+/// due, and at once when the server pushes a newer version. Each fetch sends the version the client has, so a node
+/// returns a config only when it has a newer one.
 /// </summary>
 internal abstract partial class ConfigRefresher : IDisposable
 {
@@ -42,8 +42,13 @@ internal abstract partial class ConfigRefresher : IDisposable
     // Completed to wake the loop. The loop replaces it before it reads the requests, so it misses no request.
     private TaskCompletionSource<bool> _wakeUp = NewWakeUp();
 
+    // Set to 1 by a push with no version, and taken by the loop.
+    private int _refreshRequested;
+
+    // The newest pushed version, or null after a give up or a rebootstrap. Pushes swap it with no lock.
+    private PushedVersion? _latestPushed;
+
     // Guarded by _lock.
-    private ConfigVersion? _latestPushedVersion;
     private bool _pushedVersionsForgotten;
     private bool _started;
     private bool _disposed;
@@ -114,7 +119,7 @@ internal abstract partial class ConfigRefresher : IDisposable
     protected virtual void SignalRefreshFailed() => Context.SignalConfigRefreshFailed();
 
     /// <summary>
-    /// The timeout of a config fetch. It is the poll interval, kept between 1 and 5 seconds like the Java SDK.
+    /// The timeout of a config fetch. It is the poll interval, kept between 1 and 5 seconds.
     /// </summary>
     internal static TimeSpan GetFetchTimeout(TimeSpan pollInterval) =>
         pollInterval < MinFetchTimeout ? MinFetchTimeout
@@ -192,17 +197,24 @@ internal abstract partial class ConfigRefresher : IDisposable
 
     /// <summary>
     /// Fetches the config now because the server has <paramref name="version"/>, for example after a config push.
-    /// A version at or below the current one, or at or below a version requested before, is skipped. While no node
-    /// returns the version, the loop asks again with a backoff, up to <see cref="MaxNullConfigRetries"/> times.
+    /// A version at or below the current one, or at or below the newest pushed version, is skipped. While no node
+    /// returns the version, the loop asks again with a backoff, up to <see cref="MaxNullConfigRetries"/> times, and
+    /// then forgets it.
     /// </summary>
+    /// <remarks>
+    /// Runs on the read loop of each KV connection that gets a push, and most pushes are duplicates, so it takes no
+    /// lock.
+    /// </remarks>
     public void RequestRefresh(ConfigVersion version)
     {
         LogServerPushedVersion(Redactor.SystemData(Name), version);
-        lock (_lock)
+        PushedVersion? pushed = null;
+        var latest = Volatile.Read(ref _latestPushed);
+        while (true)
         {
-            if (_latestPushedVersion is { } latest && version <= latest)
+            if (latest is not null && version <= latest.Version)
             {
-                LogSkippingPushedVersion(Redactor.SystemData(Name), version, latest);
+                LogSkippingPushedVersion(Redactor.SystemData(Name), version, latest.Version);
                 return;
             }
 
@@ -212,22 +224,40 @@ internal abstract partial class ConfigRefresher : IDisposable
                 return;
             }
 
-            _latestPushedVersion = version;
+            pushed ??= new PushedVersion(version);
+            var seen = Interlocked.CompareExchange(ref _latestPushed, pushed, latest);
+            if (ReferenceEquals(seen, latest))
+            {
+                break;
+            }
+
+            latest = seen;
         }
 
         WakeUp();
     }
 
     /// <summary>
+    /// Fetches the config at once because the server says it changed but gives no version. The pass ends at the first
+    /// node that answers and is not retried. Requests that come while a pass runs give one more pass.
+    /// </summary>
+    public void RequestRefresh()
+    {
+        LogServerPushedNoVersion(Redactor.SystemData(Name));
+        Volatile.Write(ref _refreshRequested, 1);
+        WakeUp();
+    }
+
+    /// <summary>
     /// Forgets the pushed versions after a rebootstrap. The rebootstrap can move to a cluster with lower
-    /// revisions, and a push from that cluster must not be skipped as already requested. A push at or below
-    /// the current version is still skipped.
+    /// revisions, and a push from that cluster must not be skipped because the old cluster pushed a higher version.
+    /// A push at or below the current version is still skipped.
     /// </summary>
     internal void ForgetPushedVersions()
     {
         lock (_lock)
         {
-            _latestPushedVersion = null;
+            Volatile.Write(ref _latestPushed, null);
             _pushedVersionsForgotten = true;
         }
     }
@@ -284,9 +314,9 @@ internal abstract partial class ConfigRefresher : IDisposable
     /// </summary>
     private async Task RunOnceAsync(Task wakeUp, CancellationToken token)
     {
-        var latestPushedVersion = GetLatestPushedVersion();
+        var latestPushed = GetLatestPushed();
         var currentVersion = CurrentVersion;
-        var pendingVersion = GetPendingVersion(latestPushedVersion, currentVersion);
+        var pendingVersion = GetPendingVersion(latestPushed, currentVersion);
 
         var pollInterval = PollInterval;
         var untilPoll = IsPollingOn(pollInterval)
@@ -297,7 +327,10 @@ internal abstract partial class ConfigRefresher : IDisposable
         var untilRetry = GetTimeUntilRetry(pendingVersion);
         var pollDue = untilPoll <= TimeSpan.Zero;
         var pushDue = untilRetry <= TimeSpan.Zero;
-        if (!pollDue && !pushDue)
+
+        // Taken after the loop renewed its wake-up, so a request that comes later wakes the next turn.
+        var refreshDue = Interlocked.Exchange(ref _refreshRequested, 0) != 0;
+        if (!pollDue && !pushDue && !refreshDue)
         {
             await SleepAsync(wakeUp, untilPoll < untilRetry ? untilPoll : untilRetry, token).ConfigureAwait(false);
             return;
@@ -327,11 +360,17 @@ internal abstract partial class ConfigRefresher : IDisposable
             }
         }
 
+        if (refreshDue && !pushDue && !pollDue)
+        {
+            // A pushed version that waits for its retry delay keeps its retries for its own turn.
+            pendingVersion = null;
+        }
+
         if (pollDue)
         {
             // Restarted here as well, so a poll that gets no answer waits a full interval before the next one.
             _lastPoll = _timeProvider.GetTimestamp();
-            if (!pushDue && !ShouldPoll(nodes))
+            if (!pushDue && !refreshDue && !ShouldPoll(nodes))
             {
                 LogPollSkipped(Redactor.SystemData(Name));
                 return;
@@ -363,9 +402,10 @@ internal abstract partial class ConfigRefresher : IDisposable
             _lastPoll = _timeProvider.GetTimestamp();
         }
 
-        if (pendingVersion is { } pending)
+        // A pending version comes from latestPushed, so it is not null here.
+        if (pendingVersion is not null)
         {
-            TrackPushedVersion(pending, currentVersion, config);
+            TrackPushedVersion(latestPushed!, currentVersion, config);
         }
 
         if (config is null)
@@ -463,10 +503,12 @@ internal abstract partial class ConfigRefresher : IDisposable
     }
 
     /// <summary>
-    /// After a pass for a pushed version, either marks the version done or sets when to ask again.
+    /// After a pass for a pushed version, marks the version done, sets when to ask again, or forgets the version after
+    /// the last retry.
     /// </summary>
-    private void TrackPushedVersion(ConfigVersion pending, ConfigVersion? currentVersion, BucketConfig? fetched)
+    private void TrackPushedVersion(PushedVersion pushed, ConfigVersion? currentVersion, BucketConfig? fetched)
     {
+        var pending = pushed.Version;
         if (fetched?.ConfigVersion >= pending)
         {
             MarkPushedVersionHandled(pending);
@@ -481,7 +523,13 @@ internal abstract partial class ConfigRefresher : IDisposable
         else
         {
             LogGaveUpOnPushedVersion(Redactor.SystemData(Name), pending, _retries.Retries);
-            MarkPushedVersionHandled(pending);
+
+            // Both marks are dropped together, so a later push below this version is fetched and this version is not
+            // asked for again until it is pushed again. A newer push that came during the pass stays and is fetched on
+            // the next turn. A push at or below this version that came just before the clear is skipped, and the
+            // next push or poll repairs it.
+            Interlocked.CompareExchange(ref _latestPushed, null, pushed);
+            MarkPushedVersionHandled(default);
         }
     }
 
@@ -495,8 +543,8 @@ internal abstract partial class ConfigRefresher : IDisposable
     /// <summary>
     /// The pushed version the loop still has to fetch. Null when the client has it, or the loop is done with it.
     /// </summary>
-    private ConfigVersion? GetPendingVersion(ConfigVersion? latestPushedVersion, ConfigVersion? currentVersion) =>
-        latestPushedVersion is { } pushed && pushed > _handledPushedVersion && !(currentVersion >= pushed)
+    private ConfigVersion? GetPendingVersion(PushedVersion? latestPushed, ConfigVersion? currentVersion) =>
+        latestPushed?.Version is { } pushed && pushed > _handledPushedVersion && !(currentVersion >= pushed)
             ? pushed
             : null;
 
@@ -527,7 +575,7 @@ internal abstract partial class ConfigRefresher : IDisposable
     /// <summary>
     /// After <see cref="ForgetPushedVersions"/>, also drops the marks the loop keeps for pushed versions.
     /// </summary>
-    private ConfigVersion? GetLatestPushedVersion()
+    private PushedVersion? GetLatestPushed()
     {
         lock (_lock)
         {
@@ -538,7 +586,7 @@ internal abstract partial class ConfigRefresher : IDisposable
                 MarkPushedVersionHandled(default);
             }
 
-            return _latestPushedVersion;
+            return Volatile.Read(ref _latestPushed);
         }
     }
 
@@ -572,6 +620,12 @@ internal abstract partial class ConfigRefresher : IDisposable
     private void WakeUp() => Volatile.Read(ref _wakeUp).TrySetResult(true);
 
     private static TaskCompletionSource<bool> NewWakeUp() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // A reference to it is read and swapped whole. A ConfigVersion field read with no lock could mix two writes.
+    private sealed class PushedVersion(ConfigVersion version)
+    {
+        public ConfigVersion Version { get; } = version;
+    }
 
     /// <summary>
     /// Counts the retries for one pushed version against one effective version. The count starts again when
@@ -623,6 +677,9 @@ internal abstract partial class ConfigRefresher : IDisposable
 
     [LoggerMessage(2, LogLevel.Trace, "The server pushed version {pushedVersion} of {name}")]
     private partial void LogServerPushedVersion(Redacted<string> name, ConfigVersion pushedVersion);
+
+    [LoggerMessage(19, LogLevel.Trace, "The server pushed a change of {name} with no version")]
+    private partial void LogServerPushedNoVersion(Redacted<string> name);
 
     [LoggerMessage(3, LogLevel.Trace, "Fetching the config of {name} from {endpoint}, newer than {knownVersion}")]
     private partial void LogFetching(Redacted<string> name, Redacted<HostEndpointWithPort> endpoint, ConfigVersion? knownVersion);

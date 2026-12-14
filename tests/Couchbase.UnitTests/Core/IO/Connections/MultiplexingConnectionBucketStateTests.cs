@@ -46,11 +46,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             using var stream = new FeedStream();
             var connection = CreateConnection(stream);
             var marker = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            connection.OnClusterMapChangeNotification = response =>
-            {
-                response.Dispose();
-                marker.TrySetResult(true);
-            };
+            connection.OnServerRequest = _ => marker.TrySetResult(true);
 
             // Act
 
@@ -75,11 +71,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             using var stream = new FeedStream();
             var connection = CreateConnection(stream);
             var marker = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            connection.OnClusterMapChangeNotification = response =>
-            {
-                response.Dispose();
-                marker.TrySetResult(true);
-            };
+            connection.OnServerRequest = _ => marker.TrySetResult(true);
 
             // Act
 
@@ -155,7 +147,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             return packet;
         }
 
-        // A server-initiated request with no body, which the connection hands to OnClusterMapChangeNotification.
+        // A server-initiated request with no body, which the connection hands to OnServerRequest.
         private static byte[] ServerPush()
         {
             var packet = new byte[HeaderOffsets.HeaderLength];

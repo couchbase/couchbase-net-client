@@ -150,18 +150,6 @@ namespace Couchbase.Core
         internal string FixedBucketName { get; }
 
         /// <summary>
-        /// Keeps the config this node serves up to date. It is the refresher of the bucket for a bucket node, or of the
-        /// cluster for a cluster node. A Memcached bucket has none, because it gets its config over HTTP streaming.
-        /// The seed of a bucket open has none until the open binds it to its bucket.
-        /// </summary>
-        private ConfigRefresher ConfigRefresher => Owner switch
-        {
-            BucketBase bucket => bucket.Refresher,
-            null when FixedBucketName == null => _context.GlobalConfigRefresher,
-            _ => null
-        };
-
-        /// <summary>
         /// The view of this node in a cluster or bucket config.
         /// </summary>
         /// <remarks>
@@ -778,10 +766,11 @@ namespace Couchbase.Core
         #region IKvHandshakeNode
 
         /// <summary>
-        /// Handles a clustermap change notification the server sent on a connection of this node.
+        /// Handles a request the server sent on a connection of this node. A bucket push reaches the refresher of
+        /// the bucket that owns this node. The seed of a bucket open has no owner yet, so it drops a bucket push.
         /// </summary>
-        public void HandleClusterMapChangeNotification(SlicedMemoryOwner<byte> operationResponse) =>
-            _context.ConfigPushHandler.Handle(operationResponse, EndPoint.Host, ConfigRefresher);
+        public void HandleServerRequest(ReadOnlyMemory<byte> frame) =>
+            _context.ConfigPushHandler.Handle(frame.Span, (Owner as BucketBase)?.Refresher);
 
         void IKvHandshakeNode.SetServerFeatures(ServerFeatureSet features)
         {
