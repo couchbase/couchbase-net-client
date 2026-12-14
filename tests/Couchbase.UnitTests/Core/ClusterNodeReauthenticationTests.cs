@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
@@ -80,6 +81,7 @@ public class ClusterNodeReauthenticationTests
             logger: nodeLogger);
 
         // Act
+        var logged = nodeLogger.Entries.Count;
         await clusterNode.ReauthenticateKvConnectionsAsync();
 
         // Assert - All connections should have been authenticated
@@ -89,7 +91,7 @@ public class ClusterNodeReauthenticationTests
 
         // NCBC-4454. RFC 0087: the update logs one INFO line, from the cluster, so each node's successful
         // reauthentication logs nothing above DEBUG.
-        Assert.DoesNotContain(nodeLogger.Entries, e => e.Level > LogLevel.Debug);
+        Assert.Empty(AboveDebugSince(nodeLogger, logged));
         mockMechanism.Verify(
             m => m.AuthenticateAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()),
             Times.Exactly(3));
@@ -236,10 +238,11 @@ public class ClusterNodeReauthenticationTests
         var clusterNode = CreateClusterNode(mockConnectionPool.Object, mockSaslMechanismFactory.Object,
             new JwtAuthenticator("test-jwt-token"), logger: nodeLogger);
 
+        var logged = nodeLogger.Entries.Count;
         await AssertCompleted(clusterNode.ReauthenticateKvConnectionsAsync());
 
         // The node logs nothing above DEBUG: the connection gives the failure, once, on its disconnect line.
-        Assert.DoesNotContain(nodeLogger.Entries, e => e.Level > LogLevel.Debug);
+        Assert.Empty(AboveDebugSince(nodeLogger, logged));
         mockConnection.Verify(c => c.SetEnding(It.Is<KvConnectionEnding>(e => e.IsUnexpected &&
             e.Reason == "reauthentication failed for JWT using OAUTHBEARER: AUTH_ERROR (0x20), server ref 51c2d3e4")),
             Times.Once);
@@ -526,6 +529,12 @@ public class ClusterNodeReauthenticationTests
     /// and <see cref="IConnectionPool.ScaleAsync"/> with inert defaults so that the refill code path at
     /// the end of ReauthenticateKvConnectionsAsync is a no-op unless the test overrides these.
     /// </summary>
+    // The lines above DEBUG that the node logged after its first start entries, as text, so that a failure shows
+    // them. Building the node can log on its own: on .NET Framework, setting the ServicePoint options of the test
+    // node's URIs can log at INFO.
+    private static IReadOnlyList<string> AboveDebugSince(ListLogger<ClusterNode> logger, int start) =>
+        logger.Entries.Skip(start).Where(e => e.Level > LogLevel.Debug).Select(e => $"{e.Level}: {e.Message}").ToList();
+
     private static void SetupPoolRefillDefaults(Mock<IConnectionPool> mockConnectionPool)
     {
         var mockFreezeDisposable = new Mock<IAsyncDisposable>();
