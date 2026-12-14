@@ -60,8 +60,15 @@ namespace Couchbase.Core.IO.Operations
         private static void HandleCancellation(object? state)
         {
             var operation = (IOperation) state!;
+            var tokenPair = operation.TokenPair;
 
-            operation.TrySetCanceled(operation.TokenPair.CanceledToken);
+            // Record the cause once, before the cancel, so a response that arrives just after it sees the cause, and a
+            // caller cancel that races the timeout cannot change it.
+            operation.LatchCancelCause(tokenPair.IsExternalCancellation
+                ? OperationCancelCause.Caller
+                : OperationCancelCause.Timeout);
+
+            operation.TrySetCanceled(tokenPair.CanceledToken);
         }
     }
 }

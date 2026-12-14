@@ -113,6 +113,12 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
 
         public TimeSpan? DispatchLatency => null;
 
+        public IOrphanLatencyRecorder OrphanLatencyRecorder { get; set; }
+
+        public OperationCancelCause LatchCancelCause(OperationCancelCause cause) => cause;
+
+        public OperationCancelCause CancelCause => OperationCancelCause.None;
+
         public SlicedMemoryOwner<byte> ExtractBody()
         {
             throw new NotImplementedException();

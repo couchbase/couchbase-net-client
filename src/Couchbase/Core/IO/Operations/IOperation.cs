@@ -198,6 +198,22 @@ namespace Couchbase.Core.IO.Operations
         TimeSpan? DispatchLatency { get; }
 
         /// <summary>
+        /// Records the latency of a response that arrives after this attempt timed out. The node that sends the
+        /// operation sets it.
+        /// </summary>
+        IOrphanLatencyRecorder? OrphanLatencyRecorder { get; set; }
+
+        /// <summary>
+        /// Records why this attempt was canceled, if no cause is recorded yet, and returns the recorded cause.
+        /// </summary>
+        OperationCancelCause LatchCancelCause(OperationCancelCause cause);
+
+        /// <summary>
+        /// Why this attempt was canceled, or <see cref="OperationCancelCause.None"/>.
+        /// </summary>
+        OperationCancelCause CancelCause { get; }
+
+        /// <summary>
         /// Returns a block of memory containing the body of the operation response. May only be called once.
         /// Ownership of the block of memory is transferred to the caller, which is then responsible for disposing it.
         /// </summary>
