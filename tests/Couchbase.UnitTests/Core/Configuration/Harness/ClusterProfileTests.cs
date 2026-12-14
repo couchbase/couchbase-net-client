@@ -7,6 +7,10 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Diagnostics.Tracing;
+using Couchbase.Core.IO.Operations;
+using Couchbase.Core.IO.Serializers;
+using Couchbase.Core.IO.Transcoders;
 using Couchbase.Test.Common.Configuration;
 using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,6 +20,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 {
     public class ClusterProfileTests
     {
+        private static readonly ITypeTranscoder Transcoder =
+            new JsonTranscoder(SystemTextJsonSerializer.Create(InternalSerializationContext.Default));
+
         // The server sends these, but the SDK config classes have no property for them.
         private static readonly string[] SdkIgnoredPaths =
         [
@@ -175,8 +182,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         [MemberData(nameof(CapellaExamples))]
         public void CapellaExample_WithTheConnectionStringOfTheSetup_PicksTheNetworkOfTheSetup(string profile, string example)
         {
-            var json = ClusterProfile.Load(profile).Example(example).Json;
-            var raw = JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig)!;
+            var capture = ClusterProfile.Load(profile).Example(example);
+            var raw = Parse(TestNetworkSelector.Create())!;
             var defaultHosts = raw.NodesExt.Select(n => n.Hostname).ToList();
             var privateLink = profile == ClusterProfile.CapellaPrivateLink;
             var endpointHost = privateLink
@@ -188,15 +195,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             };
             var selector = new NetworkSelector(options, NullLogger<NetworkSelector>.Instance, TestRedactor.None);
 
-            // The origin host only replaces $HOST, which the captures do not hold.
-            var config = ConfigParser.Parse(json, defaultHosts[0], selector);
+            var config = Parse(selector);
 
             var expected = privateLink ? NetworkResolution.External : NetworkResolution.Default;
             Assert.NotNull(config);
             Assert.Equal(expected, selector.Selected);
             Assert.Equal(expected, config.NetworkResolution);
             var nodes = config.GetNodes();
-            var defaultNodes = ConfigParser.Parse(json, defaultHosts[0], TestNetworkSelector.Create())!.GetNodes();
+            var defaultNodes = raw.GetNodes();
             Assert.Equal(defaultNodes.Count, nodes.Count);
             if (privateLink)
             {
@@ -207,6 +213,12 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
                 Assert.Equal(defaultNodes.Select(n => n.Hostname), nodes.Select(n => n.Hostname));
                 Assert.All(nodes, n => Assert.Contains(HostEndpointWithPort.Create(n, options).Host, defaultHosts));
             }
+
+            // The captures hold no $HOST, so the origin host changes nothing.
+            ConfigBase? Parse(NetworkSelector networkSelector) => capture.Kind == ClusterProfile.BucketKind
+                ? ConfigParser.ParseBucketConfig(capture.Json, "origin.example.com", networkSelector)
+                : ConfigParser.ParseClusterConfig(Encoding.UTF8.GetBytes(capture.Json), DataType.Json, "origin.example.com",
+                    Transcoder, null, NoopRequestSpan.Instance, networkSelector);
         }
 
         /// <summary>

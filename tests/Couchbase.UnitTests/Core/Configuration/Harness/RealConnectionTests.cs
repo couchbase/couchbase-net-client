@@ -40,7 +40,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
                 bucket.DefaultCollection().GetAsync(KeyOn(bucket, Node0)).WaitAsync(Timeout));
-            var config = await node.GetClusterMap();
+            var config = await node.GetBucketConfig();
 
             Assert.Equal(Rev(10), config.ConfigVersion);
             var pool = Assert.IsType<ChannelConnectionPool>(((ClusterNode)node).ConnectionPool);

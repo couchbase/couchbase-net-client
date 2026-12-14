@@ -84,9 +84,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             var node0 = SdkNode(harness, Node0);
             var node1 = SdkNode(harness, Node1);
 
-            var fromNode0 = await node0.GetClusterMap();
-            var fromNode1 = await node1.GetClusterMap();
-            await Assert.ThrowsAsync<TemporaryFailureException>(() => node0.GetClusterMap());
+            var fromNode0 = await node0.GetClusterConfig();
+            var fromNode1 = await node1.GetClusterConfig();
+            await Assert.ThrowsAsync<TemporaryFailureException>(() => node0.GetClusterConfig());
 
             Assert.Equal([(Endpoint, 11210, Node0), (Endpoint, 11209, Node1)],
                 harness.Nodes.Select(n => (n.Hostname, n.EndPoint.Port, n.Name)));

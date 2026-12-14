@@ -8,7 +8,7 @@ using Couchbase.Test.Common.Configuration;
 namespace Couchbase.LoadTests.Core.Configuration
 {
     /// <summary>
-    /// ClusterContext.ConfigUpdatedAsync with N global nodes. Bug 1 keeps GlobalConfig at the bootstrap rev, so the latest
+    /// ClusterContext.ClusterConfigUpdatedAsync with N global nodes. Bug 1 keeps GlobalConfig at the bootstrap rev, so the latest
     /// map delivered again (LatestAgain) reprocesses every node like a new rev (NextRev, the baseline of the Ratio column).
     /// Polling delivers that map for each node every 2.5 s. SameAsGlobalConfig is the cost of a repeat once the bug is fixed.
     /// </summary>
@@ -21,9 +21,9 @@ namespace Couchbase.LoadTests.Core.Configuration
 
         private ConfigHarness _harness = null!;
         private ClusterMapBuilder _map = null!;
-        private BucketConfig _bootstrapCopy = null!;
-        private BucketConfig _latest = null!;
-        private BucketConfig[] _nextRevs = [];
+        private ClusterConfig _bootstrapCopy = null!;
+        private ClusterConfig _latest = null!;
+        private ClusterConfig[] _nextRevs = [];
         private int _next;
         private ulong _rev = 2;
 
@@ -36,19 +36,19 @@ namespace Couchbase.LoadTests.Core.Configuration
             _map = BenchmarkMaps.Global(Nodes, rev: 1);
             // Real time keeps the fake clock bookkeeping out of the measured cost.
             _harness = ConfigHarness.Create(_map, clock: TimeProvider.System);
-            _bootstrapCopy = BenchmarkMaps.Arrived(_map, _harness);
-            _latest = BenchmarkMaps.Arrived(_map.Rev(_rev), _harness);
-            await _harness.Context.ConfigUpdatedAsync(_latest);
+            _bootstrapCopy = BenchmarkMaps.ArrivedCluster(_map, _harness);
+            _latest = BenchmarkMaps.ArrivedCluster(_map.Rev(_rev), _harness);
+            await _harness.Context.ClusterConfigUpdatedAsync(_latest);
         }
 
         // A fixed invocation count lets each iteration parse its configs up front, so NextRev gets a higher rev on every call.
         [IterationSetup(Target = nameof(NextRev))]
         public void PrepareNextRevs()
         {
-            _nextRevs = new BucketConfig[InvocationsPerIteration];
+            _nextRevs = new ClusterConfig[InvocationsPerIteration];
             for (var i = 0; i < _nextRevs.Length; i++)
             {
-                _nextRevs[i] = BenchmarkMaps.Arrived(_map.Rev(++_rev), _harness);
+                _nextRevs[i] = BenchmarkMaps.ArrivedCluster(_map.Rev(++_rev), _harness);
             }
             _next = 0;
         }
@@ -57,13 +57,13 @@ namespace Couchbase.LoadTests.Core.Configuration
         public Task Cleanup() => _harness.DisposeAsync().AsTask();
 
         [Benchmark]
-        public Task SameAsGlobalConfig() => _harness.Context.ConfigUpdatedAsync(_bootstrapCopy);
+        public Task SameAsGlobalConfig() => _harness.Context.ClusterConfigUpdatedAsync(_bootstrapCopy);
 
         [Benchmark]
-        public Task LatestAgain() => _harness.Context.ConfigUpdatedAsync(_latest);
+        public Task LatestAgain() => _harness.Context.ClusterConfigUpdatedAsync(_latest);
 
         [Benchmark(Baseline = true)]
-        public Task NextRev() => _harness.Context.ConfigUpdatedAsync(_nextRevs[_next++]);
+        public Task NextRev() => _harness.Context.ClusterConfigUpdatedAsync(_nextRevs[_next++]);
     }
 }
 

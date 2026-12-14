@@ -36,6 +36,13 @@ namespace Couchbase.LoadTests.Core.Configuration
             harness.MapNetwork(map.Build())
             ?? throw new InvalidOperationException($"The network selector ignored map {map.Name}.");
 
+        /// <summary>
+        /// Parses a global map like <see cref="ClusterMapBuilder.BuildCluster"/>, then maps it like <see cref="Arrived"/>.
+        /// </summary>
+        internal static ClusterConfig ArrivedCluster(ClusterMapBuilder map, ConfigHarness harness) =>
+            harness.MapNetwork(map.BuildCluster())
+            ?? throw new InvalidOperationException("The network selector ignored the global map.");
+
         private static ClusterMapBuilder WithNodes(ClusterMapBuilder map, int nodes, ulong rev,
             Action<int, NodeBuilder>? configure)
         {

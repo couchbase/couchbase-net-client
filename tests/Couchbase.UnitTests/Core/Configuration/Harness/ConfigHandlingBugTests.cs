@@ -51,7 +51,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
 
-            await harness.ApplyGlobalAsync(GlobalMap(20).Node("node-0.example.com", n => n.Query(9093)).Build());
+            await harness.ApplyGlobalAsync(GlobalMap(20).Node("node-0.example.com", n => n.Query(9093)).BuildCluster());
 
             Assert.Equal(Rev(20), harness.GlobalVersion);
         }
@@ -65,8 +65,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal([Node0, Node1], harness.Bucket(BucketName).Nodes);
             Assert.Equal([Node0, Node1, QueryNode], harness.Nodes.Select(n => n.Name));
 
-            await harness.ApplyGlobalAsync(GlobalMap(20).Node("node-0.example.com", n => n.Query(9093)).Build());
-            await harness.ApplyGlobalAsync(GlobalMap(15).Build());
+            await harness.ApplyGlobalAsync(GlobalMap(20).Node("node-0.example.com", n => n.Query(9093)).BuildCluster());
+            await harness.ApplyGlobalAsync(GlobalMap(15).BuildCluster());
 
             Assert.All(harness.Nodes, n => Assert.Equal(Rev(20), n.Version));
             Assert.Equal(9093, harness.Nodes[0].QueryUri!.Port);
@@ -77,9 +77,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         public async Task OlderGlobalMap_AfterNewerOneRemovedHost_DoesNotRecreateIt()
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
-            await harness.ApplyGlobalAsync(GlobalMap(20).RemoveNode(QueryNode).Build());
+            await harness.ApplyGlobalAsync(GlobalMap(20).RemoveNode(QueryNode).BuildCluster());
 
-            await harness.ApplyGlobalAsync(GlobalMap(15).Build());
+            await harness.ApplyGlobalAsync(GlobalMap(15).BuildCluster());
 
             Assert.DoesNotContain(QueryNode, harness.Nodes.Select(n => n.Hostname));
             Assert.Equal(3, harness.NodesCreated);
@@ -91,7 +91,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
 
-            await harness.ApplyGlobalAsync(GlobalMap(20).ClusterCapabilities("n1ql", "enhancedPreparedStatements").Build());
+            await harness.ApplyGlobalAsync(GlobalMap(20).ClusterCapabilities("n1ql", "enhancedPreparedStatements").BuildCluster());
 
             Assert.True(harness.Context.GlobalConfig.HasClusterCap("n1ql.enhancedPreparedStatements"),
                 "GlobalConfig does not have the n1ql.enhancedPreparedStatements capability of rev 20.");
@@ -280,7 +280,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(External(ClusterMapBuilder.Global().Rev(11)));
             harness.Server.SetMap(External(ClusterMapBuilder.Bucket(BucketName).Rev(11)));
             harness.Server.PushBrief(Node0, 1, 11);
-            await harness.WaitForPublishedAsync(BucketConfig.GlobalBucketName, Rev(11), Timeout);
+            await harness.WaitForClusterPublishedAsync(Rev(11), Timeout);
             await harness.WaitForPublishedAsync(BucketName, Rev(11), Timeout);
             await harness.DrainAsync();
 
@@ -423,7 +423,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(External(ClusterMapBuilder.Global().Rev(12)));
             harness.Server.SetMap(External(ClusterMapBuilder.Bucket(BucketName).Rev(12)));
             harness.Server.PushBrief(Node0, 1, 12);
-            await harness.WaitForPublishedAsync(BucketConfig.GlobalBucketName, Rev(12), Timeout);
+            await harness.WaitForClusterPublishedAsync(Rev(12), Timeout);
             await harness.WaitForPublishedAsync(BucketName, Rev(12), Timeout);
             await harness.DrainAsync();
 
@@ -1254,7 +1254,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(ThreeKvNodes(ClusterMapBuilder.Global(), 11));
 
             harness.Server.PushBrief(ThreeHosts[0], 1, 11);
-            await harness.WaitForPublishedAsync(Couchbase.Core.Configuration.Server.BucketConfig.GlobalBucketName, Rev(11), Timeout);
+            await harness.WaitForClusterPublishedAsync(Rev(11), Timeout);
             await harness.DrainAsync().WaitAsync(Timeout);
 
             Assert.Equal(Rev(11), harness.GlobalVersion);
@@ -2063,7 +2063,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             harness.Server.SetMap(GlobalMap(12));
 
             harness.Server.Serve(Node0, GlobalMap(12));
-            await harness.WaitForPublishedAsync(Couchbase.Core.Configuration.Server.BucketConfig.GlobalBucketName, Rev(12), Timeout);
+            await harness.WaitForClusterPublishedAsync(Rev(12), Timeout);
             await harness.AdvanceAsync(PushRetryWindow).WaitAsync(Timeout);
 
             Assert.Equal(Rev(12), harness.GlobalVersion);
@@ -2439,15 +2439,16 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             WaitUntilReadyOptions options)
         {
             using var cts = new System.Threading.CancellationTokenSource(Timeout);
-            return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucketLevel: true,
-                bucket.CurrentConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+            var config = bucket.CurrentConfig;
+            return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucket.Name,
+                config, WaitUntilReadyEvaluator.HasCouchApi(config), NullLogger.Instance, cts.Token).WaitAsync(Timeout);
         }
 
         private static async Task<WaitUntilReadyPass> ClusterWaitPassAsync(ConfigHarness harness, WaitUntilReadyOptions options)
         {
             using var cts = new System.Threading.CancellationTokenSource(Timeout);
-            return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucketLevel: false,
-                harness.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+            return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucketName: null,
+                harness.Context.GlobalConfig, hasCouchApi: false, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
         }
 
         /// <summary>

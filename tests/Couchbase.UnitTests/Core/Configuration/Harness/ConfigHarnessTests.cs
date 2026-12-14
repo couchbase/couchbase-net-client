@@ -79,7 +79,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
 
-            await harness.ApplyGlobalAsync(GlobalMap(11).Nodes(1).Build());
+            await harness.ApplyGlobalAsync(GlobalMap(11).Nodes(1).BuildCluster());
 
             Assert.Equal(4, harness.NodesCreated);
             Assert.Equal("node-3.example.com", harness.Nodes.Last().Hostname);
@@ -92,7 +92,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap());
 
-            await harness.ApplyGlobalAsync(GlobalMap(11).RemoveNode(QueryNode).Build());
+            await harness.ApplyGlobalAsync(GlobalMap(11).RemoveNode(QueryNode).BuildCluster());
 
             Assert.Equal(["node-0.example.com", "node-1.example.com"], harness.Nodes.Select(n => n.Hostname));
             Assert.All(harness.Nodes, n => Assert.Equal(Rev(11), n.Version));

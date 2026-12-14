@@ -46,7 +46,6 @@ namespace Couchbase.Test.Common.Configuration
 
         private static readonly Regex FakeNodeHost = new(@"^node-(\d+)\.example\.com$", RegexOptions.CultureInvariant);
 
-        private readonly bool _isGlobal;
         private readonly string _bucketUuid;
         private readonly List<NodeBuilder> _nodes = new();
         private readonly List<string> _bucketCapabilities = new();
@@ -63,17 +62,23 @@ namespace Couchbase.Test.Common.Configuration
         private short[][]? _chains;
         private short[][]? _forwardChains;
 
-        private ClusterMapBuilder(string name, bool isGlobal, ClusterProfile? profile = null)
+        private ClusterMapBuilder(string? name, ClusterProfile? profile = null)
         {
             Name = name;
-            _isGlobal = isGlobal;
             Profile = profile;
-            if (isGlobal) _bucketUuid = string.Empty;
+            if (name is null) _bucketUuid = string.Empty;
             else if (profile is not null && name == profile.BucketName && ProfileJson.Text(profile.BucketTemplate.Source["uuid"]) is { } uuid) _bucketUuid = uuid;
             else _bucketUuid = DeterministicUuid(name);
         }
 
-        public string Name { get; }
+        /// <summary>
+        /// The bucket name, or null for a global map.
+        /// </summary>
+        public string? Name { get; }
+
+        private bool IsGlobal => Name is null;
+
+        private string BucketName => Name ?? throw new InvalidOperationException("A global map has no bucket name.");
 
         /// <summary>
         /// The profile the map follows, or null for a map with the fields the SDK reads.
@@ -85,22 +90,22 @@ namespace Couchbase.Test.Common.Configuration
         internal int Replicas => _replicas;
 
         /// <summary>
-        /// A global (GCCCP) map. It has no name field, so the SDK names it <see cref="BucketConfig.GlobalBucketName"/>.
+        /// A global (GCCCP) map. It has no name field, and <see cref="BuildCluster"/> parses it.
         /// </summary>
-        public static ClusterMapBuilder Global() => new(BucketConfig.GlobalBucketName, isGlobal: true);
+        public static ClusterMapBuilder Global() => new(null);
 
         /// <summary>
         /// A global map with the constant fields of a profile, for example its capabilities and cluster labels.
         /// </summary>
         public static ClusterMapBuilder Global(ClusterProfile profile) =>
-            new ClusterMapBuilder(BucketConfig.GlobalBucketName, isGlobal: true, profile).FromTemplate(profile.ClusterTemplate);
+            new ClusterMapBuilder(null, profile).FromTemplate(profile.ClusterTemplate);
 
         /// <summary>
         /// A couchbase bucket map with 1024 vbuckets and one replica until <see cref="VBuckets"/> changes it.
         /// </summary>
         public static ClusterMapBuilder Bucket(string name)
         {
-            var builder = new ClusterMapBuilder(name, isGlobal: false);
+            var builder = new ClusterMapBuilder(name);
             builder._bucketCapabilities.AddRange(DefaultBucketCapabilities);
             return builder;
         }
@@ -110,7 +115,7 @@ namespace Couchbase.Test.Common.Configuration
         /// The bucket of the capture keeps its uuid. Another name gets its own uuid.
         /// </summary>
         public static ClusterMapBuilder Bucket(string name, ClusterProfile profile) =>
-            new ClusterMapBuilder(name, isGlobal: false, profile).FromTemplate(profile.BucketTemplate);
+            new ClusterMapBuilder(name, profile).FromTemplate(profile.BucketTemplate);
 
         public ClusterMapBuilder Rev(ulong rev)
         {
@@ -284,7 +289,7 @@ namespace Couchbase.Test.Common.Configuration
 
         public ClusterMapBuilder Clone()
         {
-            var clone = new ClusterMapBuilder(Name, _isGlobal, Profile)
+            var clone = new ClusterMapBuilder(Name, Profile)
             {
                 _rev = _rev,
                 _epoch = _epoch,
@@ -321,10 +326,22 @@ namespace Couchbase.Test.Common.Configuration
         }
 
         /// <summary>
-        /// Parses the JSON the way the SDK does, so <see cref="BucketConfig.ConfigVersion"/> is set.
+        /// Parses the JSON of a bucket map the way the SDK does, so <see cref="ConfigBase.ConfigVersion"/> is set.
         /// </summary>
-        public BucketConfig Build() =>
-            JsonSerializer.Deserialize(ToUtf8Bytes(), InternalSerializationContext.Default.BucketConfig)!;
+        public BucketConfig Build()
+        {
+            if (IsGlobal) throw new InvalidOperationException($"A global map gives a cluster config, so call {nameof(BuildCluster)}.");
+            return JsonSerializer.Deserialize(ToUtf8Bytes(), InternalSerializationContext.Default.BucketConfig)!;
+        }
+
+        /// <summary>
+        /// Parses the JSON of a global map the way the SDK does, so <see cref="ConfigBase.ConfigVersion"/> is set.
+        /// </summary>
+        public ClusterConfig BuildCluster()
+        {
+            if (!IsGlobal) throw new InvalidOperationException($"A bucket map gives a bucket config, so call {nameof(Build)}.");
+            return JsonSerializer.Deserialize(ToUtf8Bytes(), InternalSerializationContext.Default.ClusterConfig)!;
+        }
 
         private ClusterMapBuilder FromTemplate(ProfileTemplate template)
         {
@@ -369,17 +386,17 @@ namespace Couchbase.Test.Common.Configuration
             writer.WriteNumber("rev", _rev);
             writer.WriteNumber("revEpoch", _epoch);
 
-            if (!_isGlobal)
+            if (!IsGlobal)
             {
-                writer.WriteString("name", Name);
+                writer.WriteString("name", BucketName);
                 writer.WriteString("nodeLocator", "vbucket");
                 writer.WriteString("uuid", _bucketUuid);
-                writer.WriteString("uri", $"/pools/default/buckets/{Name}?bucket_uuid={_bucketUuid}");
-                writer.WriteString("streamingUri", $"/pools/default/bucketsStreaming/{Name}?bucket_uuid={_bucketUuid}");
+                writer.WriteString("uri", $"/pools/default/buckets/{BucketName}?bucket_uuid={_bucketUuid}");
+                writer.WriteString("streamingUri", $"/pools/default/bucketsStreaming/{BucketName}?bucket_uuid={_bucketUuid}");
                 writer.WriteString("bucketCapabilitiesVer", string.Empty);
                 WriteStrings(writer, "bucketCapabilities", _bucketCapabilities);
                 writer.WriteStartObject("ddocs");
-                writer.WriteString("uri", $"/pools/default/buckets/{Name}/ddocs");
+                writer.WriteString("uri", $"/pools/default/buckets/{BucketName}/ddocs");
                 writer.WriteEndObject();
                 WriteVBucketServerMap(writer, null);
                 WriteLegacyNodes(writer);
@@ -408,7 +425,7 @@ namespace Couchbase.Test.Common.Configuration
         /// </summary>
         private void WriteFromProfile(Utf8JsonWriter writer, ClusterProfile profile)
         {
-            var template = _isGlobal ? profile.ClusterTemplate : profile.BucketTemplate;
+            var template = IsGlobal ? profile.ClusterTemplate : profile.BucketTemplate;
             writer.WriteStartObject();
             foreach (var key in template.KeyOrder)
             {
@@ -438,22 +455,22 @@ namespace Couchbase.Test.Common.Configuration
                     case "clusterName":
                         if (_clusterName is not null) writer.WriteString(key, _clusterName);
                         break;
-                    case "name" when !_isGlobal:
-                        writer.WriteString(key, Name);
+                    case "name" when !IsGlobal:
+                        writer.WriteString(key, BucketName);
                         break;
-                    case "uuid" when !_isGlobal:
+                    case "uuid" when !IsGlobal:
                         writer.WriteString(key, _bucketUuid);
                         break;
-                    case "numVBuckets" when !_isGlobal:
+                    case "numVBuckets" when !IsGlobal:
                         writer.WriteNumber(key, _vbucketCount);
                         break;
-                    case "bucketCapabilities" when !_isGlobal:
+                    case "bucketCapabilities" when !IsGlobal:
                         WriteStrings(writer, key, _bucketCapabilities);
                         break;
-                    case "vBucketServerMap" when !_isGlobal:
+                    case "vBucketServerMap" when !IsGlobal:
                         WriteVBucketServerMap(writer, template);
                         break;
-                    case "nodes" when !_isGlobal:
+                    case "nodes" when !IsGlobal:
                         WriteLegacyNodes(writer);
                         break;
                     default:
@@ -471,7 +488,7 @@ namespace Couchbase.Test.Common.Configuration
         {
             if (template.Pattern(path) is { } pattern)
             {
-                writer.WriteString(name, pattern.Replace("{name}", Name).Replace("{uuid}", _bucketUuid));
+                writer.WriteString(name, pattern.Replace("{name}", Name ?? string.Empty).Replace("{uuid}", _bucketUuid));
                 return;
             }
 
@@ -496,7 +513,7 @@ namespace Couchbase.Test.Common.Configuration
             // The server lists the bucket nodes first, in the order of nodes[] and serverList, as the SDK pairs the
             // three lists by index. Every other node follows, and the builder puts the nodes with no KV before the
             // KV nodes outside the bucket.
-            IEnumerable<NodeBuilder> nodes = _isGlobal
+            IEnumerable<NodeBuilder> nodes = IsGlobal
                 ? _nodes
                 : _nodes.OrderBy(n => n.IsInBucket ? 0 : n.IsOutsideBucket ? 2 : 1);
             writer.WriteStartArray("nodesExt");
@@ -512,7 +529,7 @@ namespace Couchbase.Test.Common.Configuration
             writer.WriteStartArray("nodes");
             foreach (var node in _nodes.Where(n => n.IsInBucket))
             {
-                node.WriteLegacyNode(writer, Name, _bucketUuid);
+                node.WriteLegacyNode(writer, BucketName, _bucketUuid);
             }
             writer.WriteEndArray();
         }
@@ -706,7 +723,7 @@ namespace Couchbase.Test.Common.Configuration
 
         private void ThrowIfGlobal(string method)
         {
-            if (_isGlobal) throw new InvalidOperationException($"A global map has no buckets, so {method} does not apply.");
+            if (IsGlobal) throw new InvalidOperationException($"A global map has no buckets, so {method} does not apply.");
         }
 
         private static void WriteStrings(Utf8JsonWriter writer, string propertyName, IEnumerable<string> values)

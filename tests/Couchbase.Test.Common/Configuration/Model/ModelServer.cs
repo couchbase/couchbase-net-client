@@ -17,7 +17,7 @@ namespace Couchbase.Test.Common.Configuration.Model
     /// </remarks>
     internal sealed class ModelServer(ClusterModel model, FakeClusterServer server)
     {
-        private readonly Dictionary<(string Host, string Map), Delivery> _served = new();
+        private readonly Dictionary<(string Host, string? Bucket), Delivery> _served = new();
         private readonly HashSet<string> _departed = new(StringComparer.Ordinal);
         private readonly HashSet<string> _toLeave = new(StringComparer.Ordinal);
         private Dictionary<string, Place> _places = Places(model, []);
@@ -45,7 +45,7 @@ namespace Couchbase.Test.Common.Configuration.Model
             Leave(except);
             var hosts = model.Cluster.Nodes.Select(n => n.Hostname).ToList();
             hosts.AddRange(_served
-                .Where(s => s.Key.Map == BucketConfig.GlobalBucketName && s.Value.Map.Node(s.Key.Host) is not null)
+                .Where(s => s.Key.Bucket is null && s.Value.Map.Node(s.Key.Host) is not null)
                 .Select(s => s.Key.Host)
                 .Where(h => !hosts.Contains(h))
                 .OrderBy(h => h, StringComparer.Ordinal)
@@ -95,7 +95,7 @@ namespace Couchbase.Test.Common.Configuration.Model
         /// delivery to the node.
         /// </summary>
         public ConfigVersion? Served(string host, string? bucket) =>
-            _served.TryGetValue((host, bucket ?? BucketConfig.GlobalBucketName), out var delivery) ? delivery.Map.Version : null;
+            _served.TryGetValue((host, bucket), out var delivery) ? delivery.Map.Version : null;
 
         private List<string> Leave(Func<string, bool> delivered)
         {
@@ -150,8 +150,7 @@ namespace Couchbase.Test.Common.Configuration.Model
         {
             foreach (var map in model.Buckets.Select(model.Bucket).Prepend(model.Cluster))
             {
-                var name = map.Bucket ?? BucketConfig.GlobalBucketName;
-                var key = (host, name);
+                var key = (host, map.Bucket);
                 if (_served.TryGetValue(key, out var delivery) && delivery.Map.Version == map.Version)
                 {
                     if (seed) server.Serve(host, delivery.Body, notify: false);
@@ -159,7 +158,7 @@ namespace Couchbase.Test.Common.Configuration.Model
                 }
 
                 var body = model.Render(map, host).ToUtf8Bytes();
-                delivery = new Delivery(map, new FakeClusterServer.ServedMap(name, body, map.Version));
+                delivery = new Delivery(map, new FakeClusterServer.ServedMap(map.Bucket, body, map.Version));
                 _served[key] = delivery;
                 server.Serve(host, delivery.Body, notify);
             }

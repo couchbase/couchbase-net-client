@@ -152,7 +152,7 @@ internal sealed class SdkObserver : IConfigUpdateEventSink, IAsyncDisposable
         return services;
     }
 
-    private static JsonObject? Capabilities(BucketConfig? config)
+    private static JsonObject? Capabilities(ClusterConfig? config)
     {
         if (config?.ClusterCapabilities is null) return null;
 

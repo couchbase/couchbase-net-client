@@ -11,9 +11,11 @@ using Couchbase.Core;
 using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO;
 using Couchbase.Core.IO.Authentication;
+using Couchbase.Core.IO.Authentication.Authenticators;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Connections.Channels;
 using Couchbase.Core.IO.Connections.DataFlow;
@@ -109,15 +111,17 @@ namespace Couchbase.Test.Common.Configuration
         private readonly FakeDns _dns;
         private readonly IConfigHandler _handler;
         private readonly bool _polling;
-        private readonly HandlerSink _sink = new();
+        private readonly HandlerSink _sink;
         private readonly ConcurrentDictionary<string, CouchbaseBucket> _buckets = new();
         private int _barrierCount;
         private volatile bool _handlerStarted;
 
         private ConfigHarness(ClusterContext context, FakeClusterServer server, ConnectionSetups setups, NodeFactory nodeFactory,
-            IConfigHandler handler, bool polling, TimeProvider clock, ConnectionMode mode, BootstrapMode bootstrap, FakeDns dns)
+            IConfigHandler handler, HandlerSink sink, bool polling, TimeProvider clock, ConnectionMode mode, BootstrapMode bootstrap,
+            FakeDns dns)
         {
             _dns = dns;
+            _sink = sink;
             Context = context;
             Server = server;
             Setups = setups;
@@ -239,8 +243,7 @@ namespace Couchbase.Test.Common.Configuration
                 throw new ArgumentException($"Network options need {nameof(ConnectionMode)}.{nameof(ConnectionMode.Real)}.", nameof(network));
             }
 
-            var config = globalMap.Build();
-            config.Name = BucketConfig.GlobalBucketName;
+            var config = globalMap.BuildCluster();
 
             var options = new ClusterOptions
             {
@@ -257,6 +260,8 @@ namespace Couchbase.Test.Common.Configuration
             options.AddClusterService<TimeProvider, TimeProvider>(clock);
             var dns = new FakeDns(dnsSrv ? dnsSrvRecords ?? options.ConnectionStringValue!.Hosts.ToList() : []);
             options.AddClusterService<IDnsResolver, FakeDns>(dns);
+            var sink = new HandlerSink();
+            options.AddClusterService<IAppTelemetryCollector, ClusterConfigTap>(new ClusterConfigTap(sink));
 
             var server = mode == ConnectionMode.Real ? new FakeClusterServer(network ?? new NetworkOptions()) : new FakeClusterServer();
             server.Tls = options.EffectiveEnableTls;
@@ -298,7 +303,7 @@ namespace Couchbase.Test.Common.Configuration
                     context.Topology.UpdateClusterCapsConfig(config, replace: true);
                     context.Topology.UpdateClusterNodesConfig(config, replace: true);
                     context.Topology.AddBootstrapNodesAsync(seed, CancellationToken.None).GetAwaiter().GetResult();
-                    handler.Subscribe(context);
+                    handler.SubscribeCluster();
                     // The other nodes connect in the background. Tests start from a cluster where each is connected.
                     WaitForClusterConnections(context);
                 }
@@ -311,8 +316,8 @@ namespace Couchbase.Test.Common.Configuration
             }
 
             var polling = pollInterval is not null;
-            var harness = new ConfigHarness(context, server, setups, nodeFactory, handler, polling, clock, mode, bootstrap, dns);
-            handler.Subscribe(harness._sink);
+            var harness = new ConfigHarness(context, server, setups, nodeFactory, handler, sink, polling, clock, mode, bootstrap, dns);
+            handler.Subscribe(sink);
             if (!polling)
             {
                 harness.StartConfigUpdates();
@@ -421,16 +426,17 @@ namespace Couchbase.Test.Common.Configuration
         private async Task<CouchbaseBucket> OpenBucketByHandAsync(ClusterMapBuilder bucketMap)
         {
             var endpoint = Context.GlobalConfig.GetBootstrapEndpoints(Options.EnableTls).First();
-            var node = await _nodeFactory.CreateAndConnectAsync(endpoint, null, bucketMap.Name).ConfigureAwait(false);
+            var name = bucketMap.Name ?? throw new ArgumentException("A bucket opens from a bucket map.", nameof(bucketMap));
+            var node = await _nodeFactory.CreateAndConnectAsync(endpoint, null, name).ConfigureAwait(false);
             CouchbaseBucket bucket;
             try
             {
-                var config = await node.GetClusterMap().ConfigureAwait(false)
+                var config = await node.GetBucketConfig().ConfigureAwait(false)
                              ?? throw new InvalidOperationException($"The network selector ignored the bucket map from {endpoint}.");
                 node.NodesAdapter = config.GetNodes().Find(x => HostEndpointWithPort.Create(x, Options) == endpoint)
                                     ?? throw new InvalidOperationException($"The bucket map has no node for {endpoint}.");
                 bucket = (CouchbaseBucket)Context.ServiceProvider.GetRequiredService<IBucketFactory>()
-                    .Create(bucketMap.Name, BucketType.Couchbase, config);
+                    .Create(name, BucketType.Couchbase, config);
             }
             catch
             {
@@ -475,7 +481,15 @@ namespace Couchbase.Test.Common.Configuration
         /// Publishes the map to the config handler, as a config source does after the parse.
         /// </summary>
         /// <returns>False when the network selector ignored the map, which is then not published.</returns>
-        public bool Publish(ClusterMapBuilder map) => Publish(map.Build());
+        public bool Publish(ClusterMapBuilder map) => map.Name is null ? Publish(map.BuildCluster()) : Publish(map.Build());
+
+        /// <inheritdoc cref="Publish(ClusterMapBuilder)"/>
+        public bool Publish(ClusterConfig config)
+        {
+            if (MapNetwork(config) is null) return false;
+            _handler.PublishClusterConfig(config);
+            return true;
+        }
 
         /// <inheritdoc cref="Publish(ClusterMapBuilder)"/>
         public bool Publish(BucketConfig config)
@@ -489,9 +503,9 @@ namespace Couchbase.Test.Common.Configuration
         /// Maps a config on the network of the cluster, as the config parser does for each config it reads.
         /// </summary>
         /// <returns>The config, or null when the network selector ignores it.</returns>
-        public BucketConfig? MapNetwork(BucketConfig config) => MapNetwork(Context.NetworkSelector, config);
+        public TConfig? MapNetwork<TConfig>(TConfig config) where TConfig : ConfigBase => MapNetwork(Context.NetworkSelector, config);
 
-        private static BucketConfig? MapNetwork(NetworkSelector selector, BucketConfig config)
+        private static TConfig? MapNetwork<TConfig>(NetworkSelector selector, TConfig config) where TConfig : ConfigBase
         {
             if (selector.Select(config) is not { } network) return null;
             config.ApplyNetwork(network);
@@ -527,10 +541,19 @@ namespace Couchbase.Test.Common.Configuration
         /// A config that a newer one replaces while it waits is never dispatched, so wait for the newest version.
         /// </remarks>
         /// <param name="timeout">Only guards against a hang.</param>
-        public async Task WaitForPublishedAsync(string name, ConfigVersion version, TimeSpan timeout)
+        public Task WaitForPublishedAsync(string bucket, ConfigVersion version, TimeSpan timeout) =>
+            WaitForDispatchAsync(bucket, version, timeout);
+
+        /// <summary>
+        /// Waits until the handler has dispatched the cluster config, like <see cref="WaitForPublishedAsync"/> for a bucket.
+        /// </summary>
+        public Task WaitForClusterPublishedAsync(ConfigVersion version, TimeSpan timeout) =>
+            WaitForDispatchAsync(null, version, timeout);
+
+        private async Task WaitForDispatchAsync(string? bucket, ConfigVersion version, TimeSpan timeout)
         {
-            var dispatched = _sink.Expect(name, version);
-            await WaitOrThrowAsync(dispatched, timeout, $"The handler did not dispatch {name} {version}",
+            var dispatched = _sink.Expect(bucket, version);
+            await WaitOrThrowAsync(dispatched, timeout, $"The handler did not dispatch {bucket ?? "the cluster config"} {version}",
                 () => $"Dispatched: {_sink.Dispatched()}.").ConfigureAwait(false);
         }
 
@@ -713,7 +736,7 @@ namespace Couchbase.Test.Common.Configuration
         /// True when the handler has dispatched the config since the harness was created or <see cref="ForgetDispatched"/>
         /// was last called.
         /// </summary>
-        public bool HasDispatched(string name, ConfigVersion version) => _sink.Has(name, version);
+        public bool HasDispatched(string bucket, ConfigVersion version) => _sink.Has(bucket, version);
 
         /// <summary>
         /// Forgets the configs dispatched so far. A benchmark calls it between runs, because each wait scans the record.
@@ -721,20 +744,25 @@ namespace Couchbase.Test.Common.Configuration
         public void ForgetDispatched() => _sink.Forget();
 
         /// <summary>
-        /// Calls the context subscriber directly, outside the handler queue.
+        /// Does what the handler does for a cluster config, outside the handler queue.
         /// </summary>
-        public Task ApplyGlobalAsync(BucketConfig config)
+        public Task ApplyGlobalAsync(ClusterConfig config)
         {
-            // A subscriber only sees configs that the parser mapped and did not ignore.
-            return MapNetwork(config) is null ? Task.CompletedTask : Context.ConfigUpdatedAsync(config);
+            // The handler only sees configs that the parser mapped and did not ignore.
+            if (MapNetwork(config) is null) return Task.CompletedTask;
+            Context.UpdateAppTelemetryClusterConfig(config);
+            return Context.ClusterConfigUpdatedAsync(config);
         }
 
         /// <summary>
-        /// Calls the bucket subscriber directly, outside the handler queue, like a DNS SRV rebootstrap does.
+        /// Does what the handler does for a bucket config, outside the handler queue, for one open bucket.
         /// </summary>
         public Task ApplyBucketAsync(string bucketName, BucketConfig config)
         {
-            return MapNetwork(config) is null ? Task.CompletedTask : _buckets[bucketName].ConfigUpdatedAsync(config);
+            if (MapNetwork(config) is null) return Task.CompletedTask;
+            Context.UpdateAppTelemetryBucketConfig(config);
+            Context.BucketConfigUpdated(config);
+            return _buckets[bucketName].ConfigUpdatedAsync(config);
         }
 
         /// <summary>
@@ -1290,11 +1318,13 @@ namespace Couchbase.Test.Common.Configuration
 
         /// <summary>
         /// Records every config the handler dispatches, so a test can wait for one. Barrier configs are not recorded.
+        /// A bucket config comes as a subscriber call, and a cluster config through <see cref="ClusterConfigTap"/>.
+        /// The bucket is null for the cluster config.
         /// </summary>
         private sealed class HandlerSink : IConfigUpdateEventSink
         {
             private readonly object _lock = new();
-            private readonly List<(string? Name, ConfigVersion Version)> _dispatched = new();
+            private readonly List<(string? Bucket, ConfigVersion Version)> _dispatched = new();
             private readonly List<Waiter> _waiters = new();
             private long _dispatchedCount;
 
@@ -1307,21 +1337,21 @@ namespace Couchbase.Test.Common.Configuration
 
             public IEnumerable<IClusterNode> ClusterNodes => [];
 
-            public Task Expect(string name, ConfigVersion version)
+            public Task Expect(string? bucket, ConfigVersion version)
             {
                 lock (_lock)
                 {
-                    if (_dispatched.Any(d => d.Name == name && d.Version.Equals(version))) return Task.CompletedTask;
+                    if (_dispatched.Any(d => d.Bucket == bucket && d.Version.Equals(version))) return Task.CompletedTask;
 
-                    var waiter = new Waiter(name, version);
+                    var waiter = new Waiter(bucket, version);
                     _waiters.Add(waiter);
                     return waiter.Done.Task;
                 }
             }
 
-            public bool Has(string name, ConfigVersion version)
+            public bool Has(string? bucket, ConfigVersion version)
             {
-                lock (_lock) return _dispatched.Any(d => d.Name == name && d.Version.Equals(version));
+                lock (_lock) return _dispatched.Any(d => d.Bucket == bucket && d.Version.Equals(version));
             }
 
             public void Forget()
@@ -1333,37 +1363,105 @@ namespace Couchbase.Test.Common.Configuration
             {
                 lock (_lock)
                 {
-                    return string.Join(", ", _dispatched.Select(d => $"{d.Name} {d.Version}"));
+                    return string.Join(", ", _dispatched.Select(d => $"{d.Bucket ?? "cluster"} {d.Version}"));
                 }
             }
 
             public Task ConfigUpdatedAsync(BucketConfig newConfig)
             {
-                var barrier = newConfig.Name is not null && newConfig.Name.StartsWith(BarrierName, StringComparison.Ordinal);
+                var barrier = newConfig.Name.StartsWith(BarrierName, StringComparison.Ordinal);
+                Record(newConfig.Name, newConfig.ConfigVersion, barrier);
+                return Task.CompletedTask;
+            }
+
+            public void ClusterConfigDispatched(ClusterConfig config) => Record(null, config.ConfigVersion, barrier: false);
+
+            private void Record(string? bucket, ConfigVersion version, bool barrier)
+            {
                 lock (_lock)
                 {
                     if (!barrier)
                     {
-                        _dispatched.Add((newConfig.Name, newConfig.ConfigVersion));
+                        _dispatched.Add((bucket, version));
                         Interlocked.Increment(ref _dispatchedCount);
                     }
 
-                    foreach (var waiter in _waiters.Where(w => w.Name == newConfig.Name && w.Version.Equals(newConfig.ConfigVersion)).ToList())
+                    foreach (var waiter in _waiters.Where(w => w.Bucket == bucket && w.Version.Equals(version)).ToList())
                     {
                         _waiters.Remove(waiter);
                         waiter.Done.TrySetResult(true);
                     }
                 }
-                return Task.CompletedTask;
             }
 
-            private sealed class Waiter(string name, ConfigVersion version)
+            private sealed class Waiter(string? bucket, ConfigVersion version)
             {
-                public string Name { get; } = name;
+                public string? Bucket { get; } = bucket;
 
                 public ConfigVersion Version { get; } = version;
 
                 public TaskCompletionSource<bool> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+        /// <summary>
+        /// Takes the place of the App Telemetry collector, which the harness turns off. The handler gives it each cluster
+        /// config it dispatches, and it passes the config on to the sink. The SDK bootstrap gives it its first config too.
+        /// </summary>
+        private sealed class ClusterConfigTap(HandlerSink sink) : IAppTelemetryCollector
+        {
+            public ClusterContext? ClusterContext { get; set; }
+
+            public TimeSpan Backoff { get; set; }
+
+            public TimeSpan PingInterval { get; set; }
+
+            public TimeSpan PingTimeout { get; set; }
+
+            public IAuthenticator? Authenticator { get; set; }
+
+            public Uri? OverrideEndpoint => null;
+
+            public void OnClusterConfigUpdated(ClusterConfig config) => sink.ClusterConfigDispatched(config);
+
+            public void OnBucketConfigUpdated(BucketConfig config)
+            {
+            }
+
+            public void OnConfigRemoved(string configName)
+            {
+            }
+
+            public void IncrementMetrics(TimeSpan? operationLatency, string? node, string? alternateNode, string? nodeUuid,
+                AppTelemetryServiceType serviceType, AppTelemetryCounterType counterType,
+                AppTelemetryRequestType? requestType = null, string? bucket = null)
+            {
+            }
+
+            public void RecordLatency(TimeSpan latency, string? node, string? alternateNode, string? nodeUuid,
+                AppTelemetryRequestType requestType, string? bucket)
+            {
+            }
+
+            public void Initialize()
+            {
+            }
+
+            public void Disable()
+            {
+            }
+
+            public void Enable()
+            {
+            }
+
+            public bool TryExportMetricsAndReset(out string metricsString)
+            {
+                metricsString = string.Empty;
+                return false;
+            }
+
+            public void Dispose()
+            {
             }
         }
     }
