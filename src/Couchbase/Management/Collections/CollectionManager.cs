@@ -28,8 +28,8 @@ namespace Couchbase.Management.Collections
     /// <remarks>Volatile</remarks>
     internal class CollectionManager : ICouchbaseCollectionManager
     {
+        private readonly BucketBase _bucket;
         private readonly string _bucketName;
-        private volatile BucketConfig _bucketConfig;
         private readonly IServiceUriProvider _serviceUriProvider;
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly ILogger<CollectionManager> _logger;
@@ -62,14 +62,14 @@ namespace Couchbase.Management.Collections
 
         }
 
-        public CollectionManager(string bucketName, BucketConfig bucketConfig, IServiceUriProvider serviceUriProvider,
+        public CollectionManager(BucketBase bucket, IServiceUriProvider serviceUriProvider,
             ICouchbaseHttpClientFactory httpClientFactory,
             ILogger<CollectionManager> logger,
             Redactor redactor,
             IRequestTracer? tracer = null)
         {
-            _bucketName = bucketName ?? throw new ArgumentNullException(nameof(bucketName));
-            _bucketConfig = bucketConfig ?? throw new ArgumentNullException(nameof(bucketConfig));
+            _bucket = bucket ?? throw new ArgumentNullException(nameof(bucket));
+            _bucketName = bucket.Name;
             _serviceUriProvider = serviceUriProvider ?? throw new ArgumentNullException(nameof(serviceUriProvider));
             _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -275,7 +275,7 @@ namespace Couchbase.Management.Collections
             CreateCollectionSettings settings, CreateCollectionOptions? options)
         {
             if (settings.History.HasValue &&
-                !_bucketConfig.BucketCapabilities.Contains(BucketCapabilities.NON_DEDUPED_HISTORY))
+                !_bucket.HasCap(BucketCapabilities.NON_DEDUPED_HISTORY))
             {
                 throw new FeatureNotAvailableException(
                     "CreateCollectionAsync with History parameter is only supported from Server version 7.2");
@@ -758,7 +758,7 @@ namespace Couchbase.Management.Collections
             UpdateCollectionSettings settings, UpdateCollectionOptions? options = null)
         {
             if (settings.History.HasValue &&
-                !_bucketConfig.BucketCapabilities.Contains(BucketCapabilities.NON_DEDUPED_HISTORY))
+                !_bucket.HasCap(BucketCapabilities.NON_DEDUPED_HISTORY))
             {
                 throw new FeatureNotAvailableException(
                     "UpdateCollectionAsync with History parameter is only supported on Server version 7.2+");
