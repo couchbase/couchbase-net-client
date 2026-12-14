@@ -42,6 +42,53 @@ namespace Couchbase.Core.Configuration.Server
             return uris;
         }
 
+        /// <summary>
+        /// The nodes that this config lists for its own scope, each with its address on the network of the config.
+        /// For a bucket config these are the nodes of the bucket.
+        /// </summary>
+        internal abstract List<NodeAdapter> GetNodes();
+
+        /// <summary>
+        /// The nodes of the cluster in this config. Each nodesExt entry gives one adapter with the services of that
+        /// entry.
+        /// </summary>
+        /// <remarks>
+        /// A node with no address on the network of the config gets no adapter.
+        /// </remarks>
+        internal abstract List<NodeAdapter> GetClusterNodes();
+
+        /// <summary>
+        /// This method generates a list of <see cref="HostEndpointWithPort"/>'s that can be used
+        /// for bootstrapping buckets.
+        /// </summary>
+        /// <param name="enableTls">If true, use TLS ports.</param>
+        /// <returns>A list of <see cref="HostEndpointWithPort"/> for bootstrapping.</returns>
+        internal IEnumerable<HostEndpointWithPort> GetBootstrapEndpoints(bool? enableTls)
+        {
+            var endpoints = new List<HostEndpointWithPort>();
+            foreach (var nodeAdapter in GetNodes())
+            {
+                if (nodeAdapter.IsKvNode)
+                {
+                    endpoints.Add(new HostEndpointWithPort(nodeAdapter.Hostname,
+                        enableTls.GetValueOrDefault(false) ?
+                        nodeAdapter.KeyValueSsl : nodeAdapter.KeyValue));
+                }
+            }
+
+            return endpoints;
+        }
+
+        // The network selector logs a node with no address once per config version, so the skip here is silent.
+        private protected static void AddIfResolved(List<NodeAdapter> nodeAdapters, Node node, NodesExt nodeExt,
+            ConfigBase config, NodeAdapterKv kv)
+        {
+            if (NodeAdapter.TryCreate(node, nodeExt, config, kv, out var nodeAdapter))
+            {
+                nodeAdapters.Add(nodeAdapter);
+            }
+        }
+
         public ConfigVersion ConfigVersion { get; private set; }
 
         /// <summary>

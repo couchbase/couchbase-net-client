@@ -16,21 +16,16 @@ namespace Couchbase.Core.Configuration.Server
         {
         }
 
-        public NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig)
-            : this(node, nodeExt, bucketConfig, NodeAdapterKv.Default)
-        {
-        }
-
         /// <summary>
         /// Builds the adapter of a config entry. The adapter never changes the entry.
         /// </summary>
         /// <param name="node">The nodes entry of the host, or null.</param>
         /// <param name="nodeExt">The nodesExt entry of the host, or null.</param>
-        /// <param name="bucketConfig">The config of the entry.</param>
+        /// <param name="config">The config of the entry.</param>
         /// <param name="kv">What the adapter does with the KV ports of the nodesExt entry.</param>
         /// <exception cref="ArgumentException">The entry has no address on the network of the config.</exception>
-        internal NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig, NodeAdapterKv kv)
-            : this(node, nodeExt, bucketConfig, kv, ResolveOrThrow(node, nodeExt, bucketConfig.NetworkResolution))
+        internal NodeAdapter(Node node, NodesExt nodeExt, ConfigBase config, NodeAdapterKv kv)
+            : this(node, nodeExt, config, kv, ResolveOrThrow(node, nodeExt, config.NetworkResolution))
         {
         }
 
@@ -39,29 +34,29 @@ namespace Couchbase.Core.Configuration.Server
         /// </summary>
         /// <param name="node">The nodes entry of the host, or null.</param>
         /// <param name="nodeExt">The nodesExt entry of the host, or null.</param>
-        /// <param name="bucketConfig">The config of the entry.</param>
+        /// <param name="config">The config of the entry.</param>
         /// <param name="kv">What the adapter does with the KV ports of the nodesExt entry.</param>
         /// <param name="adapter">The adapter, or null when the entry has no address on the network.</param>
         /// <returns>False when the entry has no address on the network of the config.</returns>
-        internal static bool TryCreate(Node node, NodesExt nodeExt, BucketConfig bucketConfig, NodeAdapterKv kv,
+        internal static bool TryCreate(Node node, NodesExt nodeExt, ConfigBase config, NodeAdapterKv kv,
             out NodeAdapter adapter)
         {
-            if (!TryResolve(node, nodeExt, bucketConfig.NetworkResolution, out var address))
+            if (!TryResolve(node, nodeExt, config.NetworkResolution, out var address))
             {
                 adapter = null;
                 return false;
             }
 
-            adapter = new NodeAdapter(node, nodeExt, bucketConfig, kv, address);
+            adapter = new NodeAdapter(node, nodeExt, config, kv, address);
             return true;
         }
 
-        private NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig, NodeAdapterKv kv,
+        private NodeAdapter(Node node, NodesExt nodeExt, ConfigBase config, NodeAdapterKv kv,
             NetworkAddress address)
         {
-            ConfigVersion = bucketConfig.ConfigVersion;
-            IgnoreRev = bucketConfig.IgnoreRev;
-            _networkResolution = bucketConfig.NetworkResolution;
+            ConfigVersion = config.ConfigVersion;
+            IgnoreRev = config.IgnoreRev;
+            _networkResolution = config.NetworkResolution;
             UseAlternateAddress = address.IsAlternate;
             Hostname = address.Host;
 
@@ -81,7 +76,7 @@ namespace Couchbase.Core.Configuration.Server
                 ConfigureServicePorts(address.Ports);
 
                 if (kv == NodeAdapterKv.Drop ||
-                    (kv == NodeAdapterKv.Default && !address.IsAlternate && node == null && !bucketConfig.IsGlobal))
+                    (kv == NodeAdapterKv.Default && !address.IsAlternate && node == null))
                 {
                     // if using nodeExt and node is null, the KV service may not be available yet and should be disabled (set to 0)
                     // this prevents the server's data service being marked as active before it is ready
@@ -375,8 +370,7 @@ namespace Couchbase.Core.Configuration.Server
     internal enum NodeAdapterKv
     {
         /// <summary>
-        /// Drop the KV ports of an entry with no nodes entry, unless the config is global or uses an alternate
-        /// network.
+        /// Drop the KV ports of an entry with no nodes entry, unless the config uses an alternate network.
         /// </summary>
         Default,
 

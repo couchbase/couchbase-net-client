@@ -574,7 +574,7 @@ namespace Couchbase.Core
 
         /// <summary>
         /// Brings the cluster nodes in line with a config, under the config lock. Each entry of
-        /// <see cref="BucketConfigExtensions.GetClusterNodes"/> gets a cluster node, also a host where a bucket has a
+        /// <see cref="ConfigBase.GetClusterNodes"/> gets a cluster node, also a host where a bucket has a
         /// node. Each cluster node that the config does not list is removed and disposed.
         /// </summary>
         /// <remarks>

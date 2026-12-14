@@ -481,9 +481,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             Assert.Contains(config.NodesExt, n => n.Services.Mgmt == 0
                                                   && n.Services.MgmtSsl == 0);
 
-            foreach (var nodeExt in config.NodesExt)
+            foreach (var nodeAdapter in config.GetNodes())
             {
-                var nodeAdapter = new NodeAdapter(null, nodeExt, config);
                 var mockClusterNode = new Mock<IClusterNode>(MockBehavior.Strict);
                 mockClusterNode.SetupGet(x => x.NodesAdapter).Returns(nodeAdapter);
                 mockClusterNode.SetupGet(x => x.ManagementUri).Returns(nodeAdapter.GetManagementUri(clusterOptions));

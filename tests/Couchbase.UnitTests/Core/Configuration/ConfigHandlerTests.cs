@@ -362,7 +362,7 @@ namespace Couchbase.UnitTests.Core.Configuration
                     NoopRequestTracer.Instance,
                     new Mock<IOperationConfigurator>().Object,
                     new BestEffortRetryStrategy(),
-                    new Mock<BucketConfig>().Object)
+                    new BucketConfig())
                     {
                 _output = output;
                 _event = eventSlim;

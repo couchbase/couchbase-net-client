@@ -10,7 +10,7 @@ namespace Couchbase.Core.Configuration.Server
     /// <summary>
     /// The config of one bucket. It adds the bucket name, the nodes list, the vBucket map and the bucket capabilities.
     /// </summary>
-    internal class BucketConfig : ConfigBase, IEquatable<BucketConfig>
+    internal sealed class BucketConfig : ConfigBase, IEquatable<BucketConfig>
     {
         internal const string GlobalBucketName = "CLUSTER";
         private List<string> _bucketCaps = new();
@@ -137,6 +137,103 @@ namespace Couchbase.Core.Configuration.Server
                 var errorMsg = message is null ? bucketCap : $"{bucketCap}: {message}";
                 throw new FeatureNotAvailableException(errorMsg);
             }
+        }
+
+        /// <summary>
+        /// The nodes of the bucket, each with its address on the network of the config.
+        /// </summary>
+        /// <remarks>
+        /// A node with no address on that network gets no adapter. The skip comes after nodes and nodesExt are paired
+        /// by index, so the other nodes keep their pairs.
+        /// </remarks>
+        internal override List<NodeAdapter> GetNodes()
+        {
+            var nodes = Nodes;
+            var nodesExt = NodesExt;
+
+            var nodesCount = nodes?.Count;
+            var nodesExtCount = nodesExt?.Count;
+            var nodeAdapters = new List<NodeAdapter>(Math.Max(nodesCount ?? 0, nodesExtCount ?? 0));
+
+            if (nodesExt == null || nodesExt.Count < nodes?.Count)
+            {
+                foreach (var node in nodes ?? [])
+                {
+                    AddIfResolved(nodeAdapters, node, null, this, NodeAdapterKv.Default);
+                }
+            }
+            else if (nodes?.Count == nodesExt.Count)
+            {
+                for (var i = 0; i < nodesExt.Count; i++)
+                {
+                    AddIfResolved(nodeAdapters, nodes[i], nodesExt[i], this, NodeAdapterKv.Default);
+                }
+            }
+            else if (nodesExt.Count > nodes?.Count && nodes?.Count > 0)
+            {
+                // RFC 48: only the nodesExt entries that pair by index with nodes host the bucket. The server lists
+                // the nodes of the bucket first, then the other nodes of the cluster, for example a node that joins
+                // or leaves in a rebalance (NCBC-2422). Such an entry keeps its other services but has no KV for the
+                // bucket. A host name match is not used: "10.0.0.1" is a substring of "10.0.0.10:8091", and on a
+                // shared host every entry matches.
+                for (var i = 0; i < nodesExt.Count; i++)
+                {
+                    if (i < nodes.Count)
+                    {
+                        AddIfResolved(nodeAdapters, nodes[i], nodesExt[i], this, NodeAdapterKv.Default);
+                    }
+                    else
+                    {
+                        AddIfResolved(nodeAdapters, null, nodesExt[i], this, NodeAdapterKv.Drop);
+                    }
+                }
+            }
+            else
+            {
+                // A cluster config has no nodes list, and each of its nodesExt entries keeps its KV ports.
+                var kv = IsGlobal ? NodeAdapterKv.Keep : NodeAdapterKv.Default;
+                foreach (var nodeExt in nodesExt)
+                {
+                    AddIfResolved(nodeAdapters, null, nodeExt, this, kv);
+                }
+            }
+
+            if (nodeAdapters.Count == 0)
+            {
+                throw new ServiceMissingException(
+                    $"No node adapters selected.  nodes = {nodesCount}, nodesExt = {nodesExtCount}");
+            }
+
+            return nodeAdapters;
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// A bucket config can list a KV host in nodesExt before its nodes list holds it, and that host is still a KV
+        /// node of the cluster. <see cref="GetNodes"/> gives the nodes of the bucket. It keeps such an entry for its
+        /// other services, with no KV (NCBC-2422).
+        /// A config with no nodesExt gives the <see cref="GetNodes"/> list.
+        /// A node with no address on the network of the config gets no adapter.
+        /// </remarks>
+        internal override List<NodeAdapter> GetClusterNodes()
+        {
+            var nodes = Nodes;
+            var nodesExt = NodesExt;
+            if (nodesExt is not { Count: > 0 })
+            {
+                return GetNodes();
+            }
+
+            var nodeAdapters = new List<NodeAdapter>(nodesExt.Count);
+            for (var i = 0; i < nodesExt.Count; i++)
+            {
+                // The same index pairing as GetNodes (RFC 48), as the adapter reads the host of the node when
+                // nodesExt has none.
+                var node = i < (nodes?.Count ?? 0) ? nodes[i] : null;
+                AddIfResolved(nodeAdapters, node, nodesExt[i], this, NodeAdapterKv.Keep);
+            }
+
+            return nodeAdapters;
         }
 
         public bool Equals(BucketConfig other)

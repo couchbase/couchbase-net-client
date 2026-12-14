@@ -199,7 +199,7 @@ public class NodeMatchTests
         config.NodesExt = [nodeExt];
         config.ApplyNetwork(NetworkResolution.External);
 
-        var endPoints = NodeMatch.GetEndPoints(new List<NodeAdapter> { new(null, nodeExt, config) }, options);
+        var endPoints = NodeMatch.GetEndPoints(new List<NodeAdapter> { new(null, nodeExt, config, NodeAdapterKv.Keep) }, options);
 
         Assert.Equal(new[] { new HostEndpointWithPort("localhost", 32092) }, endPoints);
     }
@@ -255,7 +255,7 @@ public class NodeMatchTests
     /// </summary>
     private static NodeAdapter Entry(string host, int kv, int mgmt = 8091, int kvSsl = 0) =>
         new(null, new NodesExt { Hostname = host, Services = new Services { Mgmt = mgmt, Kv = kv, KvSsl = kvSsl } },
-            Config());
+            Config(), NodeAdapterKv.Keep);
 
     private static HostEndpointWithPort EndPoint(NodeAdapter entry) => new(entry.Hostname, entry.KeyValue);
 
