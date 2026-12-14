@@ -2361,6 +2361,63 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             await AssertGetReachesAsync(harness, bucket, Node0, "203.0.113.10");
         }
 
+        // NCBC-4458
+        // A bucket can have the name CLUSTER. The SDK keeps its configs apart from the cluster config, so the bucket
+        // configs never replace GlobalConfig, and the nodes of the bucket are the nodes the bucket config lists.
+        // The bucket revs stay above the cluster revs, so a bucket config taken as the cluster config shows in GlobalConfig.
+        [Theory]
+        [InlineData(ConnectionMode.Fake)]
+        [InlineData(ConnectionMode.Real)]
+        public async Task NCBC4458_BucketNamedCluster_KeepsItsConfigsApartFromTheClusterConfig(ConnectionMode mode)
+        {
+            await using var harness = ConfigHarness.Create(ThreeKvNodes(ClusterMapBuilder.Global(), 20), bootstrap: BootstrapMode.Sdk,
+                mode: mode);
+            var bucket = await harness.OpenBucketAsync(BucketNamedCluster(25, Chains(1, 0))).WaitAsync(Timeout);
+            Assert.Equal([Node0, Node1], harness.Bucket(ClusterBucket).Nodes);
+            // The SDK open returns once the seed node connects, and the other bucket nodes connect in the background.
+            await harness.WaitUntilAsync(() => bucket.Nodes.All(n => !n.IsAwaitingFirstConnection), Timeout,
+                "Each bucket node connecting");
+
+            // Every vBucket is active on node-1, so the Get goes there.
+            var getsOnNode0 = harness.Server.ReceivedCount(Node0, OpCode.Get);
+            var getsOnNode1 = harness.Server.ReceivedCount(Node1, OpCode.Get);
+            await Assert.ThrowsAsync<DocumentNotFoundException>(() => bucket.DefaultCollection().GetAsync("key").WaitAsync(Timeout));
+            Assert.Equal(getsOnNode0, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(getsOnNode1 + 1, harness.Server.ReceivedCount(Node1, OpCode.Get));
+
+            harness.Server.SetMap(ThreeKvNodes(ClusterMapBuilder.Global(), 21));
+            harness.Server.SetMap(BucketNamedCluster(30, Chains(1, 0)));
+            harness.Server.PushBrief(Node0, "", 1, 21);
+            harness.Server.PushBrief(Node0, ClusterBucket, 1, 30);
+            await harness.WaitForClusterPublishedAsync(Rev(21), Timeout);
+            await harness.WaitForPublishedAsync(ClusterBucket, Rev(30), Timeout);
+
+            // Only the not-my-vbucket reply matters, so the Get stops once its config is published.
+            // Its retries wait on the harness clock, which does not move here.
+            harness.Server.NotMyVBucket(Node1, BucketNamedCluster(31, Chains(0, 1)));
+            using var cts = new System.Threading.CancellationTokenSource();
+            var get = Record.ExceptionAsync(() => bucket.DefaultCollection().GetAsync("key", o => o.CancellationToken(cts.Token)));
+            await harness.WaitForPublishedAsync(ClusterBucket, Rev(31), Timeout);
+            cts.Cancel();
+            await get.WaitAsync(Timeout);
+            await harness.DrainAsync();
+
+            Assert.Equal(Rev(21), harness.GlobalVersion);
+            Assert.Equal(ThreeHosts, harness.Context.GlobalConfig.NodesExt.Select(n => n.Hostname));
+            Assert.Equal(Rev(31), harness.Bucket(ClusterBucket).Version);
+            Assert.Equal(Node0, harness.Bucket(ClusterBucket).Active(0));
+            var nodes = harness.Context.GetNodes(ClusterBucket).ToList();
+            Assert.Equal(bucket.Nodes.OrderBy(n => n.EndPoint.ToString()), nodes.OrderBy(n => n.EndPoint.ToString()));
+            Assert.Equal([Node0, Node1], nodes.Select(n => harness.Server.NodeAt(n.EndPoint)).OrderBy(h => h, StringComparer.Ordinal));
+            Assert.All(nodes, n => Assert.Same(bucket, n.Owner));
+        }
+
+        private const string ClusterBucket = "CLUSTER";
+
+        // Node-2 runs the data service outside the bucket, so the bucket has fewer nodes than the cluster.
+        private static ClusterMapBuilder BucketNamedCluster(ulong rev, short[][] chains) =>
+            ThreeKvNodes(ClusterMapBuilder.Bucket(ClusterBucket), rev).Node(Node2, n => n.OutsideBucket()).VBucketMap(chains);
+
         // A cluster on the external network, with polling and an open bucket. The DNS records name the external addresses.
         private static async Task<ConfigHarness> StartOnExternalAsync(string network)
         {
