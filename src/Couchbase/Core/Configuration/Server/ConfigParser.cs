@@ -159,6 +159,12 @@ namespace Couchbase.Core.Configuration.Server
             NetworkSelector selector)
         {
             config = FixHostNames(config, originHost);
+            if (string.IsNullOrEmpty(config.Name))
+            {
+                ThrowHelper.ThrowJsonException(
+                    "The config has no bucket name, and the SDK cannot use it as a bucket config.");
+            }
+
             FixBucketHostNames(config, originHost);
 
             var network = selector.Select(config);

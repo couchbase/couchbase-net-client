@@ -144,9 +144,8 @@ namespace Couchbase.UnitTests.Core.DI
 
         private static NodeAdapter KvAdapter()
         {
-            var config = new BucketConfig
+            var config = new ClusterConfig
             {
-                Name = BucketConfig.GlobalBucketName,
                 NodesExt = [new NodesExt { Hostname = "localhost", Services = new Services { Kv = 11210 } }]
             };
             config.OnDeserialized();

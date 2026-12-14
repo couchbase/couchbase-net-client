@@ -54,7 +54,7 @@ namespace Couchbase.UnitTests.Core
                     NoopRequestTracer.Instance,
                     new Mock<IOperationConfigurator>().Object,
                     new BestEffortRetryStrategy(),
-                    new BucketConfig())
+                    new BucketConfig { Name = name })
             {
                 _bootstrapGate = bootstrapGate;
                 _reachedBootstrap = reachedBootstrap;

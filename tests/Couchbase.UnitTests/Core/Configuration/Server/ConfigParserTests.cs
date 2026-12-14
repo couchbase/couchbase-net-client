@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Compression.Snappier.Internal;
@@ -286,6 +287,68 @@ public class ConfigParserTests
 
         Assert.Throws<ArgumentNullException>(() => ConfigParser.ParseClusterConfig(body, DataType.Json, OriginHost,
             Transcoder, Compressor, NoopRequestSpan.Instance, null));
+    }
+
+    // A bucket can be named CLUSTER. Each bucket entry reads it as that bucket.
+    [Fact]
+    public async Task ParseBucketConfig_BucketNamedCluster_EachEntryGivesThatBucket()
+    {
+        var expected = ResourceHelper.ReadResource(ConfigPath, InternalSerializationContext.Default.BucketConfig);
+        var json = WithName(ResourceHelper.ReadResource(ConfigPath), "CLUSTER");
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+        var configs = new[]
+        {
+            ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost, Transcoder,
+                Compressor, NoopRequestSpan.Instance, Selector),
+            ConfigParser.ParseBucketConfig(json, OriginHost, Selector),
+            await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, CancellationToken.None)
+                .WaitAsync(Deadline)
+        };
+
+        Assert.All(configs, config =>
+        {
+            Assert.IsType<BucketConfig>(config);
+            Assert.Equal("CLUSTER", config.Name);
+            Assert.Equal(expected.Nodes.Select(node => node.Hostname), config.Nodes.Select(node => node.Hostname));
+            Assert.Equal(expected.VBucketServerMap.ServerList, config.VBucketServerMap.ServerList);
+            Assert.Equal(expected.VBucketServerMap.VBucketMap, config.VBucketServerMap.VBucketMap);
+        });
+    }
+
+    // A null name means the JSON has no name field. The cluster entry reads JSON with no name, see
+    // ParseClusterConfig_ClusterBody_FixesTheHostsAndMapsTheConfigOnTheNetworkOfTheSelector.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task ParseBucketConfig_NoBucketName_EachEntryThrows(string name)
+    {
+        var json = WithName(ResourceHelper.ReadResource(ConfigPath), name);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+        var fromBody = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json),
+            DataType.Json, OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector));
+        var fromText = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(json, OriginHost, Selector));
+        var fromStream = await Assert.ThrowsAsync<JsonException>(() =>
+            ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, CancellationToken.None).WaitAsync(Deadline));
+
+        Assert.All(new[] { fromBody, fromText, fromStream }, e => Assert.Contains("no bucket name", e.Message));
+    }
+
+    /// <summary>
+    /// The config in <paramref name="json"/> with its name set to <paramref name="name"/>, or with no name field
+    /// when <paramref name="name"/> is null.
+    /// </summary>
+    private static string WithName(string json, string name)
+    {
+        var config = JsonNode.Parse(json)!.AsObject();
+        Assert.True(config.Remove("name"));
+        if (name is not null)
+        {
+            config["name"] = name;
+        }
+
+        return config.ToJsonString();
     }
 
     [Fact]

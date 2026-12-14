@@ -569,6 +569,18 @@ namespace Couchbase.UnitTests.Core
         }
 
         [Fact]
+        public void ToString_NodeWithNoBucket_IsTheEndPoint_AndANodeOfBucketClusterCarriesTheName()
+        {
+            using var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
+            using var clusterNode = CreateClusterNode(context, new Mock<IConnectionPool>().Object);
+            using var bucketNode = CreateClusterNode(context, new Mock<IConnectionPool>().Object, "CLUSTER");
+
+            Assert.Null(clusterNode.BucketName);
+            Assert.Equal(clusterNode.EndPoint.ToString(), clusterNode.ToString());
+            Assert.Equal($"{bucketNode.EndPoint}-CLUSTER", bucketNode.ToString());
+        }
+
+        [Fact]
         public void BucketNode_OwnerOfAnotherBucket_IsRejected()
         {
             using var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));

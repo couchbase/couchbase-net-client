@@ -459,7 +459,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         public void Test_NetworkResolution(string networkResolution, int n1qlPort, int n1qlSslPort)
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-query.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
             config.ApplyNetwork(networkResolution);
 
             var nodes = config.GetNodes();

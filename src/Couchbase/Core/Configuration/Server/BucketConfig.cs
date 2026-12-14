@@ -12,7 +12,6 @@ namespace Couchbase.Core.Configuration.Server
     /// </summary>
     internal sealed class BucketConfig : ConfigBase, IEquatable<BucketConfig>
     {
-        internal const string GlobalBucketName = "CLUSTER";
         private List<string> _bucketCaps = new();
 
         public BucketConfig()
@@ -50,13 +49,7 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        /// <summary>
-        /// Set to true if a GCCCP config
-        /// </summary>
-        [JsonIgnore]
-        public bool IsGlobal => Name == GlobalBucketName;
-
-        [JsonPropertyName("name")] public string Name { get; set; } = GlobalBucketName;
+        [JsonPropertyName("name")] public string Name { get; set; }
         [JsonPropertyName("uri")] public string Uri { get; set; }
         [JsonPropertyName("streamingUri")] public string StreamingUri { get; set; }
         [JsonPropertyName("nodes")] public List<Node> Nodes { get; set; }

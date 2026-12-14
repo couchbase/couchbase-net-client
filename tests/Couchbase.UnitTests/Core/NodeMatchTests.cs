@@ -247,8 +247,7 @@ public class NodeMatchTests
 
     #endregion
 
-    private static BucketConfig Config() =>
-        new() { Name = BucketConfig.GlobalBucketName };
+    private static ClusterConfig Config() => new();
 
     /// <summary>
     /// The entry of a cluster config for a node on the default network. A KV port of 0 means no KV service.

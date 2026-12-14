@@ -38,7 +38,7 @@ namespace Couchbase.UnitTests.Core
         {
             // Arrange
 
-            var config = ResourceHelper.ReadResource(configPath, InternalSerializationContext.Default.BucketConfig);
+            var config = ResourceHelper.ReadResource(configPath, InternalSerializationContext.Default.ClusterConfig);
             config.ApplyNetwork(NetworkResolution.External);
 
             var nodeAdapter = config.GetNodes().First();

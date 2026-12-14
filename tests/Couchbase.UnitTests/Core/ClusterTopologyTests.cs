@@ -835,6 +835,29 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(11210, joining.NodesExt[2].Services.Kv);
         }
 
+        // A bucket can be named CLUSTER. Its config leaves the cluster config as it is and gives the bucket its nodes.
+        [Fact]
+        public async Task ProcessClusterMap_BucketNamedCluster_KeepsTheClusterConfigAndGivesTheBucketItsNodes()
+        {
+            var created = new List<IClusterNode>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                PlainOptions(NodeFactory(created)));
+            var initial = DockerConfig(1, PlainNode(0, kv: true), PlainNode(1, kv: true));
+            AddGlobalNodes(context, initial);
+            context.Topology.UpdateClusterNodesConfig(initial);
+            using var bucket = new LateBucket("CLUSTER", context, Task.CompletedTask, new AsyncCounter());
+            var config = PlainBucketConfig(2, "CLUSTER", PlainNode(0, kv: true), PlainNode(1, kv: true));
+
+            context.BucketConfigUpdated(config);
+            await AssertCompleted(context.ProcessClusterMapAsync(bucket, config));
+
+            Assert.Same(initial, context.GlobalConfig);
+            Assert.Equal([PlainHost(0), PlainHost(1)],
+                bucket.Nodes.Select(node => node.EndPoint.Host).OrderBy(host => host, StringComparer.Ordinal));
+            Assert.All(bucket.Nodes, node => Assert.Same(bucket, node.Owner));
+            Assert.Empty(created);
+        }
+
         // NCBC-4444. RFC 48 pairs nodesExt with nodes by index. The host of the entry past the end of the nodes list
         // is a substring of a nodes entry ("10.1.0.1" in "10.1.0.12:8091"), but the bucket does not claim it.
         [Fact]

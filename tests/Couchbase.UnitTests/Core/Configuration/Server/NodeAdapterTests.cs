@@ -46,7 +46,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         public void Test_GlobalConfigWithAltAddresses()
         {
             var config = ResourceHelper.ReadResource("global-config-with-alt-addresses.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
             config.ApplyNetwork(NetworkResolution.External);
 
             var nodeAdapters = config.GetNodes();

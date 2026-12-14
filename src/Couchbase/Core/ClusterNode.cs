@@ -31,7 +31,7 @@ using Microsoft.Extensions.ObjectPool;
 
 namespace Couchbase.Core
 {
-    [DebuggerDisplay("{EndPoint}-{_bucketName}-Rev#{NodesAdapter?.ConfigVersion}")]
+    [DebuggerDisplay("{_cachedToString}-Rev#{NodesAdapter?.ConfigVersion}")]
     internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IOrphanLatencyRecorder, IEquatable<ClusterNode>
     {
         private readonly Guid _id = Guid.NewGuid();
@@ -53,7 +53,7 @@ namespace Couchbase.Core
         private readonly string _cachedToString;
         private readonly ObservableCollection<HostEndpointWithPort> _keyEndPoints = new();
         private volatile bool _disposed;
-        private string _bucketName = BucketConfig.GlobalBucketName;
+        private string _bucketName;
         private IBucket _owner;
         private readonly IOperationConfigurator _operationConfigurator;
         private readonly KvConnectionInitializer _connectionInitializer;
@@ -85,7 +85,7 @@ namespace Couchbase.Core
                 _bucketName = bucketName;
             }
 
-            _cachedToString = $"{EndPoint}-{_bucketName}";
+            _cachedToString = _bucketName is null ? EndPoint.ToString() : $"{EndPoint}-{_bucketName}";
 
             KeyEndPoints = new ReadOnlyObservableCollection<HostEndpointWithPort>(_keyEndPoints);
             UpdateKeyEndPoints();

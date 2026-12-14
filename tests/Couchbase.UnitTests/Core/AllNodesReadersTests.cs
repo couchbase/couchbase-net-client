@@ -432,7 +432,7 @@ public class AllNodesReadersTests
         var context = (ClusterContext)typeof(Cluster)
             .GetField("_context", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(cluster)!;
-        using var client = new OneBucketClient(context, hostWithoutFeatures: null);
+        using var client = new OneBucketClient(context, hostWithoutFeatures: null, OneBucketClient.BucketName);
 
         var reached = new HashSet<IClusterNode>();
         var everyNode = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -456,6 +456,32 @@ public class AllNodesReadersTests
         Assert.All(client.KvNodes,
             node => node.Verify(n => n.ReauthenticateKvConnectionsAsync(It.IsAny<CancellationToken>()), Times.Once));
         client.QueryNode.Verify(n => n.ReauthenticateKvConnectionsAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // A bucket can be named CLUSTER. Its ping reads its own nodes and not the cluster nodes.
+    [Fact]
+    public async Task BucketPing_BucketNamedCluster_HoldsOnlyTheBucketEntries()
+    {
+        using var client = OneBucketClient.Create(bucketName: "CLUSTER");
+
+        var report = await client.Bucket.PingAsync(new PingOptions().ServiceTypes(ServiceType.KeyValue))
+            .WaitAsync(Timeout);
+
+        var kv = report.Services["kv"].ToList();
+        Assert.All(kv, e => Assert.Equal("CLUSTER", e.Scope));
+        Assert.Equal(client.BucketRemotes, kv.Select(e => e.Remote).OrderBy(r => r, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task BucketWaitPass_BucketNamedClusterWithOneKvNodeWithNoConnection_CountsIt()
+    {
+        using var client = OneBucketClient.Create(bucketName: "CLUSTER");
+        OneBucketClient.RemoveConnections(client.BucketNodes[OneBucketClient.KvHosts[1]]);
+
+        var pass = await EvaluateBucketPassAsync(client, new WaitUntilReadyOptions());
+
+        Assert.Equal(1, pass.KvNodesWithNoConnection);
+        Assert.Equal(ClusterState.Degraded, pass.Readiness.State);
     }
 
     [Fact]
@@ -501,7 +527,7 @@ public class AllNodesReadersTests
         WaitUntilReadyOptions options)
     {
         using var cts = new CancellationTokenSource(Timeout);
-        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, OneBucketClient.BucketName,
+        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, client.Bucket.Name,
             client.Bucket.CurrentConfig, HasCouchApi(client), NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
 
@@ -573,12 +599,12 @@ public class AllNodesReadersTests
 
         private ulong _lastConnectionId;
 
-        internal OneBucketClient(ClusterContext context, string? hostWithoutFeatures)
+        internal OneBucketClient(ClusterContext context, string? hostWithoutFeatures, string bucketName)
         {
             Context = context;
             context.Topology.GlobalConfig = new ClusterConfig { NodesExt = CreateNodesExt(withQueryHost: true) };
 
-            Bucket = new CouchbaseBucket(BucketName,
+            Bucket = new CouchbaseBucket(bucketName,
                 context,
                 new Mock<IScopeFactory>().Object,
                 new Mock<IRetryOrchestrator>().Object,
@@ -588,7 +614,7 @@ public class AllNodesReadersTests
                 NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
-                Config(BucketName, withQueryHost: false),
+                Config(bucketName, withQueryHost: false),
                 context.ServiceProvider.GetRequiredService<IConfigRefresherFactory>());
 
             for (var i = 0; i < KvHosts.Length; i++)
@@ -641,11 +667,12 @@ public class AllNodesReadersTests
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
 
-        public static OneBucketClient Create(string? hostWithoutFeatures = null)
+        public static OneBucketClient Create(string? hostWithoutFeatures = null, string bucketName = BucketName)
         {
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             Configure(options);
-            return new OneBucketClient(new ClusterContext(new CancellationTokenSource(), options), hostWithoutFeatures);
+            return new OneBucketClient(new ClusterContext(new CancellationTokenSource(), options), hostWithoutFeatures,
+                bucketName);
         }
 
         /// <summary>

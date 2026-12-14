@@ -802,6 +802,30 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             fixture.AssertClusterNodesKept();
         }
 
+        // A bucket can be named CLUSTER. It opens like any other bucket, and its name reads its own nodes.
+        [Fact]
+        public async Task GetOrCreateBucketAsync_BucketNamedCluster_OpensWithNodesOfItsOwn()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var node = fixture.AddUnassignedNode("node1",
+                () => OneNodeBucketConfig("node1", map: true, name: "CLUSTER"));
+
+            var bucket = (BucketBase)await fixture.Context.GetOrCreateBucketAsync("CLUSTER").AsTask().WaitAsync(Deadline);
+            var again = await fixture.Context.GetOrCreateBucketAsync("CLUSTER").AsTask().WaitAsync(Deadline);
+
+            Assert.Equal("CLUSTER", bucket.Name);
+            Assert.Same(bucket, again);
+            Assert.Same(bucket, Assert.Single(fixture.CreatedBuckets));
+            Assert.Same(node.Object, Assert.Single(fixture.Context.GetNodes("CLUSTER")));
+            Assert.Same(node.Object, Assert.Single(bucket.Nodes));
+            var allNodes = fixture.Context.GetNodes(null).ToList();
+            Assert.Equal(2, allNodes.Count);
+            Assert.Contains(fixture.ClusterNodes["node1"].Object, allNodes);
+            Assert.Contains(node.Object, allNodes);
+            fixture.AssertClusterNodesKept();
+        }
+
         [Fact]
         public async Task BucketDispose_OfOneBucket_KeepsTheClusterNodesAndTheOtherBucketNodes()
         {

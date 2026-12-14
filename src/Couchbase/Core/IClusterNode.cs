@@ -30,6 +30,10 @@ namespace Couchbase.Core
         /// </summary>
         string NodeUuid { get; }
         BucketType BucketType { get; }
+
+        /// <summary>
+        /// The name of the bucket of the node, or null for a node with no bucket.
+        /// </summary>
         string BucketName { get; }
 
         /// <summary>

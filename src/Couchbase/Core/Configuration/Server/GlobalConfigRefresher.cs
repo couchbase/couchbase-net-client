@@ -20,7 +20,7 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher<ClusterConfig>
     {
     }
 
-    protected override string Name => BucketConfig.GlobalBucketName;
+    protected override string Name => "cluster";
 
     protected override IEnumerable<IClusterNode> Nodes => Context.Nodes;
 

@@ -340,17 +340,18 @@ public class BucketConfigExtensionTests
     [Fact]
     public void Test_GlobalConfig_With_No_Nodes()
     {
-       var bucketConfig = ResourceHelper.ReadResource("config-global-no-nodes.json", InternalSerializationContext.Default.BucketConfig);
-       var nodeAdapters = bucketConfig.GetNodes();
+       var clusterConfig = ResourceHelper.ReadResource("config-global-no-nodes.json", InternalSerializationContext.Default.ClusterConfig);
+       var nodeAdapters = clusterConfig.GetNodes();
     }
 
     // Host 1 runs KV but the nodes list does not hold it yet, as when it joins in a rebalance.
     [Theory]
-    [InlineData(BucketConfig.GlobalBucketName)]
-    [InlineData("default")]
-    public void GetClusterNodes_ListsEveryNodesExtEntryWithItsOwnServices(string name)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetClusterNodes_ListsEveryNodesExtEntryWithItsOwnServices(bool clusterConfig)
     {
-        var config = JoiningKvNodeConfig(name, nodesList: ["10.0.0.1"]);
+        var bucketConfig = JoiningKvNodeConfig("default", nodesList: ["10.0.0.1"]);
+        ConfigBase config = clusterConfig ? AsClusterConfig(bucketConfig) : bucketConfig;
 
         var clusterNodes = config.GetClusterNodes();
 
