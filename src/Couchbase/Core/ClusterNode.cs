@@ -159,7 +159,7 @@ namespace Couchbase.Core
         /// <remarks>
         /// Cluster and bucket configs share one revision space, so the newest config has the newest view.
         /// The node keeps its adapter when the new adapter comes from an older config, unless that config has
-        /// <see cref="BucketConfig.IgnoreRev"/> set, as on a rebootstrap. An adapter from an equal or newer config
+        /// <see cref="ConfigBase.IgnoreRev"/> set, as on a rebootstrap. An adapter from an equal or newer config
         /// replaces it. After <see cref="ForgetNodesAdapterVersion"/>, the next adapter replaces it whatever its version.
         /// </remarks>
         public NodeAdapter NodesAdapter

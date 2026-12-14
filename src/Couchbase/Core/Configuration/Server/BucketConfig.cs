@@ -1,60 +1,25 @@
 using System;
-using Couchbase.Core.Sharding;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json.Serialization;
-using Couchbase.Core.Diagnostics;
 using Couchbase.Core.Exceptions;
+using Couchbase.Core.Sharding;
 using Couchbase.Utils;
 
 namespace Couchbase.Core.Configuration.Server
 {
-    //Root object
-    internal class BucketConfig : IEquatable<BucketConfig>, IJsonOnDeserialized
+    /// <summary>
+    /// The config of one bucket. It adds the bucket name, the nodes list, the vBucket map and the bucket capabilities.
+    /// </summary>
+    internal class BucketConfig : ConfigBase, IEquatable<BucketConfig>
     {
         internal const string GlobalBucketName = "CLUSTER";
         private List<string> _bucketCaps = new();
-        private Dictionary<string, IEnumerable<string>> _clusterCaps = new();
-        internal ClusterLabels ClusterLabels = new();
-        private List<NodesExt> _nodesExt = new();
-
-        /// <summary>
-        /// Returns the App Telemetry WebSocket URI of every node that advertises an appTelemetryPath, on the network of
-        /// this config. A node with no address on that network is skipped.
-        /// </summary>
-        internal IReadOnlyList<Uri> GetAppTelemetryUris(bool tlsEnabled)
-        {
-            var uris = new List<Uri>();
-            foreach (var nodeExt in NodesExt ?? [])
-            {
-                if (string.IsNullOrEmpty(nodeExt.AppTelemetryPath)
-                    || !NodeNetworkAddress.TryResolve(nodeExt, NetworkResolution, out var hostname, out var services))
-                {
-                    continue;
-                }
-
-                var port = tlsEnabled ? services?.MgmtSsl : services?.Mgmt;
-                if (string.IsNullOrEmpty(hostname) || port is not > 0) continue;
-
-                // UriBuilder adds the brackets around IPv6 hosts.
-                uris.Add(new UriBuilder(tlsEnabled ? "wss" : "ws", hostname, port.Value, nodeExt.AppTelemetryPath).Uri);
-            }
-
-            return uris;
-        }
-
-        public ConfigVersion ConfigVersion { get; private set; }
 
         public BucketConfig()
         {
             Nodes = new List<Node>();
             VBucketServerMap = new VBucketServerMapDto();
         }
-
-        /// <summary>
-        /// The network that the server list is mapped on. It is never <see cref="Couchbase.NetworkResolution.Auto"/>.
-        /// </summary>
-        public string NetworkResolution { get; private set; } = Couchbase.NetworkResolution.Default;
 
         /// <summary>
         /// Stores <paramref name="network"/> and maps the vBucket server list on it.
@@ -65,9 +30,9 @@ namespace Couchbase.Core.Configuration.Server
         /// its vBuckets finds no node and is retried. The parser calls this before the config is used, so nothing
         /// built from the server list exists yet.
         /// </remarks>
-        internal void ApplyNetwork(string network)
+        internal override void ApplyNetwork(string network)
         {
-            NetworkResolution = network;
+            base.ApplyNetwork(network);
             if (network == Couchbase.NetworkResolution.Default || NodesExt is null
                 || VBucketServerMap?.ServerList is not { } serverList)
             {
@@ -91,21 +56,10 @@ namespace Couchbase.Core.Configuration.Server
         [JsonIgnore]
         public bool IsGlobal => Name == GlobalBucketName;
 
-        /// <summary>
-        ///When true, we want to ignore the config revision and just accept the
-        ///config provided. This happens when a DNS SRV refresh is detected and
-        ///we need to "rebootstrap".
-        /// </summary>
-        [JsonIgnore]
-        public bool IgnoreRev { get; set; }
-
-        [JsonPropertyName("rev")] public ulong Rev { get; set; }
-        [JsonPropertyName("revEpoch")] public ulong RevEpoch { get; set; }
         [JsonPropertyName("name")] public string Name { get; set; } = GlobalBucketName;
         [JsonPropertyName("uri")] public string Uri { get; set; }
         [JsonPropertyName("streamingUri")] public string StreamingUri { get; set; }
         [JsonPropertyName("nodes")] public List<Node> Nodes { get; set; }
-        [JsonPropertyName("nodesExt")] public List<NodesExt> NodesExt { get; set; }
         [JsonPropertyName("nodeLocator")] public string NodeLocator { get; set; }
         [JsonPropertyName("uuid")] public string Uuid { get; set; }
         [JsonPropertyName("ddocs")] public Ddocs Ddocs { get; set; }
@@ -113,25 +67,6 @@ namespace Couchbase.Core.Configuration.Server
 
         [JsonPropertyName("bucketCapabilitiesVer")]
         public string BucketCapabilitiesVer { get; set; }
-
-        [JsonPropertyName("clusterUUID")]
-        public string ClusterUuid
-        {
-            get => ClusterLabels.ClusterUuid;
-            set => ClusterLabels.ClusterUuid = value;
-        }
-
-        [JsonPropertyName("clusterName")]
-        public string ClusterName
-        {
-            get => ClusterLabels.ClusterName;
-            set => ClusterLabels.ClusterName = value;
-        }
-
-        // Field "prod" added in Couchbase Server 8.0 (value = "server") / Enterprise Analytics 1.0 (value = "analytics").
-        // Assume anything that doesn't set it is an older version of Couchbase Server.
-        [JsonPropertyName("prod")]
-        public string Product { get; set; }
 
         [JsonPropertyName("bucketCapabilities")]
         public List<string> BucketCapabilities
@@ -149,35 +84,6 @@ namespace Couchbase.Core.Configuration.Server
                 else
                 {
                     _bucketCapsSet = new();
-                }
-            }
-        }
-        [JsonPropertyName("clusterCapabilitiesVer")] public List<int> ClusterCapabilitiesVersion { get; set; }
-
-        [JsonPropertyName("clusterCapabilities")]
-        public Dictionary<string, IEnumerable<string>> ClusterCapabilities
-        {
-            get => _clusterCaps;
-            set
-            {
-                _clusterCaps = value;
-                if (value is not null)
-                {
-                    _clusterCapsSet = new();
-
-                    // because checking the cluster caps is now on a semi-hot path,
-                    // we copy the caps into a set for O(1) lookup
-                    // The list of capabilities is small enough that we could optimize it into an enum flag check,
-                    // if needed, but we would then not be able to support checking for caps by string
-                    foreach (var kvp in value)
-                    {
-                        var section = kvp.Key;
-                        var caps = kvp.Value;
-                        foreach (var cap in caps)
-                        {
-                            _clusterCapsSet.Add($"{section}.{cap}");
-                        }
-                    }
                 }
             }
         }
@@ -233,29 +139,13 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        public bool HasClusterCap(string sectionDotCapability) => _clusterCapsSet?.Contains(sectionDotCapability) == true;
-        internal void AssertClusterCap(string clusterCap, string message = null)
-        {
-            if (!HasClusterCap(clusterCap))
-            {
-                var errorMsg = message is null ? clusterCap : $"{clusterCap}: {message}";
-                throw new FeatureNotAvailableException(errorMsg);
-            }
-        }
-
-        internal bool HasSameClusterCaps(BucketConfig other) =>
-            _clusterCapsSet is not null && other._clusterCapsSet is not null && _clusterCapsSet.SetEquals(other._clusterCapsSet);
-
         public bool Equals(BucketConfig other)
         {
             if (other == null) return false;
 
-            // A rebootstrap can map a config of the same version on another network, which must not count as equal.
-            return Rev == other.Rev && RevEpoch == other.RevEpoch && string.Equals(Name, other.Name) && string.Equals(Uri, other.Uri) &&
-                   string.Equals(NetworkResolution, other.NetworkResolution) &&
+            return HasSameClusterMembers(other) && string.Equals(Name, other.Name) && string.Equals(Uri, other.Uri) &&
                    string.Equals(StreamingUri, other.StreamingUri) && string.Equals(NodeLocator, other.NodeLocator) &&
-                   Equals(VBucketServerMap, other.VBucketServerMap) && (NodesExt.AreEqual(other.NodesExt) && Nodes.AreEqual(other.Nodes))
-                   && string.Equals(Product, other.Product) && string.Equals(ClusterUuid, other.ClusterUuid) && string.Equals(ClusterName, other.ClusterName);
+                   Equals(VBucketServerMap, other.VBucketServerMap) && Nodes.AreEqual(other.Nodes);
         }
 
         public override bool Equals(object obj)
@@ -269,29 +159,19 @@ namespace Couchbase.Core.Configuration.Server
         {
             unchecked
             {
-                var hashCode = (int)Rev;
+                var hashCode = GetClusterMembersHashCode();
                 hashCode = (hashCode * 397) ^ (Name != null ? Name.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (Uri != null ? Uri.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (StreamingUri != null ? StreamingUri.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (Nodes != null ? Nodes.GetHashCode() : 0);
-                hashCode = (hashCode * 397) ^ (NodesExt != null ? NodesExt.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (NodeLocator != null ? NodeLocator.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (Uuid != null ? Uuid.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (Ddocs != null ? Ddocs.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (VBucketServerMap != null ? VBucketServerMap.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (BucketCapabilitiesVer != null ? BucketCapabilitiesVer.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ (BucketCapabilities != null ? BucketCapabilities.GetHashCode() : 0);
-                hashCode = (hashCode * 397) ^ (Product != null ? Product.GetHashCode() : 0);
-                hashCode = (hashCode * 397) ^ (ClusterUuid != null ? ClusterUuid.GetHashCode() : 0);
-                hashCode = (hashCode * 397) ^ (ClusterName != null ? ClusterName.GetHashCode() : 0);
-                hashCode = (hashCode * 397) ^ NetworkResolution.GetHashCode();
                 return hashCode;
             }
-        }
-
-        public void OnDeserialized()
-        {
-            ConfigVersion = new ConfigVersion(RevEpoch, Rev);
         }
 
         public static bool operator ==(BucketConfig left, BucketConfig right)
@@ -306,7 +186,6 @@ namespace Couchbase.Core.Configuration.Server
 
         private Dictionary<string, int[]> _serverGroupNodeIndexes;
         private HashSet<string> _bucketCapsSet;
-        private HashSet<string> _clusterCapsSet;
     }
 }
 
