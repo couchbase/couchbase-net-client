@@ -152,7 +152,7 @@ namespace Couchbase.Core
 
         public BucketConfig GlobalConfig => Topology.GlobalConfig;
 
-        internal BucketConfig ClusterCapsConfig => Topology.ClusterCapsConfig;
+        internal ConfigBase ClusterCapsConfig => Topology.ClusterCapsConfig;
 
         internal event Action ClusterCapsChanged { add => Topology.ClusterCapsChanged += value; remove => Topology.ClusterCapsChanged -= value; }
 

@@ -21,9 +21,9 @@ namespace Couchbase.Core
         private readonly ILogger<ClusterTopology> _logger;
         private readonly Redactor _redactor;
         private readonly IClusterNodeFactory _clusterNodeFactory;
-        private BucketConfig _clusterCapsConfig;
-        private BucketConfig _clusterNodesConfig;
-        private BucketConfig _reconciledClusterNodesConfig;
+        private ConfigBase _clusterCapsConfig;
+        private ConfigBase _clusterNodesConfig;
+        private ConfigBase _reconciledClusterNodesConfig;
         private readonly ClusterLifetime _lifetime;
         private readonly Action _recomputeClusterFeatureSupport;
         private readonly Action _clusterNodesChanged;
@@ -54,7 +54,7 @@ namespace Couchbase.Core
         /// The newest config from any source that carries cluster capabilities. A bucket config is often newer than
         /// <see cref="GlobalConfig"/>, so it can bring new capabilities first after an upgrade.
         /// </summary>
-        internal BucketConfig ClusterCapsConfig => Volatile.Read(ref _clusterCapsConfig);
+        internal ConfigBase ClusterCapsConfig => Volatile.Read(ref _clusterCapsConfig);
 
         /// <summary>
         /// Raised when <see cref="ClusterCapsConfig"/> changes the set of cluster capabilities.
@@ -76,12 +76,12 @@ namespace Couchbase.Core
         /// Stores the config as <see cref="ClusterCapsConfig"/> if it carries cluster capabilities and is newer,
         /// or always when <paramref name="replace"/> is set.
         /// </summary>
-        internal void UpdateClusterCapsConfig(BucketConfig config, bool replace = false)
+        internal void UpdateClusterCapsConfig(ConfigBase config, bool replace = false)
         {
             // A config with no capabilities must not erase the known ones.
             if (config.ClusterCapabilities is not { Count: > 0 }) return;
 
-            BucketConfig current;
+            ConfigBase current;
             do
             {
                 current = Volatile.Read(ref _clusterCapsConfig);
@@ -101,15 +101,15 @@ namespace Couchbase.Core
         /// The newest config of any kind. The cluster nodes follow its node list, because a bucket config is often
         /// newer than the cluster config.
         /// </summary>
-        internal BucketConfig ClusterNodesConfig => Volatile.Read(ref _clusterNodesConfig);
+        internal ConfigBase ClusterNodesConfig => Volatile.Read(ref _clusterNodesConfig);
 
         /// <summary>
         /// Stores the config as <see cref="ClusterNodesConfig"/> if it is newer or forced, or always when
         /// <paramref name="replace"/> is set.
         /// </summary>
-        internal void UpdateClusterNodesConfig(BucketConfig config, bool replace = false)
+        internal void UpdateClusterNodesConfig(ConfigBase config, bool replace = false)
         {
-            BucketConfig current;
+            ConfigBase current;
             do
             {
                 current = Volatile.Read(ref _clusterNodesConfig);
@@ -124,13 +124,13 @@ namespace Couchbase.Core
         /// <summary>
         /// Whether a config is older than <see cref="ClusterNodesConfig"/>. A forced config is never older.
         /// </summary>
-        private bool IsOlderThanClusterNodesConfig(BucketConfig config) =>
+        private bool IsOlderThanClusterNodesConfig(ConfigBase config) =>
             !config.IgnoreRev && ClusterNodesConfig is { } view && config.ConfigVersion < view.ConfigVersion;
 
         /// <summary>
         /// Whether the cluster nodes already follow this config, so a config at its revision needs no node work.
         /// </summary>
-        private bool IsReconciled(BucketConfig view) =>
+        private bool IsReconciled(ConfigBase view) =>
             ReferenceEquals(Volatile.Read(ref _reconciledClusterNodesConfig), view);
 
         internal void AddNode(IClusterNode node)
@@ -594,7 +594,7 @@ namespace Couchbase.Core
         /// a newer view.
         /// </para>
         /// </remarks>
-        private void ReconcileClusterNodes(BucketConfig config)
+        private void ReconcileClusterNodes(ConfigBase config)
         {
             var changed = false;
             while (true)
@@ -665,7 +665,7 @@ namespace Couchbase.Core
             }
         }
 
-        private BucketConfig GetNewerClusterNodesConfig(BucketConfig config) =>
+        private ConfigBase GetNewerClusterNodesConfig(ConfigBase config) =>
             ClusterNodesConfig is { } view && view.ConfigVersion > config.ConfigVersion ? view : null;
 
         /// <summary>
@@ -673,7 +673,7 @@ namespace Couchbase.Core
         /// removed, it gives the nodes their view adapter, marks the view as reconciled and returns true.
         /// Otherwise it changes nothing and returns false.
         /// </summary>
-        private bool TryMatchClusterNodes(BucketConfig view)
+        private bool TryMatchClusterNodes(ConfigBase view)
         {
             if (IsReconciled(view))
             {
@@ -755,7 +755,7 @@ namespace Couchbase.Core
                     // changes no node, but it is still the newest cluster config and the poll sends its version.
                     // A config at the revision of a reconciled view has no node work left.
                     var view = ClusterNodesConfig;
-                    var target = globalConfig;
+                    ConfigBase target = globalConfig;
                     if (!globalConfig.IgnoreRev && view is not null && globalConfig.ConfigVersion <= view.ConfigVersion)
                     {
                         if (globalConfig.ConfigVersion < view.ConfigVersion || IsReconciled(view))

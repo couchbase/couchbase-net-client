@@ -36,7 +36,7 @@ namespace Couchbase.Core.Configuration.Server
             return !(config.NodesExt.AreEqual(other.NodesExt) && config.Nodes.AreEqual(other.Nodes));
         }
 
-        public static void MergeClusterLabels(this BucketConfig incomingConfig, BucketConfig currentConfig)
+        public static void MergeClusterLabels(this ConfigBase incomingConfig, ConfigBase currentConfig)
         {
             if (incomingConfig.ClusterLabels.Equals(currentConfig.ClusterLabels)) return;
 
@@ -67,7 +67,7 @@ namespace Couchbase.Core.Configuration.Server
             // Compare versions first, so a duplicate skips the deep compare of the vbucket map.
             return newConfig.IsNewerThan(oldConfig) && !newConfig.Equals(oldConfig);
         }
-        public static bool IsNewerThan(this BucketConfig newConfig, BucketConfig? oldConfig)
+        public static bool IsNewerThan(this ConfigBase newConfig, ConfigBase? oldConfig)
         {
             if (newConfig.IgnoreRev) return true; //in this case, its a DNS SRV refresh so ignore and just accept the config
             if (oldConfig == null) return true; //true we don't have a config yet so this is the new one
@@ -83,7 +83,7 @@ namespace Couchbase.Core.Configuration.Server
             return newConfig.Rev > oldConfig.Rev; //fall back for older behavior
         }
 
-        public static ClusterCapabilities GetClusterCapabilities(this BucketConfig config)
+        public static ClusterCapabilities GetClusterCapabilities(this ConfigBase config)
         {
             return new ClusterCapabilities
             {
