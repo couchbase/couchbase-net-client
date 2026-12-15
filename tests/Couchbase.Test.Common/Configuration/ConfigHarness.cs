@@ -109,12 +109,13 @@ namespace Couchbase.Test.Common.Configuration
         private int _barrierCount;
         private volatile bool _handlerStarted;
 
-        private ConfigHarness(ClusterContext context, FakeClusterServer server, NodeFactory nodeFactory,
+        private ConfigHarness(ClusterContext context, FakeClusterServer server, ConnectionSetups setups, NodeFactory nodeFactory,
             IConfigHandler handler, bool polling, TimeProvider clock, ConnectionMode mode, BootstrapMode bootstrap, FakeDns dns)
         {
             _dns = dns;
             Context = context;
             Server = server;
+            Setups = setups;
             _nodeFactory = nodeFactory;
             _handler = handler;
             _polling = polling;
@@ -126,6 +127,11 @@ namespace Couchbase.Test.Common.Configuration
         public ClusterContext Context { get; }
 
         public FakeClusterServer Server { get; }
+
+        /// <summary>
+        /// The connection setups in flight. Always empty in fake mode.
+        /// </summary>
+        internal ConnectionSetups Setups { get; }
 
         /// <summary>
         /// The clock of the SDK services.
@@ -252,13 +258,14 @@ namespace Couchbase.Test.Common.Configuration
             server.Release = release;
             server.SetMap(globalMap);
             prepare?.Invoke(server);
-            var nodeFactory = new NodeFactory(server, mode);
+            var setups = new ConnectionSetups(server);
+            var nodeFactory = new NodeFactory(server, setups, mode);
             options.AddClusterService<IClusterNodeFactory, NodeFactory>(nodeFactory);
             if (mode == ConnectionMode.Real)
             {
                 // The SDK pool factory then builds its pools on these connections.
                 options.AddClusterService<IConnectionFactory, StreamConnectionFactory>(sp =>
-                    new StreamConnectionFactory(server, options, sp.GetRequiredService<ILogger<MultiplexingConnection>>()));
+                    new StreamConnectionFactory(server, setups, options, sp.GetRequiredService<ILogger<MultiplexingConnection>>()));
             }
             // A scope reads the cluster for its search index manager.
             var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
@@ -299,7 +306,7 @@ namespace Couchbase.Test.Common.Configuration
             }
 
             var polling = pollInterval is not null;
-            var harness = new ConfigHarness(context, server, nodeFactory, handler, polling, clock, mode, bootstrap, dns);
+            var harness = new ConfigHarness(context, server, setups, nodeFactory, handler, polling, clock, mode, bootstrap, dns);
             handler.Subscribe(harness._sink);
             if (!polling)
             {
@@ -546,8 +553,12 @@ namespace Couchbase.Test.Common.Configuration
         /// In fake mode the server answers a request before the send returns, so a fetch counts as soon as it is sent.
         /// In real mode a fifth signal moves with every byte, request and connection on the network, and a round does not
         /// count as quiet while bytes or requests are on their way. Bytes that a stalled host does not read and the replies
-        /// that a hung host holds do not count, so they do not keep the pipeline busy. A timeout on real time that has not
-        /// fired yet is not work either, so the call can return before it.
+        /// that a hung host holds do not count, so they do not keep the pipeline busy. A round is not quiet either while a
+        /// connection setup runs, from the connect of a pool attempt to its last step (see <see cref="ConnectionSetups"/>).
+        /// The pool puts the deadline of that attempt on the harness clock, so a settle that returned during the setup
+        /// would let the next clock step time it out. A setup that waits on a hung or stalled host does not count, and
+        /// each setup that begins or ends moves the fifth signal. A timeout on real time that has not fired yet is not work
+        /// either, so the call can return before it.
         /// The pipeline is idle once the signals stay the same for <see cref="QuietRounds"/> rounds and <see cref="MinQuietTime"/>
         /// of real time, so each call takes at least that long.
         /// Code that runs between two signals shows nothing, for example a config refresher that woke up and has not sent its fetch yet.
@@ -587,7 +598,7 @@ namespace Couchbase.Test.Common.Configuration
                 var now = elapsed.Elapsed;
                 var signals = ReadSignals(clock);
                 var compiled = CompiledMethodCount();
-                if (signals != last || Server.IsNetworkBusy)
+                if (signals != last || Server.IsNetworkBusy || Setups.AnyRunning)
                 {
                     last = signals;
                     lastSignalChange = now;
@@ -816,7 +827,9 @@ namespace Couchbase.Test.Common.Configuration
             var now = clock.GetUtcNow();
             var pending = string.Join(", ", clock.PendingTimers.Select(t => $"due in {(t.DueTime - now).TotalMilliseconds} ms"));
             var (dispatched, requests, timersCreated, _, _) = ReadSignals(clock);
-            var network = Server.HasNetwork ? $" Busy connections [{Server.BusyStreams()}]." : "";
+            var network = Server.HasNetwork
+                ? $" Busy connections [{Server.BusyStreams()}]. Running setups [{string.Join(", ", Setups.Running())}]."
+                : "";
             return new TimeoutException(
                 $"{reason} in {SettleLimit.TotalSeconds} s of real time. Configs dispatched {dispatched} [{_sink.Dispatched()}], " +
                 $"requests answered {requests}, timers created {timersCreated}, pending timers [{pending}].{network}");
@@ -970,7 +983,7 @@ namespace Couchbase.Test.Common.Configuration
         /// Wraps the real node factory, so nodes are real <see cref="ClusterNode"/> objects. In fake mode each node has
         /// a pool of one fake connection, and in real mode the pool the SDK builds.
         /// </summary>
-        private sealed class NodeFactory(FakeClusterServer server, ConnectionMode mode) : IClusterNodeFactory
+        private sealed class NodeFactory(FakeClusterServer server, ConnectionSetups setups, ConnectionMode mode) : IClusterNodeFactory
         {
             private readonly ConcurrentDictionary<string, bool> _failingHosts = new(StringComparer.Ordinal);
             private readonly ConcurrentDictionary<string, int> _attempts = new(StringComparer.Ordinal);
@@ -990,7 +1003,7 @@ namespace Couchbase.Test.Common.Configuration
             {
                 var services = context.ServiceProvider;
                 var pools = mode == ConnectionMode.Real
-                    ? (IConnectionPoolFactory)new ByNodeKindPoolFactory(ClusterNodePools(context),
+                    ? (IConnectionPoolFactory)new ByNodeKindPoolFactory(setups, ClusterNodePools(context),
                         services.GetRequiredService<IConnectionPoolFactory>())
                     : new ServerPoolFactory(server);
                 _inner = new ClusterNodeFactory(context, pools,
@@ -1008,7 +1021,7 @@ namespace Couchbase.Test.Common.Configuration
             {
                 var services = context.ServiceProvider;
                 var options = context.ClusterOptions;
-                var connections = new StreamConnectionFactory(server, options,
+                var connections = new StreamConnectionFactory(server, setups, options,
                     services.GetRequiredService<ILogger<MultiplexingConnection>>(), clusterNodes: true);
                 var scaleControllers = services.GetRequiredService<IConnectionPoolScaleControllerFactory>();
                 var redactor = services.GetRequiredService<Redactor>();
@@ -1108,14 +1121,18 @@ namespace Couchbase.Test.Common.Configuration
 
         /// <summary>
         /// Gives cluster nodes and bucket nodes pools from different factories, so the server can tell their connections apart.
+        /// Each pool gets an initializer that ends the connection setups it runs.
         /// </summary>
-        private sealed class ByNodeKindPoolFactory(IConnectionPoolFactory clusterNodes, IConnectionPoolFactory bucketNodes)
-            : IConnectionPoolFactory
+        private sealed class ByNodeKindPoolFactory(ConnectionSetups setups, IConnectionPoolFactory clusterNodes,
+            IConnectionPoolFactory bucketNodes) : IConnectionPoolFactory
         {
-            public IConnectionPool Create(IConnectionInitializer connectionInitializer, string? bucketName) =>
-                bucketName is null
-                    ? clusterNodes.Create(connectionInitializer, bucketName)
-                    : bucketNodes.Create(connectionInitializer, bucketName);
+            public IConnectionPool Create(IConnectionInitializer connectionInitializer, string? bucketName)
+            {
+                var tracked = setups.Track(connectionInitializer, bucketName);
+                return bucketName is null
+                    ? clusterNodes.Create(tracked, bucketName)
+                    : bucketNodes.Create(tracked, bucketName);
+            }
         }
 
         private sealed class ServerPoolFactory(FakeClusterServer server) : IConnectionPoolFactory
@@ -1129,12 +1146,17 @@ namespace Couchbase.Test.Common.Configuration
         /// same <see cref="MultiplexingConnection"/> over a stream to the server.
         /// </summary>
         /// <param name="clusterNodes">True for the connections of cluster nodes, which select no bucket.</param>
-        private sealed class StreamConnectionFactory(FakeClusterServer server, ClusterOptions options,
+        /// <remarks>
+        /// Each connect begins a connection setup, and the pool initializer that <see cref="ByNodeKindPoolFactory"/>
+        /// wraps ends it.
+        /// </remarks>
+        private sealed class StreamConnectionFactory(FakeClusterServer server, ConnectionSetups setups, ClusterOptions options,
             ILogger<MultiplexingConnection> logger, bool clusterNodes = false) : IConnectionFactory
         {
             public Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
                 CancellationToken cancellationToken = default)
             {
+                var setup = setups.Begin(hostEndpoint);
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -1142,10 +1164,12 @@ namespace Couchbase.Test.Common.Configuration
                     IConnection connection = new MultiplexingConnection(stream,
                         options.Tuning.MaximumInFlightOperationsPerConnection, stream.LocalEndPoint, stream.RemoteEndPoint,
                         logger, hostEndpoint.Host);
+                    setups.Connected(setup, stream, connection);
                     return Task.FromResult(connection);
                 }
                 catch (Exception e)
                 {
+                    setups.End(setup);
                     return Task.FromException<IConnection>(e);
                 }
             }

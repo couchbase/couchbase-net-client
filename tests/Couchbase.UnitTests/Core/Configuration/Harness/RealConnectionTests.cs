@@ -381,6 +381,31 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(0, harness.Server.ReceivedCount(Node1, OpCode.Get));
         }
 
+        /// <summary>
+        /// The pools replace the closed connections on a stalled host, and each setup waits on its unread HELLO. A settle
+        /// does not count these held setups, and they end once the host reads again.
+        /// </summary>
+        [Fact]
+        public async Task SettleAsync_WithSetupsOnStalledHost_GoesQuietAndTracksThemUntilResume()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
+            await harness.OpenBucketAsync(BucketMap());
+            await WaitForFullPoolsAsync(harness, Node0);
+            harness.Server.Stall(Node0);
+
+            harness.Server.Close(Node0);
+            // The bucket pool opens one or both of its connections at once, as it sees the closes.
+            await harness.WaitUntilAsync(() => harness.Setups.Count >= 2 && !harness.Setups.AnyRunning, Timeout,
+                "The cluster and bucket pools each waiting on a setup to node-0");
+            await harness.SettleAsync();
+            Assert.True(harness.Setups.Count >= 2);
+            Assert.Empty(harness.Setups.Running());
+
+            harness.Server.Resume(Node0);
+            await harness.WaitUntilAsync(() => harness.Setups.Count == 0, Timeout, "The setups on node-0 ending");
+            await WaitForFullPoolsAsync(harness, Node0);
+        }
+
         [Fact]
         public async Task DisposeAsync_WithHungAndStalledHosts_FinishesFast()
         {
