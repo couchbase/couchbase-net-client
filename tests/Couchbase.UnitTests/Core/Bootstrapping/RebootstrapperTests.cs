@@ -643,7 +643,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Null(cluster.Context.NetworkSelector.Selected);
             cluster.AssertEveryNodeOn(NetworkResolution.Default);
             cluster.AssertRemovedNodesAreDisposed(oldNodes);
-            Assert.Contains(logger.Messages(LogLevel.Warning), message => message.Contains("Network external was asked"));
+            Assert.Contains(logger.Messages(LogLevel.Warning), message => message.Contains("no addresses named \"external\" are in the config"));
 
             var later = cluster.Context.NetworkSelector.Map(DockerClusterConfig(2));
             Assert.Equal(NetworkResolution.External, later.NetworkResolution);

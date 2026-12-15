@@ -615,7 +615,8 @@ public class NetworkSelectorPickTests
             selector.SelectAgain(CreateConfig(Node("node-0.example.com", External("203.0.113.10")))));
         Assert.Equal(NetworkResolution.External, selector.Selected);
         var info = logger.Messages(LogLevel.Information).Last();
-        Assert.Contains("external again, in place of default", info);
+        Assert.Contains("Using the cluster's \"external\" addresses", info);
+        Assert.Contains("in place of \"default\"", info);
     }
 
     [Fact]
@@ -641,8 +642,8 @@ public class NetworkSelectorPickTests
         Assert.Equal(NetworkResolution.Default, selector.SelectAgain(CreateConfig(Node("node-9.example.com"))));
 
         Assert.Null(selector.Selected);
-        Assert.Equal(1, logger.Count(LogLevel.Warning));
-        Assert.Contains("none again, in place of external", logger.Messages(LogLevel.Information).Last());
+        var warning = Assert.Single(logger.Messages(LogLevel.Warning));
+        Assert.Contains("in place of \"external\"", warning);
     }
 
     [Fact]
@@ -763,6 +764,8 @@ public class NetworkSelectorPickTests
 
     #region Logs
 
+    // RFC 0087 "Network type selection": the selection is logged once, with the network, the setting, the reason
+    // and the networks in the config.
     [Fact]
     public void Select_PickIsLoggedOnce()
     {
@@ -773,28 +776,75 @@ public class NetworkSelectorPickTests
         selector.Select(CreateConfig(2, Node("node-0.example.com", External("203.0.113.10"))));
 
         var info = Assert.Single(logger.Messages(LogLevel.Information));
-        Assert.Contains("external", info);
-        Assert.Contains("auto", info);
+        Assert.Equal(
+            "Using the cluster's \"external\" addresses to connect (network=auto): a seed node matched one of them." +
+            "  Available: \"default\", \"external\"", info);
+    }
+
+    [Theory]
+    [InlineData(NetworkResolution.Auto, "couchbase://node-0.example.com", "default",
+        "a seed node matched one of them")]
+    [InlineData(NetworkResolution.Auto, "couchbase://lb.example.com", "external",
+        "no seed node matched any address, so using \"external\" as a node has addresses on it")]
+    [InlineData(NetworkResolution.External, "couchbase://node-0.example.com", "external",
+        "the network was set in the options")]
+    [InlineData(NetworkResolution.Default, "couchbase://203.0.113.10", "default",
+        "the network was set in the options")]
+    public void Select_PickLine_GivesTheReason(string requested, string connectionString, string picked,
+        string reason)
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(requested, connectionString, logger);
+
+        selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10"))));
+
+        var info = Assert.Single(logger.Messages(LogLevel.Information));
+        Assert.StartsWith($"Using the cluster's \"{picked}\" addresses to connect (network={requested}): {reason}.",
+            info);
     }
 
     [Fact]
-    public void Select_MissingRequestedNetwork_WarnsOncePerVersion()
+    public void Select_PickLine_NoSeedMatchAndNoAlternate_UsesTheDefault()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.Auto, "couchbase://lb.example.com", logger);
+
+        selector.Select(CreateConfig(Node("node-0.example.com")));
+
+        Assert.Equal(
+            "Using the cluster's \"default\" addresses to connect (network=auto): no seed node matched any address, " +
+            "so using the default.  Available: \"default\"", Assert.Single(logger.Messages(LogLevel.Information)));
+    }
+
+    [Fact]
+    public void Available_ListsDefaultThenEachNetworkOnce()
+    {
+        var config = CreateConfig(
+            Node("node-0.example.com", External("203.0.113.10")),
+            Node("node-1.example.com", External("203.0.113.11")),
+            Node("node-2.example.com", (Custom, Alternate("198.51.100.12"))));
+
+        Assert.Equal($"\"default\", \"external\", \"{Custom}\"", NetworkSelector.Available(config));
+    }
+
+    // RFC 0087: a network name that is not in the config is one WARN line, and not one for each config.
+    [Fact]
+    public void Select_MissingRequestedNetwork_WarnsOnce()
     {
         var logger = new CountingLogger();
         var selector = CreateSelector(Custom, "couchbase://node-0.example.com", logger);
 
-        for (var i = 0; i < 3; i++)
+        for (ulong rev = 1; rev <= 3; rev++)
         {
-            selector.Select(CreateConfig(5, Node("node-0.example.com")));
+            selector.Select(CreateConfig(rev, Node("node-0.example.com", External("203.0.113.10"))));
         }
 
-        Assert.Equal(1, logger.Count(LogLevel.Warning));
-
-        selector.Select(CreateConfig(4, Node("node-0.example.com")));
-        Assert.Equal(1, logger.Count(LogLevel.Warning));
-
-        selector.Select(CreateConfig(6, Node("node-0.example.com")));
-        Assert.Equal(2, logger.Count(LogLevel.Warning));
+        var warning = Assert.Single(logger.Messages(LogLevel.Warning));
+        Assert.Equal(
+            $"Using the cluster's \"default\" addresses to connect (network={Custom}): no addresses named " +
+            $"\"{Custom}\" are in the config, so using the default until a config has them." +
+            "  Available: \"default\", \"external\"", warning);
+        Assert.Empty(logger.Messages(LogLevel.Information));
     }
 
     [Fact]

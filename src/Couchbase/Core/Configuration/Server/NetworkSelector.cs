@@ -32,6 +32,9 @@ namespace Couchbase.Core.Configuration.Server
 
         private string? _selected;
 
+        // 1 once the missing requested network is logged, so that it is logged once for each selection (RFC 0087).
+        private int _missingLogged;
+
         // The newest config of each name that the selector has seen, as the parse runs on every not-my-vbucket reply
         // and every poll, and before the SDK drops an older config. It is kept per name: revisions of the cluster
         // config and of each bucket config cannot be compared. A config at or below the newest logs nothing, and
@@ -70,14 +73,19 @@ namespace Couchbase.Core.Configuration.Server
                 var picked = PickFromConnectionString(config, requested, out var seedMatched);
                 if (picked is null)
                 {
-                    return MissingRequestedNetwork(config, requested);
+                    return MissingRequestedNetwork(config, requested, previous: null);
                 }
 
                 // Two configs can be parsed at once before a pick is stored. One wins and the other uses its pick.
                 var winner = Interlocked.CompareExchange(ref _selected, picked, null);
                 if (winner is null)
                 {
-                    LogNetworkPicked(picked, requested, seedMatched);
+                    if (_logger.IsEnabled(LogLevel.Information))
+                    {
+                        LogNetworkPicked(picked, requested, Reason(picked, requested, seedMatched),
+                            Available(config));
+                    }
+
                     selected = picked;
                 }
                 else
@@ -109,15 +117,21 @@ namespace Couchbase.Core.Configuration.Server
         {
             // The new cluster can have lower config versions, so the repeated logs start again.
             _seen.Clear();
+            Volatile.Write(ref _missingLogged, 0);
 
             var requested = Requested;
             var picked = PickFromConnectionString(config, requested, out var seedMatched);
             var previous = Interlocked.Exchange(ref _selected, picked);
-            LogNetworkPickedAgain(picked ?? NoPick, previous ?? NoPick, requested, seedMatched);
 
             if (picked is null)
             {
-                return MissingRequestedNetwork(config, requested);
+                return MissingRequestedNetwork(config, requested, previous ?? NoPick);
+            }
+
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogNetworkPickedAgain(picked, requested, Reason(picked, requested, seedMatched), Available(config),
+                    previous ?? NoPick);
             }
 
             if (picked == NetworkResolution.Default)
@@ -139,14 +153,71 @@ namespace Couchbase.Core.Configuration.Server
             return Pick(config, requested, seeds, tls, out seedMatched);
         }
 
-        private string MissingRequestedNetwork(BucketConfig config, string requested)
+        // Until a config has the requested network, the SDK maps each config on the default addresses. That is
+        // logged once, and not for each config, until the SDK selects again.
+        private string MissingRequestedNetwork(BucketConfig config, string requested, string? previous)
         {
-            if (TryRecordNewest(config, null, null, 0, out _, out _) && _logger.IsEnabled(LogLevel.Warning))
+            if (Interlocked.Exchange(ref _missingLogged, 1) == 0 && _logger.IsEnabled(LogLevel.Warning))
             {
-                LogRequestedNetworkMissing(requested, Describe(config), config.ConfigVersion);
+                if (previous is null)
+                {
+                    LogRequestedNetworkMissing(requested, Available(config));
+                }
+                else
+                {
+                    LogRequestedNetworkMissingAgain(requested, Available(config), previous);
+                }
             }
 
             return NetworkResolution.Default;
+        }
+
+        // The reason in the selection line (RFC 0087): the user gave the network, a seed host matched an address on
+        // it, or no seed host matched and the fallback rule picked it.
+        private static string Reason(string picked, string requested, bool seedMatched)
+        {
+            if (requested != NetworkResolution.Auto)
+            {
+                return "the network was set in the options";
+            }
+
+            if (seedMatched)
+            {
+                return "a seed node matched one of them";
+            }
+
+            return picked == NetworkResolution.Default
+                ? "no seed node matched any address, so using the default"
+                : $"no seed node matched any address, so using \"{picked}\" as a node has addresses on it";
+        }
+
+        /// <summary>
+        /// The networks of <paramref name="config"/>, as the selection line lists them: "default", then each
+        /// alternate network in the order of the first node that has it.
+        /// </summary>
+        internal static string Available(BucketConfig config)
+        {
+            var names = new List<string> { NetworkResolution.Default };
+            if (config.NodesExt is { } nodes)
+            {
+                foreach (var node in nodes)
+                {
+                    if (node.AlternateAddresses is null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var network in node.AlternateAddresses.Keys)
+                    {
+                        if (!names.Contains(network))
+                        {
+                            names.Add(network);
+                        }
+                    }
+                }
+            }
+
+            return "\"" + string.Join("\", \"", names) + "\"";
         }
 
         private string Requested
@@ -429,17 +500,24 @@ namespace Couchbase.Core.Configuration.Server
             return string.Equals(seedHost, configHost, StringComparison.OrdinalIgnoreCase);
         }
 
+        // RFC 0087 "Network type selection".
         [LoggerMessage(0, LogLevel.Information,
-            "The SDK picked network {network} for the requested network {requested}, seed match {seedMatched}.")]
-        private partial void LogNetworkPicked(string network, string requested, bool seedMatched);
+            "Using the cluster's \"{network}\" addresses to connect (network={requested}): {reason}.  Available: {available}")]
+        private partial void LogNetworkPicked(string network, string requested, string reason, string available);
 
         [LoggerMessage(4, LogLevel.Information,
-            "A rebootstrap from DNS SRV records picked network {network} again, in place of {previous}, for the requested network {requested}, seed match {seedMatched}.")]
-        private partial void LogNetworkPickedAgain(string network, string previous, string requested, bool seedMatched);
+            "Using the cluster's \"{network}\" addresses to connect (network={requested}): {reason}.  Available: {available}.  Selected again after a DNS SRV rebootstrap, in place of \"{previous}\".")]
+        private partial void LogNetworkPickedAgain(string network, string requested, string reason, string available,
+            string previous);
 
+        // The SDK uses the default addresses until a config has the requested network, so the line names "default".
         [LoggerMessage(1, LogLevel.Warning,
-            "Network {network} was asked and no node in {config} at revision {revision} has an address on it. The SDK uses the default addresses for this config.")]
-        private partial void LogRequestedNetworkMissing(string network, string config, ConfigVersion revision);
+            "Using the cluster's \"default\" addresses to connect (network={requested}): no addresses named \"{requested}\" are in the config, so using the default until a config has them.  Available: {available}")]
+        private partial void LogRequestedNetworkMissing(string requested, string available);
+
+        [LoggerMessage(5, LogLevel.Warning,
+            "Using the cluster's \"default\" addresses to connect (network={requested}): no addresses named \"{requested}\" are in the config, so using the default until a config has them.  Available: {available}.  Selected again after a DNS SRV rebootstrap, in place of \"{previous}\".")]
+        private partial void LogRequestedNetworkMissingAgain(string requested, string available, string previous);
 
         [LoggerMessage(2, LogLevel.Error,
             "No node in {config} at revision {revision} has an address on network {network}. The SDK ignores this config and keeps its current one.")]
