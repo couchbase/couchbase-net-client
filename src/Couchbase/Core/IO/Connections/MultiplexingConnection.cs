@@ -50,6 +50,9 @@ namespace Couchbase.Core.IO.Connections
         private readonly Stream _stream;
         private readonly ILogger<MultiplexingConnection> _logger;
         private readonly InFlightOperationSet _statesInFlight;
+
+        /// <summary>The operations sent on this connection and not yet answered.</summary>
+        internal int InFlightCount => _statesInFlight.Count;
         private LightweightStopwatch _stopwatch;
         private int _disposed;
         private int _closing;

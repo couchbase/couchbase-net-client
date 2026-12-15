@@ -4,12 +4,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.Metrics;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Core.Retry.Query;
+using Couchbase.Core.Retry.Search;
+using Couchbase.Analytics;
+using Couchbase.Views;
 using Couchbase.KeyValue;
 using Couchbase.Utils;
 using Couchbase.Core.IO;
@@ -22,9 +26,15 @@ namespace Couchbase.Core.Retry
     internal partial class RetryOrchestrator(
         TimeProvider timeProvider,
         ILogger<RetryOrchestrator> logger,
-        Redactor redactor)
+        Redactor redactor,
+        PeriodicStatsSource? periodicStats)
         : IRetryOrchestrator
     {
+        public RetryOrchestrator(TimeProvider timeProvider, ILogger<RetryOrchestrator> logger, Redactor redactor)
+            : this(timeProvider, logger, redactor, null)
+        {
+        }
+
         private readonly ILogger<RetryOrchestrator> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         private readonly Redactor _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
 
@@ -70,8 +80,9 @@ namespace Couchbase.Core.Retry
 
                             var retryDelay = backoff.CalculateBackoff(request);
 
-                            await Delay(retryDelay, request.Token).ConfigureAwait(false);
+                            await RetryDelayAsync(retryDelay, request.Token).ConfigureAwait(false);
                             request.IncrementAttempts(reason);
+                            periodicStats?.Collector?.RecordRetry(reason);
                             continue;
                         }
 
@@ -95,7 +106,7 @@ namespace Couchbase.Core.Retry
 
                                 try
                                 {
-                                    await Delay(cappedDuration, token).ConfigureAwait(false);
+                                    await RetryDelayAsync(cappedDuration, token).ConfigureAwait(false);
                                 }
                                 catch
                                 {
@@ -103,6 +114,8 @@ namespace Couchbase.Core.Retry
                                 }
 
                                 request.IncrementAttempts(reason);
+                                periodicStats?.Collector?.RecordRetry(reason);
+                            periodicStats?.Collector?.RecordRetry(reason);
 
                                 //temp fix for query unit tests
                                 if (request.Attempts > 9)
@@ -156,6 +169,13 @@ namespace Couchbase.Core.Retry
             {
                 //stop recording metrics and either return result or throw exception
                 request.StopRecording(outcomeErrorType);
+
+                // RFC 0087: the failure the user sees is one error.
+                if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
+                    && ServiceOf(request) is { } service)
+                {
+                    stats.RecordError(service, outcomeErrorType);
+                }
             }
         }
 
@@ -290,6 +310,12 @@ namespace Couchbase.Core.Retry
             finally
             {
                 operation.StopRecording(outcomeErrorType);
+
+                // RFC 0087: the failure the user sees is one error.
+                if (outcomeErrorType is not null && periodicStats?.Collector is { } stats)
+                {
+                    stats.RecordError(StatsService.Kv, outcomeErrorType);
+                }
             }
         }
 
@@ -347,7 +373,7 @@ namespace Couchbase.Core.Retry
                 // Reset first so operation is not marked as sent if canceled during the delay
                 ResetAndIncrementAttempts(operation, reason);
 
-                await Delay(action.DurationValue.GetValueOrDefault(), tokenPair)
+                await RetryDelayAsync(action.DurationValue.GetValueOrDefault(), tokenPair)
                     .ConfigureAwait(false);
                 return true;
             }
@@ -356,8 +382,36 @@ namespace Couchbase.Core.Retry
             return false;
         }
 
-        private static void ResetAndIncrementAttempts(IOperation operation, RetryReason reason)
+        // A retry backoff, counted for the in-flight peak of the periodic stats.
+        private async Task RetryDelayAsync(TimeSpan delay, CancellationToken token)
         {
+            var stats = periodicStats?.Collector;
+            stats?.RetryWaitStarted();
+            try
+            {
+                await Delay(delay, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                stats?.RetryWaitEnded();
+            }
+        }
+
+        private static StatsService? ServiceOf(IRequest request) => request switch
+        {
+            QueryRequest => StatsService.Query,
+            IAnalyticsRequest => StatsService.Analytics,
+            FtsSearchRequest => StatsService.Search,
+#pragma warning disable CS0618 // The view service is deprecated, but still has a line.
+            ViewQuery => StatsService.Views,
+#pragma warning restore CS0618
+            _ => null,
+        };
+
+        private void ResetAndIncrementAttempts(IOperation operation, RetryReason reason)
+        {
+            periodicStats?.Collector?.RecordRetry(reason);
+
             // Reset first so operation is not marked as sent if canceled during the delay
             // no need to reset op if the circuit breaker is open as it was not actually sent
             if (reason != RetryReason.CircuitBreakerOpen)

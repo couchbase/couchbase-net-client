@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -116,7 +117,7 @@ namespace Couchbase.Management.Users
                 rootSpan.WithRemoteAddress(uri);
 
                 // check user exists before trying to read content
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -185,7 +186,7 @@ namespace Couchbase.Management.Users
                 rootSpan.WithRemoteAddress(uri);
 
                 // get all users
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -254,7 +255,7 @@ namespace Couchbase.Management.Users
 
                 // upsert user
                 var content = new FormUrlEncodedContent(user.GetUserFormValues());
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PutAsync(uri, content, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -309,7 +310,7 @@ namespace Couchbase.Management.Users
                 rootSpan.WithRemoteAddress(uri);
 
                 // drop user
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -385,7 +386,7 @@ namespace Couchbase.Management.Users
             {
                 rootSpan.WithRemoteAddress(builder.Uri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PostAsync(builder.Uri, content, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -449,7 +450,7 @@ namespace Couchbase.Management.Users
                 rootSpan.WithRemoteAddress(uri);
 
                 // get roles
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -520,7 +521,7 @@ namespace Couchbase.Management.Users
                 rootSpan.WithRemoteAddress(uri);
 
                 // get group
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -593,7 +594,7 @@ namespace Couchbase.Management.Users
                 rootSpan.WithRemoteAddress(uri);
 
                 // get group
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -663,7 +664,7 @@ namespace Couchbase.Management.Users
 
                 // upsert group
                 var content = new FormUrlEncodedContent(GetGroupFormValues(group)!);
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PutAsync(uri, content, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -725,7 +726,7 @@ namespace Couchbase.Management.Users
                 rootSpan.WithRemoteAddress(uri);
 
                 // drop group
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);

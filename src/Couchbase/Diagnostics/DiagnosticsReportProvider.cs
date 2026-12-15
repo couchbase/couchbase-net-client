@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -258,7 +259,8 @@ namespace Couchbase.Diagnostics
                     $"{nameof(httpClientFactory)} should not be null when {nameof(ping)} is true.");
 
                 pingTasks.Add(RecordLatencyAsync(endPointDiagnostics,
-                    () => PingHttpServiceAsync(httpClientFactory!, pingUri, serviceTimeout, token), token));
+                    () => PingHttpServiceAsync(httpClientFactory!, pingUri, serviceTimeout, token, StatsServiceOf(serviceType)),
+                    token));
             }
 
             serviceEndpoints.Add(endPointDiagnostics);
@@ -278,6 +280,18 @@ namespace Couchbase.Diagnostics
         /// <summary>
         /// The node's own service URI with the health endpoint path.
         /// </summary>
+        // RFC 0087: pings count in the periodic stats, under the service pinged.
+        internal static StatsService? StatsServiceOf(ServiceType serviceType) => serviceType switch
+        {
+            ServiceType.Query => StatsService.Query,
+            ServiceType.Analytics => StatsService.Analytics,
+            ServiceType.Search => StatsService.Search,
+            ServiceType.Views => StatsService.Views,
+            ServiceType.Management => StatsService.Management,
+            ServiceType.Eventing => StatsService.Eventing,
+            _ => null,
+        };
+
         internal static Uri? BuildPingUri(Uri? serviceUri, string pingPath) =>
             serviceUri is null
                 ? null
@@ -290,12 +304,12 @@ namespace Couchbase.Diagnostics
         /// The service timeout applies even when the caller supplies a token, one hung node must not stall the whole pass.
         /// </remarks>
         internal static async Task PingHttpServiceAsync(ICouchbaseHttpClientFactory httpClientFactory, Uri pingUri,
-            TimeSpan serviceTimeout, CancellationToken token)
+            TimeSpan serviceTimeout, CancellationToken token, StatsService? service = null)
         {
             using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeoutSource.CancelAfter(serviceTimeout);
 
-            using var httpClient = httpClientFactory.Create();
+            using var httpClient = service is { } counted ? httpClientFactory.Create(counted) : httpClientFactory.Create();
             httpClient.Timeout = Timeout.InfiniteTimeSpan;
             using var response = await httpClient.GetAsync(pingUri, timeoutSource.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();

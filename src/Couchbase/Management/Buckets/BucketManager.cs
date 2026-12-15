@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -82,7 +83,7 @@ namespace Couchbase.Management.Buckets
             {
                 // create bucket
                 var content = new FormUrlEncodedContent(settings!.ToFormValues());
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -185,7 +186,7 @@ namespace Couchbase.Management.Buckets
             {
                 // upsert bucket
                 var content = new FormUrlEncodedContent(settings!.ToFormValues(isUpdate: true));
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -263,7 +264,7 @@ namespace Couchbase.Management.Buckets
                 bucketName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -355,7 +356,7 @@ namespace Couchbase.Management.Buckets
                 bucketName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PostAsync(uri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -474,7 +475,7 @@ namespace Couchbase.Management.Buckets
 
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -562,7 +563,7 @@ namespace Couchbase.Management.Buckets
                 bucketName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
@@ -119,6 +120,11 @@ namespace Couchbase.Core.IO.Connections
         internal Redactor? ConnectRedactor { get; set; }
 
         /// <summary>
+        /// The periodic stats that count connects and disconnects (RFC 0087), or null when they are disabled.
+        /// </summary>
+        internal PeriodicStatsCollector? ConnectStats { get; set; }
+
+        /// <summary>
         /// Creates a new ConnectionPoolBase.
         /// </summary>
         /// <param name="connectionInitializer">Handler for initializing new connections.</param>
@@ -175,7 +181,9 @@ namespace Couchbase.Core.IO.Connections
                 _hasConnected = true;
                 Volatile.Write(ref _failuresSinceConnect, 0);
                 KvConnectLog.Connected(_logger, ConnectRedactor, EndPoint, BucketName, connection, attempt);
-                connection.OnReady(new KvReadyConnection(_logger, ConnectRedactor, EndPoint, BucketName, ConnectClock));
+                ConnectStats?.Kv.RecordConnected();
+                connection.OnReady(new KvReadyConnection(_logger, ConnectRedactor, EndPoint, BucketName, ConnectClock,
+                    ConnectStats));
                 return connection;
             }
             catch(Exception e)
@@ -214,6 +222,8 @@ namespace Couchbase.Core.IO.Connections
                     // RFC 0087: every failure is a Warning, repeats too. The attempt number shows a repeat.
                     KvConnectLog.Failed(_logger, ConnectRedactor, EndPoint, BucketName, attempt, e, deadlineExpired,
                         ConnectTimeout);
+                    ConnectStats?.Kv.RecordConnectFailed(
+                        KvConnectAttempt.Classify(e, attempt.Stage, deadlineExpired, attempt.UsesTls));
                 }
 
                 if (deadlineExpired)

@@ -1,4 +1,5 @@
 #nullable enable
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -1753,6 +1754,8 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         mockConfigHandler.Setup(ch => ch.Dispose()); // the tests dispose the ClusterContext
         var clusterOptions = new ClusterOptions().WithLogging(new TestOutputLoggerFactory(outputHelper)).WithPasswordAuthentication("username", "password");
         clusterOptions.ConfigPollInterval = PollInterval;
+        // The periodic stats start timers on the clock, which these tests count.
+        clusterOptions.PeriodicStats.Mode = PeriodicStatsMode.Disabled;
         configure?.Invoke(clusterOptions);
         clusterOptions.AddClusterService(mockConfigHandler.Object);
         var mock = new Mock<BucketBase>(

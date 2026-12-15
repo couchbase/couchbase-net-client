@@ -1,4 +1,5 @@
 #nullable enable
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -533,7 +534,7 @@ namespace Couchbase.Management.Analytics
 
                 rootSpan.WithRemoteAddress(uri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 var result = await httpClient.GetAsync(uri, options.TokenValue).ConfigureAwait(false);
                 result.EnsureSuccessStatusCode();
                 var content = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -571,7 +572,7 @@ namespace Couchbase.Management.Analytics
                 rootSpan.WithRemoteAddress(uri);
 
                 var formContent = new FormUrlEncodedContent(link.FormData);
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var result = await httpClient.PostAsync(uri, formContent, options.CancellationToken).ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, link).ConfigureAwait(false);
 
@@ -607,7 +608,7 @@ namespace Couchbase.Management.Analytics
                 rootSpan.WithRemoteAddress(uri);
 
                 var formContent = new FormUrlEncodedContent(link.FormData);
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var result = await httpClient.PutAsync(uri, formContent, options.CancellationToken).ConfigureAwait(false);
                 var responseBody = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, link).ConfigureAwait(false);
@@ -645,7 +646,7 @@ namespace Couchbase.Management.Analytics
 
                 rootSpan.WithRemoteAddress(uri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var result = await httpClient.DeleteAsync(uri, options.CancellationToken).ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, linkName, dataverseName).ConfigureAwait(false);
 
@@ -690,7 +691,7 @@ namespace Couchbase.Management.Analytics
                     builder.Query = $"type={Uri.EscapeDataString(options.LinkType!)}";
                 }
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var uri = builder.Uri;
 
                 rootSpan.WithRemoteAddress(uri);

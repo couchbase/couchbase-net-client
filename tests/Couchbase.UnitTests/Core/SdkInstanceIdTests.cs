@@ -1,4 +1,5 @@
 #nullable enable
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System;
 using System.Linq;
 using System.Net.Http;
@@ -52,12 +53,15 @@ namespace Couchbase.UnitTests.Core
 
         private sealed class Service(ICouchbaseHttpClientFactory factory) : HttpServiceBase(factory)
         {
+            protected override StatsService StatsService => StatsService.Query;
+
             public HttpClient Client() => CreateHttpClient();
         }
 
         private sealed class Factory(SdkInstanceId instance) : ICouchbaseHttpClientFactory
         {
             public HttpClient Create() => new();
+            public HttpClient Create(StatsService service) => new();
             public SdkInstanceId InstanceId => instance;
             public HttpCompletionOption DefaultCompletionOption => HttpCompletionOption.ResponseContentRead;
             public HttpMessageHandler Handler => throw new NotSupportedException();

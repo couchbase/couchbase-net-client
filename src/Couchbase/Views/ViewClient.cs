@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
@@ -23,6 +24,9 @@ namespace Couchbase.Views
     [Obsolete("The View service has been deprecated use the Query service instead.")]
     internal sealed class ViewClient : HttpServiceBase, IViewClient
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Views;
+
         private readonly ITypeSerializer _serializer;
         private readonly ILogger<ViewClient> _logger;
         private readonly Redactor _redactor;

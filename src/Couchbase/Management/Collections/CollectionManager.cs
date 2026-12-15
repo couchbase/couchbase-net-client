@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -195,7 +196,7 @@ namespace Couchbase.Management.Collections
             try
             {
                 // get manifest
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -322,7 +323,7 @@ namespace Couchbase.Management.Collections
                 }
 
                 var content = new FormUrlEncodedContent(keys!);
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient
                     .PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
@@ -438,7 +439,7 @@ namespace Couchbase.Management.Collections
                 collectionName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -518,7 +519,7 @@ namespace Couchbase.Management.Collections
             try
             {
                 // drop collection
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 using var createResult = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
                 if (createResult.StatusCode != HttpStatusCode.OK)
@@ -586,7 +587,7 @@ namespace Couchbase.Management.Collections
                 scopeName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient
                     .PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
@@ -689,7 +690,7 @@ namespace Couchbase.Management.Collections
             try
             {
                 // drop scope
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
                     .ConfigureAwait(false);
@@ -799,7 +800,7 @@ namespace Couchbase.Management.Collections
                 collectionName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 var request = new HttpRequestMessage(new HttpMethod("PATCH"), uri);
                 request.Content = new FormUrlEncodedContent(dict);
                 requestStopwatch.Restart();

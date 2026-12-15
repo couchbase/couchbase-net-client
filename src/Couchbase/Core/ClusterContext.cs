@@ -4,6 +4,7 @@ using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.OrphanResponseReporting;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
@@ -64,6 +65,38 @@ namespace Couchbase.Core
         /// </summary>
         public SdkInstanceId InstanceId { get; } = new();
 
+        /// <summary>
+        /// The periodic stats of this cluster (RFC 0087), or null when they are disabled.
+        /// </summary>
+        public PeriodicStatsCollector PeriodicStats { get; }
+
+        private readonly PeriodicStatsReporter _periodicStatsReporter;
+
+        // The KV requests queued for a connection or sent and not yet answered, for the in-flight peak of the
+        // periodic stats. The reporter reads it once a second, so the KV path keeps no shared count.
+        private long KvInFlight()
+        {
+            long total = 0;
+            foreach (var node in GetAllNodes())
+            {
+                if (node.ConnectionPool is not { } pool)
+                {
+                    continue;
+                }
+
+                total += pool.PendingSends;
+                foreach (var connection in pool.GetConnections())
+                {
+                    if (connection is MultiplexingConnection multiplexing)
+                    {
+                        total += multiplexing.InFlightCount;
+                    }
+                }
+            }
+
+            return total;
+        }
+
         public ClusterContext(ICluster cluster, CancellationTokenSource tokenSource, ClusterOptions options)
         {
             Cluster = cluster;
@@ -75,10 +108,32 @@ namespace Couchbase.Core
             // Register this instance of ClusterContext
             options.AddClusterService(this);
             options.AddClusterService(InstanceId);
+            var periodicStats = new PeriodicStatsSource();
+            options.AddClusterService(periodicStats);
 
             ServiceProvider = options.BuildServiceProvider();
 
+            // RFC 0087 periodic stats, made here as the collector reads the provider's clock.
+            if (options.PeriodicStats.Mode != PeriodicStatsMode.Disabled)
+            {
+                var clock = ServiceProvider.GetRequiredService<TimeProvider>();
+                periodicStats.Collector = new PeriodicStatsCollector(clock, options.PeriodicStats.SampleEvery)
+                {
+                    StartedAt = clock.GetUtcNow(),
+                };
+            }
+
+            PeriodicStats = periodicStats.Collector;
+
             _logger = ServiceProvider.GetRequiredService<ILogger<ClusterContext>>();
+            if (PeriodicStats is not null)
+            {
+                _periodicStatsReporter = new PeriodicStatsReporter(PeriodicStats, options.PeriodicStats,
+                    InstanceId.Text, ServiceProvider.GetRequiredService<TimeProvider>(), new SystemSampler(),
+                    KvInFlight, ServiceProvider.GetRequiredService<ILogger<PeriodicStatsReporter>>());
+                _periodicStatsReporter.Start();
+            }
+
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
             var clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
@@ -513,6 +568,9 @@ namespace Couchbase.Core
             }
 
             RemoveAllNodes(KvConnectionEnding.ClusterDisposed);
+
+            // Last, so that the final stats include the connections that the dispose closed.
+            _periodicStatsReporter?.Dispose();
         }
     }
 }

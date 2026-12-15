@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -33,6 +34,9 @@ namespace Couchbase.Query
     /// </summary>
     internal sealed class QueryClient : HttpServiceBase, IQueryClient
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Query;
+
         internal const string Error5000MsgQueryPortIndexNotFound = "queryport.indexNotFound";
         internal const string TransactionsBeginWork = "BEGIN WORK";
 

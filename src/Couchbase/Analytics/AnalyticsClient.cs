@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -27,6 +28,9 @@ namespace Couchbase.Analytics
 {
     internal class AnalyticsClient : HttpServiceBase, IAnalyticsClient
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Analytics;
+
         internal const string AnalyticsRequiresUnreferencedMembersWarning =
             "Couchbase Analytics might require types that cannot be statically analyzed. Make sure all required types are preserved.";
         internal const string AnalyticsRequiresDynamicCodeWarning =

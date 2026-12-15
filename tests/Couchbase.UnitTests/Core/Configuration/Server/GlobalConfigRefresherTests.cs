@@ -1,4 +1,5 @@
 #nullable enable
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -1096,6 +1097,8 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
     {
         configHandler = new Mock<IConfigHandler>();
         var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+        // The periodic stats start timers on the clock, which these tests count.
+        options.PeriodicStats.Mode = PeriodicStatsMode.Disabled;
         configure?.Invoke(options);
         options.AddClusterService(configHandler.Object);
         return new ClusterContext(new CancellationTokenSource(), options);

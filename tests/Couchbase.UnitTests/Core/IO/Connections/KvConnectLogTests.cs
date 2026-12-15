@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
@@ -38,6 +39,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
         private static string Id => "00000f0c1a2b3c4d/000000000000a4fd";
 
+        private readonly PeriodicStatsCollector _stats = new(new FakeTimeProvider());
+
         public KvConnectLogTests()
         {
             _connection.SetupGet(c => c.LocalEndPoint).Returns(Local);
@@ -60,6 +63,68 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             // The connection logs its own end, so it gets what it needs from the pool.
             _connection.Verify(c => c.OnReady(It.Is<KvReadyConnection>(r =>
                 r.BucketName == Bucket && r.EndPoint.Equals(_endPoint) && r.Logger == _logger)), Times.Once);
+        }
+
+        // RFC 0087 periodic stats: connect successes, and failures by category. An abandoned attempt is neither.
+        [Fact]
+        public async Task Connected_IsCountedInThePeriodicStats_AndTheConnectionCountsItsEnd()
+        {
+            var pool = Pool(bucket: Bucket);
+
+            await AssertCompleted(pool.InitializeAsync());
+
+            Assert.Equal(1, _stats.Collect().Services[0].ConnectOk);
+            _connection.Verify(c => c.OnReady(It.Is<KvReadyConnection>(r => r.Stats == _stats)), Times.Once);
+        }
+
+        [Theory]
+        [InlineData(Failure.TcpRefused, (int) KvConnectFailureCategory.ConnectionRefused)]
+        [InlineData(Failure.Auth, (int) KvConnectFailureCategory.AuthenticationFailure)]
+        public async Task Failed_IsCountedInThePeriodicStatsByCategory(Failure failure, int category)
+        {
+            var expected = (KvConnectFailureCategory) category;
+            var pool = Pool(bucket: Bucket, failure: failure);
+
+            var initialize = AssertCompleted(pool.InitializeAsync());
+            await Assert.ThrowsAnyAsync<Exception>(() => initialize);
+
+            var kv = _stats.Collect().Services[0];
+            Assert.Equal(0, kv.ConnectOk);
+            Assert.Equal(1, Assert.Single(kv.ConnectFailures, f => f.Key == expected).Value);
+        }
+
+        [Fact]
+        public async Task CallerCancels_IsNotCountedInThePeriodicStats()
+        {
+            using var cts = new CancellationTokenSource();
+            var reached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pool = Pool(bucket: Bucket, initialize: (_, token) =>
+            {
+                reached.TrySetResult(true);
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            });
+
+            var connect = pool.InitializeAsync(cts.Token);
+            await reached.Task.WaitAsync(Deadline);
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Deadline));
+
+            Assert.False(_stats.Collect().Services[0].HasActivity);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Ended_IsCountedInThePeriodicStats(bool unexpected)
+        {
+            var ready = new KvReadyConnection(_logger, null, _endPoint, Bucket, _clock, _stats);
+
+            KvConnectLog.Ended(ready, _connection.Object,
+                unexpected ? KvConnectionEnding.ClosedByServer : KvConnectionEnding.BucketClosed);
+
+            var kv = _stats.Collect().Services[0];
+            Assert.Equal(unexpected ? 1 : 0, kv.DisconnectUnexpected);
+            Assert.Equal(unexpected ? 0 : 1, kv.DisconnectClosed);
         }
 
         // RFC 0087: with TLS, the line has the protocol version and the cipher suite, where the TLS library gives them.
@@ -421,7 +486,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             {
                 ConnectTimeout = ConnectTimeout,
                 ConnectClock = _clock,
-                ConnectRedactor = redactor
+                ConnectRedactor = redactor,
+                ConnectStats = _stats
             };
         }
 

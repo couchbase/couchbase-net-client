@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -11,6 +12,7 @@ namespace Couchbase.Core.IO.Connections.Channels
     /// </summary>
     internal partial class ChannelConnectionPoolFactory : IConnectionPoolFactory
     {
+        private readonly PeriodicStatsSource? _periodicStats;
         private readonly IConnectionFactory _connectionFactory;
         private readonly ClusterOptions _clusterOptions;
         private readonly IConnectionPoolScaleControllerFactory _scaleControllerFactory;
@@ -20,12 +22,14 @@ namespace Couchbase.Core.IO.Connections.Channels
 
         public ChannelConnectionPoolFactory(IConnectionFactory connectionFactory, ClusterOptions clusterOptions,
             IConnectionPoolScaleControllerFactory scaleControllerFactory, Redactor redactor,
-            ILogger<ChannelConnectionPool> channelPoolLogger, TimeProvider timeProvider)
+            ILogger<ChannelConnectionPool> channelPoolLogger, TimeProvider timeProvider,
+            PeriodicStatsSource? periodicStats = null)
         {
             _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _scaleControllerFactory = scaleControllerFactory ?? throw new ArgumentNullException(nameof(scaleControllerFactory));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
+            _periodicStats = periodicStats;
             _channelPoolLogger = channelPoolLogger ?? throw new ArgumentNullException(nameof(channelPoolLogger));
             _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         }
@@ -62,7 +66,8 @@ namespace Couchbase.Core.IO.Connections.Channels
                 MaximumSize = maximumSize,
                 ConnectTimeout = _clusterOptions.KvConnectTimeout,
                 ConnectClock = _timeProvider,
-                ConnectRedactor = _redactor
+                ConnectRedactor = _redactor,
+                ConnectStats = _periodicStats?.Collector
             };
         }
 

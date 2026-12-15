@@ -1,4 +1,5 @@
 #nullable enable
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System;
 using System.Collections.Generic;
 using System.Net;
@@ -81,7 +82,7 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Views);
 
                 var result = await httpClient.GetAsync(uri, options.TokenValue).ConfigureAwait(false);
                 if (result.StatusCode == HttpStatusCode.NotFound)
@@ -126,7 +127,7 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Views);
 
                 var result = await httpClient.GetAsync(uri, options.TokenValue).ConfigureAwait(false);
                 result.EnsureSuccessStatusCode();
@@ -195,7 +196,7 @@ namespace Couchbase.Management.Views
                 rootSpan.WithRemoteAddress(uri);
 
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Views);
                 var result = await httpClient.PutAsync(uri, content, options.TokenValue).ConfigureAwait(false);
 
                 result.EnsureSuccessStatusCode();
@@ -232,7 +233,7 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Views);
                 var result = await httpClient.DeleteAsync(uri, options.TokenValue).ConfigureAwait(false);
                 if (result.StatusCode == HttpStatusCode.NotFound)
                 {
@@ -281,7 +282,7 @@ namespace Couchbase.Management.Views
 
                 // publish design doc to production
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Views);
                 var publishResult = await httpClient.PutAsync(uri, content, options.TokenValue).ConfigureAwait(false);
                 publishResult.EnsureSuccessStatusCode();
 
