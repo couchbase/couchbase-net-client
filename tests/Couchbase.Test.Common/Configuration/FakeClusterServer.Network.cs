@@ -256,7 +256,7 @@ namespace Couchbase.Test.Common.Configuration
             return HostFor(host);
         }
 
-        private void Moved(long amount = 1) => Interlocked.Add(ref _networkActivity, amount);
+        internal void Moved(long amount = 1) => Interlocked.Add(ref _networkActivity, amount);
 
         private void OnStreamClosed(StreamSession session)
         {
@@ -404,6 +404,15 @@ namespace Couchbase.Test.Common.Configuration
                 && (Volatile.Read(ref _outboundQueued) > 0
                     || Interlocked.Read(ref _bytesToClient) != Client.BytesRead
                     || (!_state.IsStalled && Client.BytesWritten != Interlocked.Read(ref _bytesToServer)));
+
+            /// <summary>
+            /// True while the node keeps the SDK waiting on this connection. A hung host holds a reply, or a stalled host
+            /// leaves bytes that the SDK wrote unread.
+            /// </summary>
+            public bool HoldsClient =>
+                !IsClosed
+                && (((_state.Hung || Hung) && RepliesHeld > 0)
+                    || (_state.IsStalled && Client.BytesWritten != Interlocked.Read(ref _bytesToServer)));
 
             public Task Start() => Task.WhenAll(Task.Run(ReadRequestsAsync), Task.Run(WriteRepliesAsync));
 
@@ -714,6 +723,8 @@ namespace Couchbase.Test.Common.Configuration
             public IPEndPoint LocalEndPoint { get; }
 
             public IPEndPoint RemoteEndPoint { get; }
+
+            public StreamSession Session => _session;
 
             public long BytesRead => Interlocked.Read(ref _bytesRead);
 

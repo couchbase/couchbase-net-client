@@ -79,7 +79,7 @@ Run every harness test from the repository root.
 dotnet test tests/Couchbase.UnitTests/Couchbase.UnitTests.csproj -f net8.0 --filter "FullyQualifiedName~Core.Configuration.Harness"
 ```
 
-It runs 407 tests in about 75 s on a Mac.
+It runs 408 tests in about 75 s on a Mac.
 22 tests take 10 to 28 s each and hold most of the time.
 They are the model sequences in `ScenarioTests`, `ClusterModelTests`, `FailoverModelTests`, `LeavingNodeTests` and `PrivateLinkTests`.
 311 tests take less than 1 s each.
@@ -136,6 +136,8 @@ Assert.Equal(Rev(11), harness.Bucket(BucketName).Version);
 
 Move time with `AdvanceAsync` or `AdvanceUntilAsync`, and do not use `Task.Delay`.
 Each step of the clock waits until the SDK goes quiet, so the test sees the state after the step.
+In real mode the SDK pools put the KvConnectTimeout deadline of each connect attempt on the harness clock.
+So the SDK is not quiet while a pool sets up a connection, from the connect to its last step, unless a hung or stalled host holds that setup.
 The class docs of `ConfigHarness`, `ConnectionMode` and `Scenario` explain the details.
 
 ## Benchmarks and recorder
