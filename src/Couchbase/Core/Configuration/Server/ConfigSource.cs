@@ -27,9 +27,9 @@ namespace Couchbase.Core.Configuration.Server
     /// <summary>
     /// The node that sent a config, and how. RFC 0087 lets the config log lines give it.
     /// </summary>
-    /// <param name="Node">The node, as host:port.</param>
+    /// <param name="Node">The node. It is formatted as host:port only when a line is logged.</param>
     /// <param name="Kind">How the config arrived.</param>
-    internal readonly record struct ConfigSource(string Node, ConfigSourceKind Kind)
+    internal readonly record struct ConfigSource(HostEndpointWithPort Node, ConfigSourceKind Kind)
     {
         /// <summary>
         /// The kind as the log lines give it, for example "KV fetch" or "HTTP streaming".

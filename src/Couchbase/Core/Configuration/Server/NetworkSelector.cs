@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -31,9 +32,11 @@ namespace Couchbase.Core.Configuration.Server
 
         private string? _selected;
 
-        // What each config name last logged, as the parse runs on every not-my-vbucket reply and every poll. It is
-        // kept per name: revisions of the cluster config and of each bucket config cannot be compared.
-        private readonly Dictionary<string, LoggedState> _logged = new(StringComparer.Ordinal);
+        // The newest config of each name that the selector has seen, as the parse runs on every not-my-vbucket reply
+        // and every poll, and before the SDK drops an older config. It is kept per name: revisions of the cluster
+        // config and of each bucket config cannot be compared. A config at or below the newest logs nothing, and
+        // that check is lock-free, as most configs repeat the newest.
+        private readonly ConcurrentDictionary<string, Seen> _seen = new(StringComparer.Ordinal);
 
         /// <summary>
         /// Creates the selector of one cluster.
@@ -105,10 +108,7 @@ namespace Couchbase.Core.Configuration.Server
         public string SelectAgain(BucketConfig config)
         {
             // The new cluster can have lower config versions, so the repeated logs start again.
-            lock (_logged)
-            {
-                _logged.Clear();
-            }
+            _seen.Clear();
 
             var requested = Requested;
             var picked = PickFromConnectionString(config, requested, out var seedMatched);
@@ -141,7 +141,7 @@ namespace Couchbase.Core.Configuration.Server
 
         private string MissingRequestedNetwork(BucketConfig config, string requested)
         {
-            if (ShouldLog(config, LogLevel.Warning, static state => ref state.MissingNetwork))
+            if (TryRecordNewest(config, null, null, 0, out _, out _) && _logger.IsEnabled(LogLevel.Warning))
             {
                 LogRequestedNetworkMissing(requested, Describe(config), config.ConfigVersion);
             }
@@ -188,7 +188,7 @@ namespace Couchbase.Core.Configuration.Server
 
             if (found == 0)
             {
-                if (ShouldLog(config, LogLevel.Error, static state => ref state.Ignored))
+                if (TryRecordNewest(config, null, null, 0, out _, out _) && _logger.IsEnabled(LogLevel.Error))
                 {
                     LogConfigIgnored(Describe(config), config.ConfigVersion, network);
                 }
@@ -196,42 +196,114 @@ namespace Couchbase.Core.Configuration.Server
                 return null;
             }
 
-            LogNodesWithoutAddressIfChanged(config, missing > 0 ? JoinNodesWithoutAddress(nodes!, network) : null,
-                network);
+            // A node can lack the address for many revisions, as during a rebalance, so the error is logged when the
+            // set of such nodes changes and not on each revision.
+            if (TryRecordNewest(config, nodes, network, missing, out var withoutAddress, out var changed)
+                && changed && withoutAddress is not null && _logger.IsEnabled(LogLevel.Error))
+            {
+                LogNodesWithoutAddress(_redactor.SystemData(string.Join(", ", withoutAddress)), network,
+                    Describe(config), config.ConfigVersion);
+            }
+
             return network;
         }
 
-        // A node can lack the address for many revisions, as during a rebalance, so the error is logged when the set
-        // of such nodes changes and not on each revision.
-        private void LogNodesWithoutAddressIfChanged(BucketConfig config, string? nodes, string network)
+        /// <summary>
+        /// Records <paramref name="config"/> as the newest config of its name. It returns false and records nothing
+        /// when the config is not newer than the newest, so that a config at the same revision, or an older one that
+        /// arrives late, logs nothing. Only one thread records a given newer config.
+        /// </summary>
+        /// <param name="config">The config.</param>
+        /// <param name="nodes">The nodes of the config, or null to keep the nodes without an address as they are.</param>
+        /// <param name="network">The picked network, or null to keep the nodes without an address as they are.</param>
+        /// <param name="missing">How many nodes have no address on <paramref name="network"/>.</param>
+        /// <param name="withoutAddress">The host names of the nodes that have no address on the network, or null for
+        /// none.</param>
+        /// <param name="changed">True when that set of nodes is not the set of the previous newest config.</param>
+        private bool TryRecordNewest(BucketConfig config, List<NodesExt>? nodes, string? network, int missing,
+            out string[]? withoutAddress, out bool changed)
         {
-            lock (_logged)
+            var name = config.Name ?? BucketConfig.GlobalBucketName;
+            var version = config.ConfigVersion;
+            _seen.TryGetValue(name, out var previous);
+            while (true)
             {
-                var state = GetState(config);
-                if (string.Equals(state.NodesWithoutAddress, nodes, StringComparison.Ordinal))
+                if (previous is not null && version <= previous.Version)
                 {
-                    return;
+                    withoutAddress = null;
+                    changed = false;
+                    return false;
                 }
 
-                state.NodesWithoutAddress = nodes;
-            }
+                var previousSet = previous?.WithoutAddress;
+                if (network is null || SameNodesWithoutAddress(previousSet, nodes, network, missing))
+                {
+                    withoutAddress = previousSet;
+                    changed = false;
+                }
+                else
+                {
+                    withoutAddress = missing == 0 ? null : NodesWithoutAddress(nodes!, network, missing);
+                    changed = true;
+                }
 
-            if (nodes is not null && _logger.IsEnabled(LogLevel.Error))
-            {
-                LogNodesWithoutAddress(_redactor.SystemData(nodes), network, Describe(config), config.ConfigVersion);
+                var next = new Seen(version, withoutAddress);
+                var stored = previous is null ? _seen.TryAdd(name, next) : _seen.TryUpdate(name, next, previous);
+                if (stored)
+                {
+                    return true;
+                }
+
+                _seen.TryGetValue(name, out previous);
             }
         }
 
-        private LoggedState GetState(BucketConfig config)
+        // Compares the set with the nodes of the config, with no string built.
+        private static bool SameNodesWithoutAddress(string[]? previous, List<NodesExt>? nodes, string network,
+            int missing)
         {
-            var name = config.Name ?? BucketConfig.GlobalBucketName;
-            if (!_logged.TryGetValue(name, out var state))
+            if (previous is null || missing == 0)
             {
-                state = new LoggedState();
-                _logged[name] = state;
+                return previous is null && missing == 0;
             }
 
-            return state;
+            if (previous.Length != missing || nodes is null)
+            {
+                return false;
+            }
+
+            var i = 0;
+            foreach (var node in nodes)
+            {
+                if (NodeNetworkAddress.TryResolve(node, network, out _, out _))
+                {
+                    continue;
+                }
+
+                if (i >= previous.Length || !string.Equals(previous[i], node.Hostname, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                i++;
+            }
+
+            return i == previous.Length;
+        }
+
+        private static string[] NodesWithoutAddress(List<NodesExt> nodes, string network, int missing)
+        {
+            var hosts = new string[missing];
+            var i = 0;
+            foreach (var node in nodes)
+            {
+                if (i < hosts.Length && !NodeNetworkAddress.TryResolve(node, network, out _, out _))
+                {
+                    hosts[i++] = node.Hostname;
+                }
+            }
+
+            return hosts;
         }
 
         // The config as the log lines name it, with the bucket name redacted as metadata.
@@ -239,33 +311,6 @@ namespace Couchbase.Core.Configuration.Server
             config.Name is null || config.Name == BucketConfig.GlobalBucketName
                 ? "the cluster-level config"
                 : $"the config for bucket [{_redactor.MetaData(config.Name)}]";
-
-        private static string JoinNodesWithoutAddress(List<NodesExt> nodes, string network) =>
-            string.Join(", ", nodes
-                .Where(node => !NodeNetworkAddress.TryResolve(node, network, out _, out _))
-                .Select(node => node.Hostname));
-
-        private delegate ref ConfigVersion? LastLogged(LoggedState state);
-
-        private bool ShouldLog(BucketConfig config, LogLevel level, LastLogged lastLogged)
-        {
-            if (!_logger.IsEnabled(level))
-            {
-                return false;
-            }
-
-            lock (_logged)
-            {
-                ref var last = ref lastLogged(GetState(config));
-                if (last is { } version && config.ConfigVersion <= version)
-                {
-                    return false;
-                }
-
-                last = config.ConfigVersion;
-                return true;
-            }
-        }
 
         /// <summary>
         /// The pick rule. It returns null for an explicit network that no node has an address on.
@@ -405,11 +450,12 @@ namespace Couchbase.Core.Configuration.Server
         private partial void LogNodesWithoutAddress(Redacted<string> nodes, string network, string config,
             ConfigVersion revision);
 
-        private sealed class LoggedState
+        private sealed class Seen(ConfigVersion version, string[]? withoutAddress)
         {
-            public ConfigVersion? MissingNetwork;
-            public ConfigVersion? Ignored;
-            public string? NodesWithoutAddress;
+            public ConfigVersion Version { get; } = version;
+
+            // The host names of the nodes with no address on the picked network, in config order, or null for none.
+            public string[]? WithoutAddress { get; } = withoutAddress;
         }
     }
 

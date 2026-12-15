@@ -227,13 +227,13 @@ namespace Couchbase.Core.IO.Operations
         /// <param name="transcoder">Transcoder to use while reading.</param>
         /// <param name="originHost">The host of the node that sent the reply.</param>
         /// <param name="selector">The network selector of the cluster.</param>
-        /// <param name="receiptLog">The config log of the cluster, or null to log nothing.</param>
+        /// <param name="receiptLog">The config log of the cluster.</param>
         /// <param name="source">The node that sent the reply.</param>
         /// <returns>The bucket config, or null when the reply has another status or an empty body, or when the
         /// config is ignored as no node has an address on the picked network.</returns>
         /// <exception cref="Exception">The body is not a config the SDK can read.</exception>
         BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector,
-            ConfigReceiptLog? receiptLog = null, ConfigSource source = default);
+            ConfigReceiptLog receiptLog, ConfigSource source);
 
         long? LastServerDuration { get; }
 

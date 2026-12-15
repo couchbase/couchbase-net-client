@@ -132,8 +132,8 @@ namespace Couchbase.Core.IO.Operations
                     var length = Header.TotalLength - Header.BodyOffset;
 
                     bucketConfig = ConfigParser.Parse(buffer.Slice(offset, length), Header.DataType, EndPoint.Host,
-                        Transcoder, OperationCompressor, Span, NetworkSelector, PickNetworkAgain, ReceiptLog,
-                        new ConfigSource(EndPoint.ToString(), ConfigSourceKind.KvFetch), ConfigBucketName);
+                        Transcoder, OperationCompressor, Span, NetworkSelector, ReceiptLog,
+                        new ConfigSource(EndPoint, ConfigSourceKind.KvFetch), ConfigBucketName, PickNetworkAgain);
                 }
                 catch (Exception e)
                 {

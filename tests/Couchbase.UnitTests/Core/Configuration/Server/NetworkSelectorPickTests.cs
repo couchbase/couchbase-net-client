@@ -448,7 +448,8 @@ public class NetworkSelectorPickTests
         var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
         selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10"))));
 
-        var config = CreateConfig(
+        // A newer revision: a config at the revision the selector has seen logs nothing.
+        var config = CreateConfig(2,
             Node("node-0.example.com", External("203.0.113.10")),
             Node("node-1.example.com"),
             Node("node-2.example.com"));
@@ -466,7 +467,7 @@ public class NetworkSelectorPickTests
         var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
         selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10"))));
 
-        Assert.Null(selector.Select(CreateConfig(Node("node-0.example.com"))));
+        Assert.Null(selector.Select(CreateConfig(2, Node("node-0.example.com"))));
         Assert.Equal(NetworkResolution.External, selector.Selected);
         Assert.Equal(1, logger.Count(LogLevel.Error));
     }
@@ -837,6 +838,41 @@ public class NetworkSelectorPickTests
         selector.Select(CreateConfig(9, withExternal));
         selector.Select(CreateConfig(10, withExternal, Node("node-1.example.com")));
         Assert.Equal(3, logger.Count(LogLevel.Error));
+    }
+
+    // NCBC-4459: the parse runs before the SDK drops an older config, so an older config also reaches the selector.
+    // An older and a newer config with other sets, arriving in turn, must not log the error each time.
+    [Fact]
+    public void Select_NodesWithoutAddress_OlderConfigWithAnotherSet_LogsNothing()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        var withExternal = Node("node-0.example.com", External("203.0.113.10"));
+        var setA = new[] { withExternal, Node("node-1.example.com") };
+        var setB = new[] { withExternal, Node("node-1.example.com"), Node("node-2.example.com") };
+
+        selector.Select(CreateConfig(10, setA));
+        selector.Select(CreateConfig(12, setB));
+        Assert.Equal(2, logger.Count(LogLevel.Error));
+
+        selector.Select(CreateConfig(11, setA));
+        selector.Select(CreateConfig(12, setB));
+        selector.Select(CreateConfig(11, setA));
+
+        Assert.Equal(2, logger.Count(LogLevel.Error));
+    }
+
+    // An older config that the selector would ignore is dropped by the SDK anyway, so it logs nothing.
+    [Fact]
+    public void Select_IgnoredConfigOlderThanTheNewest_LogsNothing()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        selector.Select(CreateConfig(10, Node("node-0.example.com", External("203.0.113.10"))));
+
+        Assert.Null(selector.Select(CreateConfig(8, Node("node-0.example.com"))));
+
+        Assert.Equal(0, logger.Count(LogLevel.Error));
     }
 
     // NCBC-4459: revisions of the cluster config and of a bucket config cannot be compared, so a higher revision

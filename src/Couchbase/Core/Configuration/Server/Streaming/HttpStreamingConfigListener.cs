@@ -25,7 +25,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
         private readonly IConfigHandler _configHandler;
         private readonly IConfigUpdateEventSink _configSubscriber;
         private readonly NetworkSelector _networkSelector;
-        private readonly ConfigReceiptLog? _receiptLog;
+        private readonly ConfigReceiptLog _receiptLog;
         private readonly string? _bucketName;
         private readonly string _streamingUriPath;
         private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
@@ -45,7 +45,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
 
         public HttpStreamingConfigListener(IConfigUpdateEventSink configSubscriber, ClusterOptions clusterOptions, ICouchbaseHttpClientFactory httpClientFactory,
             IConfigHandler configHandler, NetworkSelector networkSelector, ILogger<HttpStreamingConfigListener> logger,
-            ConfigReceiptLog? receiptLog = null)
+            ConfigReceiptLog receiptLog)
         {
             _configSubscriber = configSubscriber ?? throw new ArgumentNullException(nameof(configSubscriber));
             _streamingUriPath = "/pools/default/bs/" + _configSubscriber.Name;
@@ -54,7 +54,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             _configHandler = configHandler ?? throw new ArgumentNullException(nameof(configHandler));
             _networkSelector = networkSelector ?? throw new ArgumentNullException(nameof(networkSelector));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            _receiptLog = receiptLog;
+            _receiptLog = receiptLog ?? throw new ArgumentNullException(nameof(receiptLog));
             _bucketName = _configSubscriber.Name;
         }
 
@@ -152,8 +152,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                         var bucketConfig = ConfigParser.Parse(config, node.EndPoint.Host,
                                             _networkSelector, _receiptLog,
                                             new ConfigSource(
-                                                FormattableString.Invariant(
-                                                    $"{streamingUri.Host}:{streamingUri.Port}"),
+                                                new HostEndpointWithPort(streamingUri.Host, streamingUri.Port),
                                                 ConfigSourceKind.HttpStreaming),
                                             _bucketName);
                                         if (bucketConfig is not null)

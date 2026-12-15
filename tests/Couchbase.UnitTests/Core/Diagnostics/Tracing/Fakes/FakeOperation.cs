@@ -125,7 +125,7 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
         }
 
         public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector,
-            ConfigReceiptLog? receiptLog = null, ConfigSource source = default)
+            ConfigReceiptLog receiptLog, ConfigSource source)
         {
             throw new NotImplementedException();
         }

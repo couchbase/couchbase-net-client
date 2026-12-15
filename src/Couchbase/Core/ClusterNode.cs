@@ -405,12 +405,6 @@ namespace Couchbase.Core
                 ConfigBucketName = FixedBucketName
             };
 
-            if (pickNetworkAgain)
-            {
-                // The DNS SRV records can lead to another cluster with lower revisions.
-                _context.ConfigReceiptLog.Forget();
-            }
-
             //This is necessary for compression
             _operationConfigurator.Configure(configOp);
             configOp.Transcoder = _context.GlobalTranscoder;
@@ -462,11 +456,12 @@ namespace Couchbase.Core
             try
             {
                 config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector,
-                    _context.ConfigReceiptLog, new ConfigSource(EndPoint.ToString(), ConfigSourceKind.NotMyVBucket));
+                    _context.ConfigReceiptLog, new ConfigSource(EndPoint, ConfigSourceKind.NotMyVBucket));
             }
             catch (Exception e)
             {
-                if (_logger.IsEnabled(LogLevel.Warning))
+                // The config log gave the WARN with the body, so this only adds the op at DEBUG.
+                if (_logger.IsEnabled(LogLevel.Debug))
                 {
                     LogNotMyVBucketConfigUnreadable(e, op.OpCode, _redactor.SystemData(EndPoint), op.Opaque);
                 }
@@ -1084,7 +1079,7 @@ namespace Couchbase.Core
         [LoggerMessage(305, LogLevel.Warning, "Failed to refill connection pool after JWT re-authentication on {endpoint}. The scale controller will retry.")]
         private partial void LogPoolRefillAfterReauthFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);
 
-        [LoggerMessage(106, LogLevel.Warning, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
+        [LoggerMessage(106, LogLevel.Debug, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
         private partial void LogNotMyVBucketConfigUnreadable(Exception ex, OpCode opCode, Redacted<HostEndpointWithPort> endpoint, uint opaque);
 
         [LoggerMessage(500, LogLevel.Warning, "The first connect to {endpoint} failed. The node keeps trying in the background.")]

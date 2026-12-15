@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Logging;
+using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -18,10 +19,12 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
     public class ConfigReceiptLogTests
     {
         private const string Bucket = "travel-sample";
-        private static readonly ConfigSource Poll = new("10.0.0.12:11210", ConfigSourceKind.KvFetch);
-        private static readonly ConfigSource Push = new("10.0.0.13:11210", ConfigSourceKind.NotMyVBucket);
+        private static readonly ConfigSource Poll =
+            new(new HostEndpointWithPort("10.0.0.12", 11210), ConfigSourceKind.KvFetch);
+        private static readonly ConfigSource Push =
+            new(new HostEndpointWithPort("10.0.0.13", 11210), ConfigSourceKind.NotMyVBucket);
 
-        private readonly LevelLogger _logger = new();
+        private readonly ListLogger<ConfigReceiptLog> _logger = new();
 
         #region Categories
 
@@ -397,14 +400,46 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             log.Unparseable(Bucket, Bytes("{"), Poll, new FormatException("bad"));
         }
 
+        // A config field of a new shape could make every facts read throw. The first failure is logged at DEBUG, so
+        // that the missing config lines show, and later ones are not, so that the log is not filled.
         [Fact]
-        public void FactsCannotBeRead_NothingReachesTheCaller()
+        public void FactsCannotBeRead_NothingReachesTheCallerAndTheFirstFailureIsDebug()
         {
-            var config = Parse(BucketJson(rev: 4513).ToJsonString());
+            var log = Log();
 
-            Log().Received(config, Bytes("not json"), Poll);
+            log.Received(Parse(BucketJson(rev: 4513).ToJsonString()), Bytes("not json"), Poll);
+            log.Received(Parse(BucketJson(rev: 4514).ToJsonString()), Bytes("not json"), Poll);
+
+            var entry = Assert.Single(_logger.Entries);
+            Assert.Equal(LogLevel.Debug, entry.Level);
+            Assert.StartsWith("The config log failed", entry.Message);
+            Assert.NotNull(entry.Exception);
+        }
+
+        [Fact]
+        public void FactsCannotBeRead_DebugDisabled_LogsNothing()
+        {
+            _logger.MinimumLevel = LogLevel.Information;
+
+            Log().Received(Parse(BucketJson(rev: 4513).ToJsonString()), Bytes("not json"), Poll);
 
             Assert.Empty(_logger.Entries);
+        }
+
+        // With INFO and DEBUG off no line can be logged, so the log does not read the JSON or keep the config.
+        [Fact]
+        public void InfoAndDebugDisabled_ReadsNothingAndKeepsNothing()
+        {
+            _logger.MinimumLevel = LogLevel.Warning;
+            var log = Log();
+
+            // JSON that the facts read cannot read: a read would fail, and that failure would be logged below.
+            log.Received(Parse(BucketJson(rev: 4520).ToJsonString()), Bytes("not json"), Poll);
+            _logger.MinimumLevel = LogLevel.Trace;
+            Receive(log, BucketJson(rev: 4513), Poll);
+
+            Assert.StartsWith($"Saw config for bucket [{Bucket}] for the first time, at revision 1.4513",
+                Assert.Single(_logger.Entries).Message);
         }
 
         // Every node pushes the same config at the same time, so the SDK receives it on many threads at once.
@@ -428,11 +463,50 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             Assert.Single(_logger.Entries);
         }
 
+        // Only the thread that stores a newer config logs it, so many threads give one change line.
+        [Fact]
+        public void NewerConfigOnManyThreads_IsLoggedOnce()
+        {
+            var log = Log();
+            Receive(log, BucketJson(rev: 4513), Poll);
+            _logger.Clear();
+            var next = BucketJson(rev: 4520);
+            next["uuid"] = "recreated";
+            var json = next.ToJsonString();
+            var config = Parse(json);
+            var bytes = Bytes(json);
+
+            using var start = new Barrier(8);
+            var threads = Enumerable.Range(0, 8).Select(_ => new Thread(() =>
+            {
+                start.SignalAndWait();
+                log.Received(config, bytes, Push);
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+
+            Assert.Contains("(revision 1.4513 -> 1.4520) [BUCKET_UUID]", Assert.Single(_logger.Entries).Message);
+        }
+
+        [Fact]
+        public void Forget_NextConfigIsTheFirstEvenIfOlder()
+        {
+            var log = Log();
+            Receive(log, BucketJson(rev: 4520), Poll);
+            _logger.Clear();
+
+            log.Forget();
+            Receive(log, BucketJson(rev: 3), Poll);
+
+            Assert.StartsWith($"Saw config for bucket [{Bucket}] for the first time, at revision 1.3",
+                Assert.Single(_logger.Entries).Message);
+        }
+
         #endregion
 
         #region Helpers
 
-        private ConfigReceiptLog Log() => new(_logger, new Redactor(RedactionLevel.None));
+        private ConfigReceiptLog Log() => new(_logger, TestRedactor.None);
 
         private static void Receive(ConfigReceiptLog log, JsonNode json, ConfigSource source)
         {
@@ -445,7 +519,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 .ChangesFrom(ConfigFacts.Read(Bytes(previous.ToJsonString())), isClusterLevel);
 
         private static BucketConfig Parse(string json) =>
-            ConfigParser.Parse(json, "10.0.0.12", TestNetworkSelector.Create())!;
+            ConfigParser.Parse(json, "10.0.0.12", TestNetworkSelector.Create(), TestConfigReceiptLog.Create(), Poll)!;
 
         private static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
 
@@ -499,53 +573,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
 
         private static JsonArray VBucketMap() =>
             new(new JsonArray(0, 1), new JsonArray(1, 0), new JsonArray(0, 1), new JsonArray(1, 0));
-
-        internal sealed class LevelLogger : ILogger<ConfigReceiptLog>
-        {
-            private readonly object _lock = new();
-            private readonly List<(LogLevel Level, string Message)> _entries = new();
-
-            public LogLevel MinimumLevel { get; set; } = LogLevel.Trace;
-
-            public bool Throws { get; set; }
-
-            public IReadOnlyList<(LogLevel Level, string Message)> Entries
-            {
-                get
-                {
-                    lock (_lock)
-                    {
-                        return _entries.ToList();
-                    }
-                }
-            }
-
-            public void Clear()
-            {
-                lock (_lock)
-                {
-                    _entries.Clear();
-                }
-            }
-
-            public IDisposable BeginScope<TState>(TState state) where TState : notnull => null!;
-
-            public bool IsEnabled(LogLevel logLevel) => logLevel >= MinimumLevel;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-                Func<TState, Exception?, string> formatter)
-            {
-                if (Throws)
-                {
-                    throw new InvalidOperationException("The logger failed.");
-                }
-
-                lock (_lock)
-                {
-                    _entries.Add((logLevel, formatter(state, exception)));
-                }
-            }
-        }
 
         #endregion
     }

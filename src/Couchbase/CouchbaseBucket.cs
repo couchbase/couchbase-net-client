@@ -119,7 +119,6 @@ namespace Couchbase
                     return;
                 }
 
-                // The config itself was logged when it was received (RFC 0087).
                 if (Logger.IsEnabled(LogLevel.Debug))
                 {
                     Logger.LogDebug(

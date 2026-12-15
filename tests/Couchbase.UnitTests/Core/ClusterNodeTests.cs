@@ -310,6 +310,7 @@ namespace Couchbase.UnitTests.Core
             Assert.Empty(published);
         }
 
+        // The config log gives the WARN with the body, so the node adds the op at DEBUG only.
         [Fact]
         public async Task NotMyVBucket_WithABodyThatHasNoNodesExt_PublishesNothingAndLogsTheReason()
         {
@@ -326,7 +327,7 @@ namespace Couchbase.UnitTests.Core
 
             Assert.Empty(published);
             logger.Verify(
-                l => l.Log(LogLevel.Warning, It.Is<EventId>(id => id.Id == 106), It.IsAny<It.IsAnyType>(),
+                l => l.Log(LogLevel.Debug, It.Is<EventId>(id => id.Id == 106), It.IsAny<It.IsAnyType>(),
                     It.Is<Exception>(e => e is JsonException && e.Message.Contains("nodesExt")),
                     It.IsAny<Func<It.IsAnyType, Exception, string>>()),
                 Times.Once);
@@ -368,7 +369,7 @@ namespace Couchbase.UnitTests.Core
         [Fact]
         public async Task GetClusterMap_LogsTheConfigWithTheNode()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
             using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
@@ -383,7 +384,7 @@ namespace Couchbase.UnitTests.Core
         [Fact]
         public async Task NotMyVBucket_LogsTheConfigWithTheNode()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
             using var clusterNode = CreateClusterNode(context, PoolThatReplies(DataType.Json, body), host: OriginHost);
@@ -399,7 +400,7 @@ namespace Couchbase.UnitTests.Core
         [Fact]
         public async Task GetClusterMapAndPickNetwork_LogsTheConfigAsTheFirst()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
             using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
@@ -409,6 +410,40 @@ namespace Couchbase.UnitTests.Core
 
             Assert.Equal(2, loggerFactory.MessagesOf(nameof(ConfigReceiptLog))
                 .Count(m => m.StartsWith("Saw config for bucket [default] for the first time")));
+        }
+
+        // The log forgets the old cluster when the new config is parsed, and not when the fetch is sent. A late config
+        // of the old cluster with a higher revision, received while the fetch is out, must not make the new cluster's
+        // config look older.
+        [Fact]
+        public async Task GetClusterMapAndPickNetwork_LateConfigOfTheOldCluster_NewConfigIsStillTheFirst()
+        {
+            var loggerFactory = new ListLoggerFactory();
+            using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
+            var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
+            var late = System.Text.Json.Nodes.JsonNode.Parse(body)!;
+            late["rev"] = late["rev"]!.GetValue<ulong>() + 1000;
+            var lateJson = late.ToJsonString();
+            var lateConfig = ConfigParser.Parse(lateJson, OriginHost, TestNetworkSelector.Create(),
+                TestConfigReceiptLog.Create(), default)!;
+
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation op, CancellationToken _) =>
+                {
+                    context.ConfigReceiptLog.Received(lateConfig, Encoding.UTF8.GetBytes(lateJson),
+                        new ConfigSource(new HostEndpointWithPort("10.0.0.99", 11210), ConfigSourceKind.NotMyVBucket));
+                    op.HandleOperationCompleted(ResponseFrame(op.Opaque, ResponseStatus.Success, DataType.Json, body));
+                    return Task.FromResult(true);
+                });
+            using var clusterNode = CreateClusterNode(context, pool.Object, host: OriginHost);
+
+            await clusterNode.GetClusterMapAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
+
+            var messages = loggerFactory.MessagesOf(nameof(ConfigReceiptLog));
+            Assert.Equal(2, messages.Count);
+            Assert.StartsWith("Saw config for bucket [default] for the first time", messages[1]);
+            Assert.Contains("(KV fetch)", messages[1]);
         }
 
         [Fact]

@@ -283,7 +283,7 @@ namespace Couchbase.UnitTests.Core.Configuration
 
             return new HttpStreamingConfigListener(mockBucket.Object,
                 clusterOptions, httpClientFactory, configHandler, networkSelector ?? TestNetworkSelector.Create(),
-                mockLogger);
+                mockLogger, TestConfigReceiptLog.Create());
         }
 
         class StreamsOneLineMessageHandler(string line) : HttpMessageHandler

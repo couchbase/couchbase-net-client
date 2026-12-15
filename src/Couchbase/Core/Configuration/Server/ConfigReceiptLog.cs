@@ -1,8 +1,8 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
-using System.Globalization;
+using System.Collections.Concurrent;
 using System.Text;
+using System.Threading;
 using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -24,10 +24,16 @@ namespace Couchbase.Core.Configuration.Server
         internal const int UnparseableTextLimit = 4096;
 
         private readonly ILogger<ConfigReceiptLog> _logger;
-        private readonly IRedactor _redactor;
-        private readonly Dictionary<string, Latest> _latest = new(StringComparer.Ordinal);
+        private readonly Redactor _redactor;
 
-        public ConfigReceiptLog(ILogger<ConfigReceiptLog> logger, IRedactor redactor)
+        // The latest config of each name. A not-my-vbucket reply carries a config, so this is read on the op path:
+        // the swap is lock-free, and only one thread can store, and so log, a given newer config.
+        private readonly ConcurrentDictionary<string, Latest> _latest = new(StringComparer.Ordinal);
+
+        // 1 after the first failure is logged, so that a broken log gives one line and not one per config.
+        private int _failureLogged;
+
+        public ConfigReceiptLog(ILogger<ConfigReceiptLog> logger, Redactor redactor)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
@@ -37,6 +43,9 @@ namespace Couchbase.Core.Configuration.Server
         /// Records a config that the SDK parsed, and logs it if it is the first or a newer config of its name, or
         /// older than the latest. A config at the same revision as the latest is not logged.
         /// </summary>
+        /// <remarks>
+        /// With INFO and DEBUG both off this does nothing, as no line could be logged.
+        /// </remarks>
         /// <param name="config">The parsed config. Only its name and revision are read.</param>
         /// <param name="json">The config as the server sent it, after decompression.</param>
         /// <param name="source">The node that sent the config, and how.</param>
@@ -44,31 +53,40 @@ namespace Couchbase.Core.Configuration.Server
         {
             try
             {
+                if (!_logger.IsEnabled(LogLevel.Information) && !_logger.IsEnabled(LogLevel.Debug))
+                {
+                    return;
+                }
+
                 var name = config.Name ?? BucketConfig.GlobalBucketName;
                 var isClusterLevel = name == BucketConfig.GlobalBucketName;
                 var version = config.ConfigVersion;
 
-                Latest? previous;
-                ConfigFacts facts;
-                lock (_latest)
+                // Most configs are at the latest revision, as every node pushes the same config. They return here
+                // with no JSON read.
+                _latest.TryGetValue(name, out var previous);
+                if (IsNotNewer(previous, name, isClusterLevel, version, source))
                 {
-                    if (_latest.TryGetValue(name, out previous))
-                    {
-                        if (version == previous.Version)
-                        {
-                            // Every node pushes the same config, so this is constant noise.
-                            return;
-                        }
+                    return;
+                }
 
-                        if (version < previous.Version)
-                        {
-                            LogOlder(name, isClusterLevel, version, previous.Version, source);
-                            return;
-                        }
+                var next = new Latest(version, ConfigFacts.Read(json));
+                while (true)
+                {
+                    var stored = previous is null
+                        ? _latest.TryAdd(name, next)
+                        : _latest.TryUpdate(name, next, previous);
+                    if (stored)
+                    {
+                        break;
                     }
 
-                    facts = ConfigFacts.Read(json);
-                    _latest[name] = new Latest(version, facts);
+                    // Another thread stored a config first. Only the thread that stores a revision logs it.
+                    _latest.TryGetValue(name, out previous);
+                    if (IsNotNewer(previous, name, isClusterLevel, version, source))
+                    {
+                        return;
+                    }
                 }
 
                 if (previous is null)
@@ -77,7 +95,7 @@ namespace Couchbase.Core.Configuration.Server
                     return;
                 }
 
-                var changes = facts.ChangesFrom(previous.Facts, isClusterLevel);
+                var changes = next.Facts.ChangesFrom(previous.Facts, isClusterLevel);
                 var level = changes.IsMeaningful() ? LogLevel.Information : LogLevel.Debug;
                 if (!_logger.IsEnabled(level))
                 {
@@ -96,9 +114,10 @@ namespace Couchbase.Core.Configuration.Server
                         changes.ToCategoryList(), _redactor.SystemData(source.Node), source.KindText, text);
                 }
             }
-            catch
+            catch (Exception e)
             {
                 // Logging a config must never fail or affect how the SDK handles it.
+                LogFailureOnce(e);
             }
         }
 
@@ -106,16 +125,11 @@ namespace Couchbase.Core.Configuration.Server
         /// Forgets the latest config of every name, so the next config of each is logged as the first.
         /// </summary>
         /// <remarks>
-        /// A rebootstrap from new DNS SRV records calls this, as the records can lead to another cluster with lower
-        /// revisions, whose configs would otherwise all be logged as older.
+        /// The parse of the config on which a rebootstrap from new DNS SRV records picks the network again calls
+        /// this, as the records can lead to another cluster with lower revisions, whose configs would otherwise all be
+        /// logged as older.
         /// </remarks>
-        public void Forget()
-        {
-            lock (_latest)
-            {
-                _latest.Clear();
-            }
-        }
+        public void Forget() => _latest.Clear();
 
         /// <summary>
         /// Logs a config that the SDK could not parse, at WARN, with its first 4 KB.
@@ -145,9 +159,44 @@ namespace Couchbase.Core.Configuration.Server
                         source.KindText, error.Message, redacted);
                 }
             }
-            catch
+            catch (Exception e)
             {
                 // Logging a config must never fail or affect how the SDK handles it.
+                LogFailureOnce(e);
+            }
+        }
+
+        // True when the config is at or below the latest of its name, which it logs if older.
+        private bool IsNotNewer(Latest? previous, string name, bool isClusterLevel, ConfigVersion version,
+            ConfigSource source)
+        {
+            if (previous is null || version > previous.Version)
+            {
+                return false;
+            }
+
+            if (version < previous.Version)
+            {
+                LogOlder(name, isClusterLevel, version, previous.Version, source);
+            }
+
+            return true;
+        }
+
+        // A config field of a new shape can make the facts read throw on every config, which would hide every line.
+        // The first failure is logged so that this shows; later ones are not, so the log is not filled.
+        private void LogFailureOnce(Exception e)
+        {
+            try
+            {
+                if (_logger.IsEnabled(LogLevel.Debug) && Interlocked.CompareExchange(ref _failureLogged, 1, 0) == 0)
+                {
+                    LogFailed(e);
+                }
+            }
+            catch
+            {
+                // The logger itself failed. Nothing more can be done.
             }
         }
 
@@ -190,7 +239,7 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        private object? Redacted(ReadOnlySpan<byte> json) => _redactor.SystemData(Decode(json));
+        private Redacted<string> Redacted(ReadOnlySpan<byte> json) => _redactor.SystemData(Decode(json));
 
         private static string Decode(ReadOnlySpan<byte> json) =>
 #if NETSTANDARD2_0
@@ -220,38 +269,42 @@ namespace Couchbase.Core.Configuration.Server
 
         [LoggerMessage(LogLevel.Information,
             "Saw cluster-level config for the first time, at revision {Revision}, from {Node} ({Source}): {Config}")]
-        private partial void LogClusterFirst(string revision, object? node, string source, object? config);
+        private partial void LogClusterFirst(string revision, Redacted<HostEndpointWithPort> node, string source, Redacted<string> config);
 
         [LoggerMessage(LogLevel.Information,
             "Saw config for bucket [{Bucket}] for the first time, at revision {Revision}, from {Node} ({Source}): {Config}")]
-        private partial void LogBucketFirst(object? bucket, string revision, object? node, string source, object? config);
+        private partial void LogBucketFirst(Redacted<string> bucket, string revision, Redacted<HostEndpointWithPort> node, string source, Redacted<string> config);
 
         [LoggerMessage(Message =
             "Change to cluster-level config (revision {Previous} -> {Revision}) [{Changes}] from {Node} ({Source}): {Config}")]
         private partial void LogClusterChange(LogLevel level, string previous, string revision, string changes,
-            object? node, string source, object? config);
+            Redacted<HostEndpointWithPort> node, string source, Redacted<string> config);
 
         [LoggerMessage(Message =
             "Change to config for bucket [{Bucket}] (revision {Previous} -> {Revision}) [{Changes}] from {Node} ({Source}): {Config}")]
-        private partial void LogBucketChange(LogLevel level, object? bucket, string previous, string revision,
-            string changes, object? node, string source, object? config);
+        private partial void LogBucketChange(LogLevel level, Redacted<string> bucket, string previous, string revision,
+            string changes, Redacted<HostEndpointWithPort> node, string source, Redacted<string> config);
 
         [LoggerMessage(LogLevel.Debug,
             "Ignored cluster-level config from {Node} ({Source}): revision {Revision} is older than current {Current}")]
-        private partial void LogClusterOlder(object? node, string source, string revision, string current);
+        private partial void LogClusterOlder(Redacted<HostEndpointWithPort> node, string source, string revision, string current);
 
         [LoggerMessage(LogLevel.Debug,
             "Ignored config for bucket [{Bucket}] from {Node} ({Source}): revision {Revision} is older than current {Current}")]
-        private partial void LogBucketOlder(object? bucket, object? node, string source, string revision,
+        private partial void LogBucketOlder(Redacted<string> bucket, Redacted<HostEndpointWithPort> node, string source, string revision,
             string current);
+
+        [LoggerMessage(LogLevel.Debug,
+            "The config log failed, and the SDK logs no more of its failures. Configs may not be logged.")]
+        private partial void LogFailed(Exception exception);
 
         [LoggerMessage(LogLevel.Warning,
             "Ignored config from {Node} ({Source}), as it could not be parsed ({Error}): {Config}")]
-        private partial void LogUnparseable(object? node, string source, string error, object? config);
+        private partial void LogUnparseable(Redacted<HostEndpointWithPort> node, string source, string error, Redacted<string> config);
 
         [LoggerMessage(LogLevel.Warning,
             "Ignored config for bucket [{Bucket}] from {Node} ({Source}), as it could not be parsed ({Error}): {Config}")]
-        private partial void LogUnparseableBucket(object? bucket, object? node, string source, string error,
-            object? config);
+        private partial void LogUnparseableBucket(Redacted<string> bucket, Redacted<HostEndpointWithPort> node, string source, string error,
+            Redacted<string> config);
     }
 }
