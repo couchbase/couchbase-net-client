@@ -15,11 +15,13 @@ using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Core.Retry;
+using Couchbase.Core.Sharding;
 using Couchbase.KeyValue;
 using Couchbase.Management.Buckets;
 using Couchbase.Management.Collections;
 using Couchbase.Management.Views;
 using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.Utils;
 using Couchbase.Views;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -252,24 +254,32 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         // A DNS SRV record that no node of the cluster config has.
         private const string DnsOnlyHost = "10.1.0.99";
 
-        // NCBC-4415. The first bootstrap picks the network once. The config of a rebootstrap has a first node with no
-        // alternate address, and the rebootstrap keeps the external network.
+        // A DNS SRV record that matches no node address but leads to a node, as a load balancer does.
+        private const string LoadBalancerHost = "10.1.0.98";
+
+        // NCBC-4415. The seed matches no node address and the nodes have external addresses, so the first bootstrap
+        // picks external. The config of the rebootstrap has a first node with no alternate address. The rebootstrap
+        // picks the network again, and as its record still matches no address and a node has an external address,
+        // the pick is external again.
         [Fact]
-        public async Task DnsSrvRebootstrap_FirstNodeWithNoAlternateAddress_KeepsTheExternalNetwork()
+        public async Task DnsSrvRebootstrap_RecordMatchesNoAddressAndANodeHasAnExternalAddress_PicksExternalAgain()
         {
-            var clusterConfig = DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            var clusterConfig = RawDockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true));
+            ClusterContext context = null;
             var factory = RebootstrapFactory(() => clusterConfig, (_, _) =>
-                Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused)));
-            using var context = DnsSrvContext(factory.Object, DockerHost(0));
+                Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused)),
+                () => context);
+            context = DnsSrvContext(factory.Object, LoadBalancerHost);
+            using var disposeContext = context;
             await context.BootstrapGlobalAsync().WaitAsync(Deadline);
-            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
-            clusterConfig = DockerConfig(2, PlainNode(0, kv: true), DockerNode(1, kv: true));
+            Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
+            clusterConfig = RawDockerConfig(2, PlainNode(0, kv: true), DockerNode(1, kv: true));
 
             context.SignalConfigRefreshFailed();
             await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
 
             Assert.Equal(2ul, context.GlobalConfig.Rev);
-            Assert.Equal(NetworkResolution.External, context.ClusterOptions.EffectiveNetworkResolution);
+            Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
             Assert.Equal(NetworkResolution.External, context.GlobalConfig.NetworkResolution);
         }
 
@@ -465,6 +475,8 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort(DnsOnlyHost, 11210));
             seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new CouchbaseException(new KeyValueErrorContext { Status = ResponseStatus.BucketNotConnected }));
+            seed.Setup(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new CouchbaseException(new KeyValueErrorContext { Status = ResponseStatus.BucketNotConnected }));
             var fetchNodes = new List<Mock<IClusterNode>>();
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
@@ -487,6 +499,383 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             fetchNode.Verify(x => x.Dispose(), Times.Once);
             Assert.False(bucket.DisposeCalled);
         }
+
+        #region Pick the network again
+
+        private const string LocalhostRecord = "localhost";
+        private const int LocalhostRecordPort = 32010;
+        private const string DockerDefaultRecord = "172.18.0.2";
+        private const string PlainRecord = "10.1.0.2";
+
+        // The rows of design section 4.5 where a DNS SRV rebootstrap meets a pick, with auto. Each row also runs with
+        // the same revision as the stored config. No version gate can let the change of network through there, and
+        // the cluster config of the same cluster then has the same content on both networks.
+        [Theory]
+        // Row 3. External picked, the new records lead to a cluster with no external address.
+        [InlineData(LocalhostRecord, LocalhostRecordPort, PlainRecord, 11210, true, 1ul, NetworkResolution.External, NetworkResolution.Default)]
+        // Row 4. Default picked, the new records match an external address.
+        [InlineData(DockerDefaultRecord, 11210, LocalhostRecord, LocalhostRecordPort, false, 1ul, NetworkResolution.Default, NetworkResolution.External)]
+        [InlineData(DockerDefaultRecord, 11210, LocalhostRecord, LocalhostRecordPort, false, 2ul, NetworkResolution.Default, NetworkResolution.External)]
+        // Row 4. Default picked, the new records match no address and the nodes have external addresses.
+        [InlineData(DockerDefaultRecord, 11210, LoadBalancerHost, 11210, false, 1ul, NetworkResolution.Default, NetworkResolution.External)]
+        [InlineData(DockerDefaultRecord, 11210, LoadBalancerHost, 11210, false, 2ul, NetworkResolution.Default, NetworkResolution.External)]
+        // Row 5. External picked, the new records match a default address and the nodes also have external addresses.
+        [InlineData(LocalhostRecord, LocalhostRecordPort, DockerDefaultRecord, 11210, false, 1ul, NetworkResolution.External, NetworkResolution.Default)]
+        [InlineData(LocalhostRecord, LocalhostRecordPort, DockerDefaultRecord, 11210, false, 2ul, NetworkResolution.External, NetworkResolution.Default)]
+        public async Task DnsSrvRebootstrap_PicksTheNetworkAgain_AndMovesEveryNode(string firstRecord, int firstPort,
+            string secondRecord, int secondPort, bool plainCluster, ulong secondRev, string firstPick, string secondPick)
+        {
+            using var cluster = new PickAgainCluster(NetworkResolution.Auto, new HostEndpoint(firstRecord, firstPort),
+                () => DockerClusterConfig(1));
+            await cluster.StartAsync();
+            Assert.Equal(firstPick, cluster.Context.NetworkSelector.Selected);
+            cluster.AssertEveryNodeOn(firstPick);
+            var oldNodes = cluster.AllNodes();
+
+            cluster.Records = [new HostEndpoint(secondRecord, secondPort)];
+            cluster.ClusterConfig = plainCluster ? () => PlainClusterConfig(secondRev) : () => DockerClusterConfig(secondRev);
+            await cluster.RebootstrapAsync();
+
+            Assert.Equal(secondPick, cluster.Context.NetworkSelector.Selected);
+            Assert.Equal(secondRev, cluster.Context.GlobalConfig.Rev);
+            cluster.AssertEveryNodeOn(secondPick);
+            cluster.AssertRemovedNodesAreDisposed(oldNodes);
+        }
+
+        // With TLS the server list holds the non TLS KV port. The external address here has the host and that port of
+        // the default address and only another TLS port, which means the bucket config has the same server list text
+        // on both networks, and the move must still reach the bucket nodes.
+        [Fact]
+        public async Task DnsSrvRebootstrap_TlsAndTheSameServerListOnBothNetworks_MovesTheBucketNodes()
+        {
+            using var cluster = new PickAgainCluster(NetworkResolution.Auto, new HostEndpoint(PlainHost(0), 11207),
+                () => SharedHostClusterConfig(1), connectionString: "couchbases://example.com", dnsSrv: true);
+            await cluster.StartAsync();
+            Assert.Equal(NetworkResolution.Default, cluster.Context.NetworkSelector.Selected);
+            cluster.AssertEveryNodeOn(NetworkResolution.Default);
+            var oldNodes = cluster.AllNodes();
+
+            cluster.Records = [new HostEndpoint(PlainHost(0), SharedHostExternalTlsPort)];
+            await cluster.RebootstrapAsync();
+
+            Assert.Equal(NetworkResolution.External, cluster.Context.NetworkSelector.Selected);
+            cluster.AssertEveryNodeOn(NetworkResolution.External);
+            cluster.AssertRemovedNodesAreDisposed(oldNodes);
+        }
+
+        [Fact]
+        public async Task DnsSrvFirstBootstrap_PicksTheNetworkOnTheNormalPath()
+        {
+            using var cluster = new PickAgainCluster(NetworkResolution.Auto,
+                new HostEndpoint(LocalhostRecord, LocalhostRecordPort), () => DockerClusterConfig(1));
+
+            await cluster.StartAsync(openBucket: false);
+
+            Assert.Equal(NetworkResolution.External, cluster.Context.NetworkSelector.Selected);
+            AssertFetchedWithoutPickingAgain(Assert.Single(cluster.Seeds));
+        }
+
+        [Fact]
+        public async Task DnsSrvRebootstrap_LookupReturnsNoRecords_KeepsThePick()
+        {
+            using var cluster = new PickAgainCluster(NetworkResolution.Auto,
+                new HostEndpoint(LocalhostRecord, LocalhostRecordPort), () => DockerClusterConfig(1));
+            await cluster.StartAsync(openBucket: false);
+
+            cluster.Records = [];
+            cluster.ClusterConfig = () => DockerClusterConfig(2);
+            await cluster.RebootstrapAsync();
+
+            Assert.Equal(2ul, cluster.Context.GlobalConfig.Rev);
+            Assert.Equal(NetworkResolution.External, cluster.Context.NetworkSelector.Selected);
+            Assert.Equal(2, cluster.Seeds.Count);
+            AssertFetchedWithoutPickingAgain(cluster.Seeds[1]);
+        }
+
+        [Fact]
+        public async Task Rebootstrap_FromTheHostsOfTheConnectionString_KeepsThePick()
+        {
+            using var cluster = new PickAgainCluster(NetworkResolution.Auto, null, () => DockerClusterConfig(1),
+                connectionString: $"couchbase://{LocalhostRecord}:{LocalhostRecordPort}");
+            await cluster.StartAsync(openBucket: false);
+            Assert.Equal(NetworkResolution.External, cluster.Context.NetworkSelector.Selected);
+
+            // With no DNS SRV a rebootstrap starts only while no cluster node ever connected.
+            cluster.Context.RemoveAllNodes();
+            AddClusterKvNodes(cluster.Context, "a");
+            cluster.ClusterConfig = () => DockerClusterConfig(2);
+            await cluster.RebootstrapAsync();
+
+            Assert.Equal(2ul, cluster.Context.GlobalConfig.Rev);
+            Assert.Equal(NetworkResolution.External, cluster.Context.NetworkSelector.Selected);
+            Assert.Equal(2, cluster.Seeds.Count);
+            AssertFetchedWithoutPickingAgain(cluster.Seeds[1]);
+        }
+
+        // An explicit network wins over a record that matches a default address.
+        [Fact]
+        public async Task DnsSrvRebootstrap_ExplicitNetworkThatTheNewClusterHas_KeepsIt()
+        {
+            using var cluster = new PickAgainCluster(NetworkResolution.External,
+                new HostEndpoint(LocalhostRecord, LocalhostRecordPort), () => DockerClusterConfig(1));
+            await cluster.StartAsync();
+
+            cluster.Records = [new HostEndpoint(DockerDefaultRecord, 11210)];
+            await cluster.RebootstrapAsync();
+
+            Assert.Equal(NetworkResolution.External, cluster.Context.NetworkSelector.Selected);
+            cluster.AssertEveryNodeOn(NetworkResolution.External);
+        }
+
+        [Fact]
+        public async Task DnsSrvRebootstrap_ExplicitNetworkThatTheNewClusterLacks_UsesTheDefaultAddressesUntilAConfigHasIt()
+        {
+            var logger = new SelectorLogger();
+            using var cluster = new PickAgainCluster(NetworkResolution.External,
+                new HostEndpoint(LocalhostRecord, LocalhostRecordPort), () => DockerClusterConfig(1), logger);
+            await cluster.StartAsync();
+            var oldNodes = cluster.AllNodes();
+
+            cluster.Records = [new HostEndpoint(PlainRecord, 11210)];
+            cluster.ClusterConfig = () => PlainClusterConfig(1);
+            await cluster.RebootstrapAsync();
+
+            Assert.Null(cluster.Context.NetworkSelector.Selected);
+            cluster.AssertEveryNodeOn(NetworkResolution.Default);
+            cluster.AssertRemovedNodesAreDisposed(oldNodes);
+            Assert.Contains(logger.Messages(LogLevel.Warning), message => message.Contains("Network external was asked"));
+
+            var later = cluster.Context.NetworkSelector.Map(DockerClusterConfig(2));
+            Assert.Equal(NetworkResolution.External, later.NetworkResolution);
+            Assert.Equal(NetworkResolution.External, cluster.Context.NetworkSelector.Selected);
+        }
+
+        private static void AssertFetchedWithoutPickingAgain(Mock<IClusterNode> seed)
+        {
+            seed.Verify(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+                It.IsAny<CancellationToken>()), Times.Once);
+            seed.Verify(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        /// <summary>
+        /// Two KV nodes with a default address on the Docker network and an external address on localhost. Each call
+        /// gives a new instance, as a fetch does.
+        /// </summary>
+        private static BucketConfig DockerClusterConfig(ulong rev) =>
+            RawDockerConfig(rev, DockerNode(0, kv: true), DockerNode(1, kv: true));
+
+        private const int SharedHostExternalTlsPort = 21207;
+
+        /// <summary>
+        /// Two KV nodes whose external address has the host and the non TLS KV port of the default address, and
+        /// another TLS KV port.
+        /// </summary>
+        private static BucketConfig SharedHostClusterConfig(ulong rev) =>
+            RawDockerConfig(rev, Enumerable.Range(0, 2).Select(index => new NodesExt
+            {
+                Hostname = PlainHost(index),
+                Services = new Services { Mgmt = 8091, MgmtSsl = 18091, Kv = 11210, KvSsl = 11207 },
+                AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [NetworkResolution.External] = new()
+                    {
+                        Hostname = PlainHost(index),
+                        Ports = new Services { Kv = 11210, KvSsl = SharedHostExternalTlsPort }
+                    }
+                }
+            }).ToArray());
+
+        /// <summary>
+        /// Two KV nodes with a default address only.
+        /// </summary>
+        private static BucketConfig PlainClusterConfig(ulong rev) =>
+            RawDockerConfig(rev, PlainNode(0, kv: true), PlainNode(1, kv: true));
+
+        /// <summary>
+        /// A bucket config as the server sends it for the cluster of <paramref name="cluster"/>.
+        /// </summary>
+        private static BucketConfig BucketConfigOf(BucketConfig cluster)
+        {
+            var config = RawDockerConfig(cluster.Rev, cluster.NodesExt.ToArray());
+            config.Name = "default";
+            config.Nodes = cluster.NodesExt.Where(node => node.Services.Kv > 0)
+                .Select(node => new Node { Hostname = $"{node.Hostname}:8091" })
+                .ToList();
+            config.VBucketServerMap = new VBucketServerMapDto
+            {
+                ServerList = cluster.NodesExt.Where(node => node.Services.Kv > 0)
+                    .Select(node => $"{node.Hostname}:{node.Services.Kv}")
+                    .ToArray(),
+                VBucketMap = [[0], [1]]
+            };
+            return config;
+        }
+
+        /// <summary>
+        /// A cluster with a DNS SRV connection string, unless a connection string is given, on a clock that does not
+        /// move. Each seed serves a new instance of <see cref="ClusterConfig"/>, mapped with the network selector of
+        /// the context. Each bucket fetch serves the bucket config of that cluster. Cluster and bucket nodes are real
+        /// nodes with no connection.
+        /// </summary>
+        private sealed class PickAgainCluster : IDisposable
+        {
+            public PickAgainCluster(string network, HostEndpoint? record, Func<BucketConfig> clusterConfig,
+                ILogger<NetworkSelector> logger = null, string connectionString = null, bool dnsSrv = false)
+            {
+                Records = record is { } value ? [value] : [];
+                ClusterConfig = clusterConfig;
+                var dnsResolver = new Mock<IDnsResolver>();
+                dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                    .Returns(() => Task.FromResult<IEnumerable<HostEndpoint>>(Records));
+                var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+                factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                    .Returns((HostEndpointWithPort endPoint, CancellationToken _) =>
+                    {
+                        var seed = SeedNode(endPoint, ClusterConfig(), () => Context);
+                        Seeds.Add(seed);
+                        return Task.FromResult(seed.Object);
+                    });
+                factory.Setup(f => f.CreateClusterNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>()))
+                    .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter) => CreateGlobalNode(endPoint, nodeAdapter));
+                factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
+                        It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    .Returns((HostEndpointWithPort endPoint, NodeAdapter _, string _, CancellationToken _) =>
+                    {
+                        var node = new Mock<IClusterNode>();
+                        node.SetupGet(x => x.EndPoint).Returns(endPoint);
+                        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+                                It.IsAny<CancellationToken>()))
+                            .ReturnsAsync(() => Context.NetworkSelector.Map(BucketConfigOf(ClusterConfig())));
+                        return Task.FromResult(node.Object);
+                    });
+                factory.Setup(f => f.CreateBucketNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
+                        It.IsAny<IBucket>()))
+                    .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter, IBucket owner) =>
+                        Owned(CreateGlobalNode(endPoint, nodeAdapter), owner));
+
+                var options = new ClusterOptions().WithConnectionString(connectionString ?? "couchbase://example.com")
+                    .WithPasswordAuthentication("username", "password");
+                options.NetworkResolution = network;
+                options.EnableDnsSrvResolution = connectionString is null || dnsSrv;
+                options.AddClusterService(dnsResolver.Object);
+                options.AddClusterService(factory.Object);
+                options.AddClusterService<TimeProvider>(new FakeTimeProvider());
+                if (logger is not null)
+                {
+                    options.AddClusterService(logger);
+                }
+
+                Context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+            }
+
+            public HostEndpoint[] Records { get; set; }
+
+            public Func<BucketConfig> ClusterConfig { get; set; }
+
+            public ClusterContext Context { get; }
+
+            public ForcedConfigBucket Bucket { get; private set; }
+
+            public List<Mock<IClusterNode>> Seeds { get; } = [];
+
+            /// <summary>
+            /// Bootstraps the cluster, then opens a bucket whose nodes follow its configs.
+            /// </summary>
+            public async Task StartAsync(bool openBucket = true)
+            {
+                await Context.BootstrapGlobalAsync().WaitAsync(Deadline);
+                if (!openBucket)
+                {
+                    return;
+                }
+
+                var config = Context.NetworkSelector.Map(BucketConfigOf(ClusterConfig()));
+                Bucket = new ForcedConfigBucket("default", Context, config) { AppliesNodes = true };
+                Context.RegisterBucket(Bucket);
+                await Context.ProcessClusterMapAsync(Bucket, config).WaitAsync(Deadline);
+            }
+
+            public async Task RebootstrapAsync()
+            {
+                Context.SignalConfigRefreshFailed();
+                await Context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
+            }
+
+            public List<IClusterNode> AllNodes() =>
+                Context.Nodes.Concat(Bucket?.Nodes.Snapshot() ?? []).ToList();
+
+            /// <summary>
+            /// Asserts that the stored cluster config, every cluster node, and the config, the server list and every
+            /// node of the bucket are on the network.
+            /// </summary>
+            public void AssertEveryNodeOn(string network)
+            {
+                var config = ClusterConfig();
+                var expected = KvAddresses(config, network, Context.ClusterOptions.EffectiveEnableTls);
+                Assert.Equal(network, Context.GlobalConfig.NetworkResolution);
+                Assert.Equal(expected, Addresses(Context.Nodes));
+                Assert.Equal(network, Bucket.CurrentConfig.NetworkResolution);
+                Assert.Equal(expected, Addresses(Bucket.Nodes.Snapshot()));
+
+                // The server list holds the KV port when it is set, and the TLS KV port if not.
+                Assert.Equal(KvAddresses(config, network, tls: false),
+                    Bucket.CurrentConfig.VBucketServerMap.ServerList.OrderBy(x => x, StringComparer.Ordinal));
+            }
+
+            /// <summary>
+            /// Asserts that each node of <paramref name="oldNodes"/> that left the cluster and the bucket is disposed.
+            /// </summary>
+            public void AssertRemovedNodesAreDisposed(List<IClusterNode> oldNodes)
+            {
+                var current = AllNodes();
+                foreach (var node in oldNodes.Where(node => !current.Contains(node)))
+                {
+                    if (node is ClusterNode)
+                    {
+                        Assert.True(node.IsDead, $"Node {node.EndPoint} left and is not disposed.");
+                    }
+                    else
+                    {
+                        Mock.Get(node).Verify(x => x.Dispose(), Times.AtLeastOnce());
+                    }
+                }
+            }
+
+            private static List<string> KvAddresses(BucketConfig config, string network, bool tls) =>
+                config.NodesExt
+                    .Where(node => node.Services.Kv > 0)
+                    .Select(node =>
+                    {
+                        Assert.True(NodeNetworkAddress.TryResolve(node, network, out var host, out var ports));
+                        return $"{host}:{(tls ? ports.KvSsl : ports.Kv)}";
+                    })
+                    .OrderBy(x => x, StringComparer.Ordinal)
+                    .ToList();
+
+            private static List<string> Addresses(IEnumerable<IClusterNode> nodes) =>
+                nodes.Select(node => $"{node.EndPoint.Host}:{node.EndPoint.Port}")
+                    .OrderBy(x => x, StringComparer.Ordinal)
+                    .ToList();
+
+            public void Dispose() => Context.Dispose();
+        }
+
+        private sealed class SelectorLogger : ILogger<NetworkSelector>
+        {
+            private readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+
+            public List<string> Messages(LogLevel level) =>
+                _entries.Where(entry => entry.Level == level).Select(entry => entry.Message).ToList();
+
+            public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception,
+                Func<TState, Exception, string> formatter) => _entries.Enqueue((logLevel, formatter(state, exception)));
+        }
+
+        #endregion
 
         /// <summary>
         /// The cluster config of a rebootstrap, with two KV nodes on the default network.
@@ -528,16 +917,19 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// <summary>
         /// A strict factory. A cluster connect to <see cref="DnsOnlyHost"/> is refused, and a cluster connect to any
         /// other host returns a seed that serves the config of <paramref name="clusterConfig"/> at that time. A bucket
-        /// node connect runs <paramref name="connectBucketNode"/> with the endpoint and the bucket name.
+        /// node connect runs <paramref name="connectBucketNode"/> with the endpoint and the bucket name. With
+        /// <paramref name="context"/> the seed maps its config with the network selector of that context.
         /// </summary>
         private static Mock<IClusterNodeFactory> RebootstrapFactory(Func<BucketConfig> clusterConfig,
-            Func<HostEndpointWithPort, string, Task<IClusterNode>> connectBucketNode)
+            Func<HostEndpointWithPort, string, Task<IClusterNode>> connectBucketNode, Func<ClusterContext> context = null)
         {
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
             factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
                 .Returns((HostEndpointWithPort endPoint, CancellationToken _) => endPoint.Host == DnsOnlyHost
                     ? Task.FromException<IClusterNode>(new SocketException((int)SocketError.ConnectionRefused))
-                    : Task.FromResult(SeedNode(endPoint, clusterConfig()).Object));
+                    : Task.FromResult((context is null
+                        ? SeedNode(endPoint, clusterConfig())
+                        : SeedNode(endPoint, clusterConfig(), context)).Object));
             factory.Setup(f => f.CreateClusterNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>()))
                 .Returns((HostEndpointWithPort endPoint, NodeAdapter nodeAdapter) => CreateGlobalNode(endPoint, nodeAdapter));
             factory.Setup(f => f.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
@@ -618,15 +1010,23 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
             internal override Task BootstrapAsync(IClusterNode bootstrapNode) => Task.CompletedTask;
 
-            public override Task ConfigUpdatedAsync(BucketConfig newConfig)
+            /// <summary>
+            /// When true, a stored config also goes through the node apply of the topology, as in a Couchbase bucket.
+            /// </summary>
+            public bool AppliesNodes { get; init; }
+
+            public override async Task ConfigUpdatedAsync(BucketConfig newConfig)
             {
                 Applies++;
                 if (StoresConfigs && newConfig.HasConfigChanges(CurrentConfig, Name))
                 {
+                    if (AppliesNodes)
+                    {
+                        await Context.ProcessClusterMapAsync(this, newConfig).ConfigureAwait(false);
+                    }
+
                     ConfigSnapshot = new ConfigSnapshot(newConfig, null);
                 }
-
-                return Task.CompletedTask;
             }
 
             public override void Dispose()

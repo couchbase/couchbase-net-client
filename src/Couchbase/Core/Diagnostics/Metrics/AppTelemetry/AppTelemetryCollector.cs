@@ -33,7 +33,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
     private bool _enabled;
     // Set when no node advertises an App Telemetry path, so nothing would ever read the metrics.
     private bool _paused;
-    private readonly Dictionary<string, (ConfigVersion Version, IReadOnlyList<Uri> Uris)> _configUris = new();
+    private readonly Dictionary<string, (ConfigVersion Version, string Network, IReadOnlyList<Uri> Uris)> _configUris = new();
     private IReadOnlyList<Uri> _remotes = Array.Empty<Uri>();
 
     //Shim for unit tests
@@ -130,18 +130,19 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
     {
         var name = config.Name ?? BucketConfig.GlobalBucketName;
 
-        // Polling republishes the same revision from every node, so skip those before building URIs.
+        // Polling republishes the same revision from every node, so skip those before building URIs. A rebootstrap
+        // can map the same revision on another network, which changes the URIs.
         if (!config.IgnoreRev && _configUris.TryGetValue(name, out var tracked)
-                              && config.ConfigVersion <= tracked.Version)
+                              && (config.ConfigVersion < tracked.Version
+                                  || (config.ConfigVersion == tracked.Version
+                                      && string.Equals(config.NetworkResolution, tracked.Network, StringComparison.Ordinal))))
         {
             return false;
         }
 
-        // Configs from the HTTP rebootstrap path keep the default resolution, so prefer the one chosen at bootstrap.
-        var networkResolution = ClusterContext?.ClusterOptions.EffectiveNetworkResolution ?? config.NetworkResolution;
-        var uris = config.GetAppTelemetryUris(TlsEnabled, networkResolution);
+        var uris = config.GetAppTelemetryUris(TlsEnabled);
 
-        _configUris[name] = (config.ConfigVersion, uris);
+        _configUris[name] = (config.ConfigVersion, config.NetworkResolution, uris);
         return RecomputeRemotesLocked();
     }
 

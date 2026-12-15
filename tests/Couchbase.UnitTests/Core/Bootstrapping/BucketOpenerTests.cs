@@ -838,6 +838,45 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             fixture.AssertClusterNodesKept();
         }
 
+        // The selector picked external, and the config of the first node has no node with an external address.
+        [Fact]
+        public async Task GetOrCreateBucketAsync_FirstNodeConfigIsIgnored_OpensOnTheNextNode()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1", "node2");
+            var selector = fixture.Context.NetworkSelector;
+            selector.Select(ExternalOnly(OneNodeBucketConfig("10.9.9.9", map: true), "203.0.113.1"));
+            var node1 = fixture.AddUnassignedNode("node1",
+                () => selector.Map(OneNodeBucketConfig("node1", map: true)));
+            var node2 = fixture.SetupNewNode("node2",
+                () => selector.Map(ExternalOnly(OneNodeBucketConfig("node2", map: true), "node2")));
+
+            var bucket = Assert.IsType<CouchbaseBucket>(await fixture.Context.GetOrCreateBucketAsync("default")
+                .AsTask().WaitAsync(Deadline));
+
+            Assert.Equal(NetworkResolution.External, selector.Selected);
+            node1.Verify(x => x.Dispose(), Times.Once);
+            Assert.Same(node2.Object, Assert.Single(bucket.Nodes));
+            Assert.Equal(NetworkResolution.External, bucket.CurrentConfig!.NetworkResolution);
+            fixture.AssertClusterNodesKept();
+        }
+
+        /// <summary>
+        /// Gives each node of <paramref name="config"/> an external address on <paramref name="host"/> with KV port 11210.
+        /// </summary>
+        private static BucketConfig ExternalOnly(BucketConfig config, string host)
+        {
+            foreach (var nodeExt in config.NodesExt)
+            {
+                nodeExt.AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [NetworkResolution.External] = new() { Hostname = host, Ports = new Services { Kv = 11210 } }
+                };
+            }
+
+            return config;
+        }
+
         // NCBC-4414
         [Fact]
         public async Task GetOrCreateBucketAsync_ManifestFetchFailsOnTheOnlySeed_ThrowsThatError()

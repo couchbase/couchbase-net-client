@@ -27,6 +27,7 @@ namespace Couchbase.Core.Bootstrapping
         private readonly TimeProvider _timeProvider;
         private readonly SemaphoreSlim _semaphore = new(1);
         private readonly HttpClusterMapBase _httpClusterMap;
+        private readonly NetworkSelector _networkSelector;
         private readonly ClusterTopology _topology;
         private readonly ClusterLifetime _lifetime;
         private readonly OpenBucketsView _openBuckets;
@@ -46,9 +47,10 @@ namespace Couchbase.Core.Bootstrapping
             OpenBucketsView openBuckets, Action<BucketBase> registerBucket,
             Action<BucketConfig> updateAppTelemetryConfig, ClusterTopology topology,
             IClusterNodeFactory clusterNodeFactory, Func<IBucketFactory> getBucketFactory,
-            HttpClusterMapBase httpClusterMap, TimeProvider timeProvider, ILogger<BucketOpener> logger,
-            Redactor redactor)
+            HttpClusterMapBase httpClusterMap, NetworkSelector networkSelector, TimeProvider timeProvider,
+            ILogger<BucketOpener> logger, Redactor redactor)
         {
+            _networkSelector = networkSelector;
             _clusterOptions = clusterOptions;
             _lifetime = lifetime;
             _openBuckets = openBuckets;
@@ -317,24 +319,26 @@ namespace Couchbase.Core.Bootstrapping
 
         /// <summary>
         /// Fetches the config of a bucket from a node of the bucket over KV, or over HTTP when KV does not serve it, as
-        /// for a Memcached bucket.
+        /// for a Memcached bucket. A config that the network selector ignored fails this node.
         /// </summary>
         private async Task<BucketConfig> FetchBucketConfigAsync(IClusterNode node, string name, CancellationToken token)
         {
+            BucketConfig config;
             try
             {
                 _logger.LogDebug("Bootstrapping: fetching the config using CCCP for bucket {name}.",
                     _redactor.MetaData(name));
-                return await node.GetClusterMap(cancellationToken: token).ConfigureAwait(false);
+                config = await node.GetClusterMap(cancellationToken: token).ConfigureAwait(false);
             }
             catch (DocumentNotFoundException)
             {
                 // KV does not serve the config, so the fetch goes on over HTTP.
+                _logger.LogInformation("Bootstrapping: switching to HTTP Streaming for bucket {name}.",
+                    _redactor.MetaData(name));
+                config = await _httpClusterMap.GetClusterMapAsync(name, node.EndPoint, token).ConfigureAwait(false);
             }
 
-            _logger.LogInformation("Bootstrapping: switching to HTTP Streaming for bucket {name}.",
-                _redactor.MetaData(name));
-            return await _httpClusterMap.GetClusterMapAsync(name, node.EndPoint, token).ConfigureAwait(false);
+            return config ?? throw _networkSelector.CreateConfigIgnoredException(node.EndPoint);
         }
 
         /// <summary>
