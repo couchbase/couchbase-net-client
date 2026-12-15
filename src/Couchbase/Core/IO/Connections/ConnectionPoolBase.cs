@@ -151,7 +151,8 @@ namespace Couchbase.Core.IO.Connections
                 : ConnectClock.CreateTimer(static s => CancelDeadline((CancellationTokenSource)s!), deadlineCts,
                     ConnectTimeout, Timeout.InfiniteTimeSpan);
             var token = deadlineCts.Token;
-            var attempt = new KvConnectAttempt(Volatile.Read(ref _failuresSinceConnect) + 1, ConnectClock);
+            // Taken at the start, so that attempts which run at the same time get different numbers.
+            var attempt = new KvConnectAttempt(Interlocked.Increment(ref _attemptsSinceConnect), ConnectClock);
 
             IConnection? connection = null;
             try
@@ -173,7 +174,7 @@ namespace Couchbase.Core.IO.Connections
                 }
 
                 _hasConnected = true;
-                Volatile.Write(ref _failuresSinceConnect, 0);
+                Volatile.Write(ref _attemptsSinceConnect, 0);
                 KvConnectLog.Connected(_logger, ConnectRedactor, EndPoint, BucketName, connection, attempt);
                 connection.OnReady(new KvReadyConnection(_logger, ConnectRedactor, EndPoint, BucketName, ConnectClock));
                 return connection;
@@ -187,6 +188,10 @@ namespace Couchbase.Core.IO.Connections
                 {
                     _connectFailed = true;
                 }
+
+                // Read before the dispose. The error that ended the connection says more than the error of the
+                // step that it failed, which is only a general transport failure.
+                var connectionError = connection?.Ending?.Cause;
 
                 if (connection is not null)
                 {
@@ -209,11 +214,13 @@ namespace Couchbase.Core.IO.Connections
                 // failed, so it is not logged.
                 if (!abandoned)
                 {
-                    Interlocked.Increment(ref _failuresSinceConnect);
-
                     // RFC 0087: every failure is a Warning, repeats too. The attempt number shows a repeat.
-                    KvConnectLog.Failed(_logger, ConnectRedactor, EndPoint, BucketName, attempt, e, deadlineExpired,
-                        ConnectTimeout);
+                    var level = KvConnectLog.Failed(_logger, ConnectRedactor, EndPoint, BucketName, attempt, e,
+                        deadlineExpired, ConnectTimeout, connectionError);
+                    if (level >= LogLevel.Warning)
+                    {
+                        Interlocked.Increment(ref _warnedConnectFailures);
+                    }
                 }
 
                 if (deadlineExpired)
@@ -228,8 +235,16 @@ namespace Couchbase.Core.IO.Connections
 
         private const int ConnectionTimedOut = 10060;
 
-        // Failed attempts since the pool last connected. It numbers the attempts in the connect logs.
-        private int _failuresSinceConnect;
+        // Attempts started since the pool last connected. It numbers the attempts in the connect logs.
+        private int _attemptsSinceConnect;
+
+        private int _warnedConnectFailures;
+
+        /// <summary>
+        /// How many failed connect attempts the pool logged at WARN. A pool that logs its own line for a failed round
+        /// reads it before and after the round, so that one failure does not give two warnings.
+        /// </summary>
+        protected int WarnedConnectFailures => Volatile.Read(ref _warnedConnectFailures);
 
         private static void CancelDeadline(CancellationTokenSource cts)
         {

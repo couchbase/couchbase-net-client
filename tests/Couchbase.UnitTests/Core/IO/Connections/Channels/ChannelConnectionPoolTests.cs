@@ -1817,6 +1817,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
             Assert.DoesNotContain(logger.Entries, e => e.EventId == RefillFailedEvent);
         }
 
+        // NCBC-4454. The node does not host the bucket, so each connect attempt logs its failure at DEBUG only. The
+        // pool's own line for the first failed round is then the warning.
         [Fact]
         public async Task BucketPool_FirstRoundRefusedAndKept_LogsTheWarningAtTheFirstFailedRetry()
         {
@@ -1850,6 +1852,70 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
             await factory.ConnectionCreated(8).WaitAsync(deadline.Token);
             Assert.True(SpinWait.SpinUntil(() => !pool.IsRefilling, Deadline));
             Assert.True(SpinWait.SpinUntil(() => logger.Count(RefillRecoveredEvent, LogLevel.Information) == 1, Deadline));
+            pool.Dispose();
+        }
+
+        // NCBC-4454. A connect attempt that fails logs its own WARN (RFC 0087), so the pool's line for the failed
+        // round is DEBUG. One failure gives one warning.
+        [Fact]
+        public async Task Refill_AttemptLoggedItsFailureAtWarn_LogsTheRoundAtDebug()
+        {
+            using var deadline = new CancellationTokenSource(Deadline);
+            var clock = new TimerRecordingTimeProvider();
+            var logger = new Logger(_testOutput);
+            var factory = new RefillFactory();
+            var pool = CreatePool(connectionFactory: factory.Object, timeProvider: clock, logger: logger);
+            pool.MinimumSize = 1;
+            pool.MaximumSize = 1;
+            await pool.InitializeAsync().WaitAsync(deadline.Token);
+
+            factory.Failing = true;
+            factory.Connections[0].CloseFromServer();
+
+            // The loop logs the failed round before it creates its timer.
+            await clock.NextTimerAsync(deadline.Token);
+
+            var warnings = logger.Entries.Where(e => e.Level >= LogLevel.Warning).ToList();
+            var warning = Assert.Single(warnings);
+            Assert.NotEqual(RefillFailedEvent, warning.EventId);
+            Assert.Equal(1, logger.Count(RefillFailedEvent, LogLevel.Debug));
+            pool.Dispose();
+        }
+
+        // NCBC-4454. Connect attempts that run at the same time get different numbers. Each takes its number when it
+        // starts, not from the failures so far.
+        [Fact]
+        public async Task ConcurrentAttempts_GetDifferentNumbers()
+        {
+            using var deadline = new CancellationTokenSource(Deadline);
+            var clock = new TimerRecordingTimeProvider();
+            var numbers = new ConcurrentQueue<int>();
+            var bothStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fail = new TaskCompletionSource<IConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var connectionFactory = new Mock<IConnectionFactory>();
+            connectionFactory
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort _, KvConnectAttempt attempt, CancellationToken _) =>
+                {
+                    numbers.Enqueue(attempt.Number);
+                    if (numbers.Count == 2)
+                    {
+                        bothStarted.TrySetResult(true);
+                    }
+
+                    // Both attempts are in flight before either fails.
+                    return fail.Task;
+                });
+            var pool = CreatePool(connectionFactory: connectionFactory.Object, timeProvider: clock);
+            pool.MinimumSize = 2;
+            pool.MaximumSize = 2;
+
+            var initialize = pool.InitializeAsync();
+            await bothStarted.Task.WaitAsync(deadline.Token);
+            fail.TrySetException(new SocketException((int)SocketError.ConnectionRefused));
+            await Assert.ThrowsAsync<SocketException>(() => initialize.WaitAsync(deadline.Token));
+
+            Assert.Equal(new[] { 1, 2 }, numbers.OrderBy(n => n).ToArray());
             pool.Dispose();
         }
 

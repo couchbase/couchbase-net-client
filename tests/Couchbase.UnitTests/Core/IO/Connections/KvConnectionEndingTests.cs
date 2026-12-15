@@ -15,6 +15,7 @@ using Couchbase.UnitTests.Helpers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Xunit;
 
 namespace Couchbase.UnitTests.Core.IO.Connections
@@ -151,16 +152,39 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 entry.Message);
         }
 
-        // A connection that never became ready has a connect failed line instead, from the pool.
+        // A connection that never became ready has a connect failed line instead, from the pool. Here the pool made
+        // the connection, and select bucket failed, so the pool closed it: there must be no end line.
         [Fact]
         public async Task NeverReady_LogsNoEnd()
         {
-            CreateConnection();
+            var factory = new Moq.Mock<IConnectionFactory>();
+            factory
+                .Setup(m => m.CreateAndConnectAsync(Moq.It.IsAny<HostEndpointWithPort>(),
+                    Moq.It.IsAny<KvConnectAttempt>(), Moq.It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => CreateConnection());
+            var initializer = new Moq.Mock<IConnectionInitializer>();
+            initializer.SetupGet(m => m.EndPoint).Returns(new HostEndpointWithPort("localhost", 11210));
+            initializer
+                .Setup(m => m.InitializeConnectionAsync(Moq.It.IsAny<IConnection>(), Moq.It.IsAny<KvConnectAttempt>(),
+                    Moq.It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            initializer
+                .Setup(m => m.SelectBucketAsync(Moq.It.IsAny<IConnection>(), Moq.It.IsAny<string>(),
+                    Moq.It.IsAny<CancellationToken>()))
+                .Returns(Task.FromException(
+                    new Couchbase.AuthenticationFailureException("NO_ACCESS")));
+            using var pool = new SingleConnectionPool(initializer.Object, factory.Object, _logger, Bucket)
+            {
+                ConnectClock = _clock
+            };
 
-            _stream.End();
+            var initialize = ClusterContextTestHelpers.AssertCompleted(pool.InitializeAsync());
+            await Assert.ThrowsAsync<Couchbase.AuthenticationFailureException>(() => initialize);
+            // The pool disposed the connection, which closes it at once.
             await _stream.Disposed.WaitAsync(Deadline);
 
-            Assert.Empty(Lines());
+            var entry = Assert.Single(Lines());
+            Assert.StartsWith("Failed to connect to KV ", entry.Message);
         }
 
         [Fact]

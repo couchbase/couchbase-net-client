@@ -558,12 +558,14 @@ namespace Couchbase.Core.IO.Connections.Channels
                     ExceptionDispatchInfo? error = null;
                     var failed = false;
                     var errorWentToCaller = false;
+                    var warnedBefore = 0;
                     int size;
 
                     await _lock.WaitAsync(_poolToken).ConfigureAwait(false);
                     try
                     {
                         var missing = MinimumSize - Size;
+                        warnedBefore = WarnedConnectFailures;
                         if (missing > 0)
                         {
                             try
@@ -639,8 +641,12 @@ namespace Couchbase.Core.IO.Connections.Channels
                     if (!errorWentToCaller)
                     {
                         failedAttempts++;
-                        LogRefillFailed(failedAttempts == 1 ? LogLevel.Warning : LogLevel.Debug, error?.SourceException,
-                            _redactor.SystemData(EndPoint), size, MinimumSize, delay);
+
+                        // The first failed round is a warning, unless a connect attempt of the round already logged
+                        // its failure at WARN. An attempt to a node that does not host the bucket logs at DEBUG.
+                        var attemptWarned = WarnedConnectFailures != warnedBefore;
+                        LogRefillFailed(failedAttempts == 1 && !attemptWarned ? LogLevel.Warning : LogLevel.Debug,
+                            error?.SourceException, _redactor.SystemData(EndPoint), size, MinimumSize, delay);
                     }
 
                     await _timeProvider.Delay(delay, _poolToken).ConfigureAwait(false);

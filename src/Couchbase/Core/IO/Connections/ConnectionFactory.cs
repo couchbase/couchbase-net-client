@@ -115,7 +115,7 @@ namespace Couchbase.Core.IO.Connections
 
                 if (!_clusterOptions.EffectiveEnableTls)
                 {
-                    return new MultiplexingConnection(socket, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection, _multiplexLogger, hostEndpoint.Host, connectionId, _instanceId);
+                    return new MultiplexingConnection(socket, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection, _multiplexLogger, hostEndpoint.Host, connectionId, _instanceId, _timeProvider);
                 }
 
                 if (connectAttempt is not null)
@@ -158,7 +158,7 @@ namespace Couchbase.Core.IO.Connections
 
                 return new SslConnection(sslStream, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection,
                     socket.LocalEndPoint!, socket.RemoteEndPoint!, _sslLogger, _multiplexLogger, hostEndpoint.Host,
-                    connectionId, _instanceId);
+                    connectionId, _instanceId, _timeProvider);
             }
             catch (Exception)
             {

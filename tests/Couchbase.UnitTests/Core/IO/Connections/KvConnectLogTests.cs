@@ -260,28 +260,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 entry.Message);
         }
 
-        // RFC 0087: in TLS 1.3 a rejected client certificate arrives as an alert when HELLO reads. It is a TlsFailure at
-        // stage hello, with the alert as the reason.
-        [Fact]
-        public async Task Failed_Tls13ClientCertificateRejected_IsTlsFailureAtHello()
-        {
-            _connection.SetupGet(c => c.IsSecure).Returns(true);
-            var pool = Pool(bucket: Bucket, onTcpConnected: attempt => attempt.UsesTls = true,
-                initialize: (attempt, _) =>
-                {
-                    attempt.Stage = KvConnectStage.Hello;
-                    return Task.FromException(KvConnectAttemptTests.OpenSslAlert());
-                });
-
-            var initialize = AssertCompleted(pool.InitializeAsync());
-            await Assert.ThrowsAnyAsync<Exception>(() => initialize);
-
-            var entry = Assert.Single(_logger.Entries, e => e.Level >= LogLevel.Information);
-            Assert.Equal(LogLevel.Warning, entry.Level);
-            Assert.StartsWith("Failed to connect to KV localhost:11210 (TLS) for bucket ", entry.Message);
-            Assert.EndsWith("at stage hello: TlsFailure (error:0A000418:SSL routines::tlsv1 alert unknown ca)",
-                entry.Message);
-        }
+        // RFC 0087: a TLS 1.3 client certificate rejected at the HELLO read is tested with a real connection and the
+        // real HELLO path in KvConnectionInitializerTests, as only the closed connection's error has the alert.
 
         // In TLS 1.2 the same rejection fails the handshake. The line gives the alert, not "see inner exception".
         [Fact]
