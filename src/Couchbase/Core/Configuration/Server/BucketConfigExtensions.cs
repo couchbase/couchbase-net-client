@@ -36,20 +36,6 @@ namespace Couchbase.Core.Configuration.Server
             return !(config.NodesExt.AreEqual(other.NodesExt) && config.Nodes.AreEqual(other.Nodes));
         }
 
-        public static void MergeClusterLabels(this ConfigBase incomingConfig, ConfigBase currentConfig)
-        {
-            if (incomingConfig.ClusterLabels.Equals(currentConfig.ClusterLabels)) return;
-
-            // Prefer incoming values (latest from server), fall back to current values
-            var name = incomingConfig.ClusterLabels.ClusterName ?? currentConfig.ClusterLabels.ClusterName;
-            var uuid = incomingConfig.ClusterLabels.ClusterUuid ?? currentConfig.ClusterLabels.ClusterUuid;
-
-            // Apply to both so labels are correct regardless of which config is used going forward
-            incomingConfig.ClusterLabels.ClusterName = name;
-            incomingConfig.ClusterLabels.ClusterUuid = uuid;
-            currentConfig.ClusterLabels.ClusterName = name;
-            currentConfig.ClusterLabels.ClusterUuid = uuid;
-        }
         public static bool HasConfigChanges(this BucketConfig newConfig, BucketConfig? oldConfig, string bucketName)
         {
             //Wrong bucket name - configs are broadcast so keep on going
