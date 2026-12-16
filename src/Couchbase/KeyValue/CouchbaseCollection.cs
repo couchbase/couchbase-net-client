@@ -200,13 +200,14 @@ namespace Couchbase.KeyValue
                     limit = samplingScan.Limit;
                 }
 
-                var emptyPartitions = 0;
                 var count = 0ul;
-                while (emptyPartitions < partitionCount)
+
+                // RFC 73: read each partition to its end before the scan on the next one is created. The server
+                // limits the number of open scans and answers Busy to a create above the limit. If partitions were
+                // left part-read, the retries of that create would wait for scans that nothing reads or closes.
+                foreach (var partitionScan in partitionScans)
                 {
-                    // A partition with no documents in range answers the create with KeyNotFound. It is done too.
-                    foreach (var partitionScan in partitionScans.Where(x =>
-                                 x.Status is not (ResponseStatus.RangeScanComplete or ResponseStatus.KeyNotFound)))
+                    do
                     {
                         options.TokenValue.ThrowIfEitherCancellationRequested(cancellationToken);
 
@@ -229,7 +230,7 @@ namespace Couchbase.KeyValue
                                 var overLimit = isSamplingScan && count >= limit;
                                 if (overLimit || scanResult == null)
                                 {
-                                    // The finally block closes the scans that are still open.
+                                    // The finally block closes the scan if it is still open.
                                     endedByScan = true;
                                     completed = true;
                                     yield break;
@@ -240,10 +241,9 @@ namespace Couchbase.KeyValue
                                 count++;
                             }
                         }
-                    }
-                    emptyPartitions = partitionScans.Count(x =>
-                        x.Status == ResponseStatus.RangeScanComplete ||
-                        x.Status == ResponseStatus.KeyNotFound);
+
+                        // A partition with no documents in range answers the create with KeyNotFound. It is done too.
+                    } while (partitionScan.Status is not (ResponseStatus.RangeScanComplete or ResponseStatus.KeyNotFound));
                 }
 
                 completed = true;

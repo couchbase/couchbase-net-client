@@ -39,7 +39,7 @@ namespace Couchbase.UnitTests.KeyValue
         private const string FakeRangeScanId = "0xa0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
 
         [Fact]
-        public async Task WithCancellation_Cancels_The_Read_And_Closes_The_Open_Scans()
+        public async Task WithCancellation_Cancels_The_Read_And_Closes_The_Open_Scan()
         {
             var (collection, bucket) = CreateCollection();
             using var cts = new CancellationTokenSource();
@@ -53,14 +53,14 @@ namespace Couchbase.UnitTests.KeyValue
             Assert.True(await Within(moved.AsTask()));
 
             moved = stream.MoveNextAsync();
-            var second = await bucket.NextContinue();
+            Assert.Equal(first, await bucket.NextContinue());
             cts.Cancel();
 
             var canceled = Assert.IsAssignableFrom<OperationCanceledException>(await Within(Failure(moved)));
 
             Assert.Equal(cts.Token, canceled.CancellationToken);
             await bucket.WhenClosed(first);
-            await bucket.WhenClosed(second);
+            Assert.Equal([first], bucket.Closed);
         }
 
         // Before NCBC-4365 the token was examined once for each round of all partitions, so a cancel
@@ -341,6 +341,45 @@ namespace Couchbase.UnitTests.KeyValue
             Assert.Single(bucket.Created, partitionId => partitionId == 0);
             var partition = Assert.Single(tracer.Named("range_scan_partition"), p => (uint)p.Attributes["partition_id"] == 0);
             Assert.Single(tracer.ChildrenOf(partition, "range_scan_create"));
+        }
+
+        // The server limits the number of open scans and answers Busy to a create above the limit. Before the fix, the
+        // scan left each partition open after one batch, so the next create waited for a scan that nothing read.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Reads_A_Partition_To_Its_End_Before_The_Next_Create(bool sampling)
+        {
+            var (collection, bucket) = CreateCollection();
+            bucket.OpenScanLimit = 1;
+            IScanType scanType = sampling ? new SamplingScan(limit: 100) : new RangeScan();
+
+            var ids = new List<string>();
+            var read = new List<short>();
+            await using (var stream = collection.ScanAsync(scanType).GetAsyncEnumerator())
+            {
+                foreach (var (status, id) in new[]
+                         {
+                             (ResponseStatus.RangeScanMore, "a"), (ResponseStatus.RangeScanMore, "b"),
+                             (ResponseStatus.RangeScanComplete, "c"), (ResponseStatus.RangeScanMore, "d"),
+                             (ResponseStatus.RangeScanComplete, "e")
+                         })
+                {
+                    var moved = stream.MoveNextAsync().AsTask();
+                    read.Add(await NextContinueOrFailure(bucket, moved));
+                    bucket.CompleteContinue(status, id);
+                    Assert.True(await Within(moved));
+                    ids.Add(stream.Current.Id);
+                }
+                Assert.False(await Within(stream.MoveNextAsync().AsTask()));
+            }
+            await Within(collection.ScanCleanup);
+
+            Assert.Equal(new[] { "a", "b", "c", "d", "e" }, ids);
+            var created = bucket.Created.ToArray();
+            Assert.Equal(2, created.Length);
+            Assert.Equal(new[] { created[0], created[0], created[0], created[1], created[1] }, read);
+            Assert.Empty(bucket.Closed);
         }
 
         // Before the fix, a create that returned RangeScanComplete left Status unset and Results null, so the
@@ -692,6 +731,14 @@ namespace Couchbase.UnitTests.KeyValue
             public void ReleaseCloses() => _closesReleased.TrySetResult(true);
 
             /// <summary>
+            /// The number of scans that can be open at once. A RangeScanCreate above it fails. A real server answers
+            /// Busy, which the SDK retries until the scan times out.
+            /// </summary>
+            public int OpenScanLimit { get; set; } = int.MaxValue;
+
+            private readonly ConcurrentDictionary<short, bool> _open = new();
+
+            /// <summary>
             /// Partitions whose RangeScanCreate returns KeyNotFound, as for a partition with no documents in range.
             /// </summary>
             public HashSet<short> EmptyPartitions { get; } = new();
@@ -725,6 +772,12 @@ namespace Couchbase.UnitTests.KeyValue
                         {
                             return Task.FromResult(ResponseStatus.RangeScanComplete);
                         }
+                        if (_open.Count >= OpenScanLimit)
+                        {
+                            return Task.FromException<ResponseStatus>(
+                                new TemporaryFailureException("Busy: the fake bucket has too many open scans."));
+                        }
+                        _open[(short) create.VBucketId!] = true;
                         // The scan's 16-byte UUID, which RangeScanContinue and RangeScanCancel send back.
                         var body = new byte[OperationHeader.Length + 16];
                         for (var i = 0; i < 16; i++)
@@ -745,6 +798,7 @@ namespace Couchbase.UnitTests.KeyValue
                     case RangeScanCancel scanCancel:
                         var partitionId = (short) scanCancel.VBucketId!;
                         Closed.Enqueue(partitionId);
+                        _open.TryRemove(partitionId, out _);
                         _closed.GetOrAdd(partitionId, NewSignal).TrySetResult(true);
                         return HoldCloses ? HeldClose() : CloseResult();
 
@@ -783,6 +837,10 @@ namespace Couchbase.UnitTests.KeyValue
                 _current.Operation.Content = ids.ToDictionary(id => id,
                     id => (IScanResult) new ScanResult(SlicedMemoryOwner<byte>.Empty, id, true, null, 0, 0,
                         OpCode.RangeScanContinue, Transcoder));
+                if (status == ResponseStatus.RangeScanComplete)
+                {
+                    _open.TryRemove((short) _current.Operation.VBucketId!, out _);
+                }
                 _current.Read.SetResult(status);
             }
 
