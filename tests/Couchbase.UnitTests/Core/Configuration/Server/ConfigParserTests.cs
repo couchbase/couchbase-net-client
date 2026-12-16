@@ -413,6 +413,26 @@ public class ConfigParserTests
         Assert.EndsWith(body, entry.Message);
     }
 
+    // The body is binary, so the line gives the start of it as base64.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(10_000)]
+    public void Parse_SnappyBodyThatCannotBeDecompressed_LogsAWarningAndStillThrows(int length)
+    {
+        var body = Enumerable.Repeat((byte)0xFF, length).ToArray();
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        var error = Assert.ThrowsAny<Exception>(() => ConfigParser.Parse(body, DataType.Json | DataType.Snappy,
+            OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, ReceiptLog(logger),
+            KvSource, bucketName: "default"));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+        Assert.Equal(
+            $"Ignored config for bucket [default] from {OriginHost}:11210 (KV fetch), as it could not be parsed ({error.Message}): " +
+            $"Snappy body as base64: {Convert.ToBase64String(body.Take(3000).ToArray())}", entry.Message);
+    }
+
     // RFC 0087 logs a config as early as possible, so a config that the network selector then ignores is still logged.
     [Fact]
     public void Parse_ConfigIgnoredForItsNetwork_IsStillLogged()

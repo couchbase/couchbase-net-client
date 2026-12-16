@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Buffers;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -73,8 +74,19 @@ namespace Couchbase.Core.Configuration.Server
                         "The config body is compressed and no compressor is set.");
                 }
 
+                IMemoryOwner<byte> decompressed;
+                try
+                {
+                    decompressed = compressor.Decompress(body, span);
+                }
+                catch (Exception e)
+                {
+                    receiptLog.CannotDecompress(bucketName, body.Span, source, e);
+                    throw;
+                }
+
                 // The log needs the JSON, so it runs before the decompressed buffer goes back to the pool.
-                using var decompressed = compressor.Decompress(body, span);
+                using var _ = decompressed;
                 config = Decode(transcoder, decompressed.Memory, originHost, receiptLog, source, bucketName,
                     pickNetworkAgain);
             }

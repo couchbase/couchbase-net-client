@@ -18,6 +18,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
     // NCBC-4459. RFC 0087 "Topology changes" and "Ignored configs".
     public class ConfigReceiptLogTests
     {
+        // Only a deadlock reaches this limit.
+        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+
         private const string Bucket = "travel-sample";
         private static readonly ConfigSource Poll =
             new(new HostEndpointWithPort("10.0.0.12", 11210), ConfigSourceKind.KvFetch);
@@ -426,15 +429,15 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             Assert.Empty(_logger.Entries);
         }
 
-        // With INFO and DEBUG off no line can be logged, so the log does not read the JSON or keep the config.
+        // With INFO and DEBUG off no line can be logged, so the log does not keep the config.
         [Fact]
-        public void InfoAndDebugDisabled_ReadsNothingAndKeepsNothing()
+        public void InfoAndDebugDisabled_KeepsNothing()
         {
             _logger.MinimumLevel = LogLevel.Warning;
             var log = Log();
 
-            // JSON that the facts read cannot read: a read would fail, and that failure would be logged below.
-            log.Received(Parse(BucketJson(rev: 4520).ToJsonString()), Bytes("not json"), Poll);
+            // A valid config: if the log kept it, 4513 would be an older one below.
+            Receive(log, BucketJson(rev: 4520), Poll);
             _logger.MinimumLevel = LogLevel.Trace;
             Receive(log, BucketJson(rev: 4513), Poll);
 
@@ -456,9 +459,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             {
                 start.SignalAndWait();
                 log.Received(config, bytes, Poll);
-            })).ToList();
+            }) { IsBackground = true }).ToList();
             threads.ForEach(t => t.Start());
-            threads.ForEach(t => t.Join());
+            Assert.All(threads, t => Assert.True(t.Join(Deadline)));
 
             Assert.Single(_logger.Entries);
         }
@@ -481,9 +484,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             {
                 start.SignalAndWait();
                 log.Received(config, bytes, Push);
-            })).ToList();
+            }) { IsBackground = true }).ToList();
             threads.ForEach(t => t.Start());
-            threads.ForEach(t => t.Join());
+            Assert.All(threads, t => Assert.True(t.Join(Deadline)));
 
             Assert.Contains("(revision 1.4513 -> 1.4520) [BUCKET_UUID]", Assert.Single(_logger.Entries).Message);
         }

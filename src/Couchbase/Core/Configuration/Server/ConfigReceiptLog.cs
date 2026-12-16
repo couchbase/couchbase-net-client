@@ -166,6 +166,23 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
+        /// <summary>
+        /// Logs a config whose Snappy body the SDK could not decompress, at WARN, as a config that it could not parse.
+        /// </summary>
+        /// <param name="bucketName">The bucket the config was for, where the caller knows it.</param>
+        /// <param name="compressed">The body as the server sent it.</param>
+        /// <param name="source">The node that sent the config, and how.</param>
+        /// <param name="error">Why the decompression failed.</param>
+        public void CannotDecompress(string? bucketName, ReadOnlySpan<byte> compressed, ConfigSource source,
+            Exception error)
+        {
+            // The body is binary, so the line gives its start as base64. The text stays below the 4 KB limit.
+            const int byteLimit = 3000;
+            var start = compressed.Length > byteLimit ? compressed.Slice(0, byteLimit) : compressed;
+            var text = "Snappy body as base64: " + Convert.ToBase64String(start.ToArray());
+            Unparseable(bucketName, Encoding.UTF8.GetBytes(text), source, error);
+        }
+
         // True when the config is at or below the latest of its name, which it logs if older.
         private bool IsNotNewer(Latest? previous, string name, bool isClusterLevel, ConfigVersion version,
             ConfigSource source)
