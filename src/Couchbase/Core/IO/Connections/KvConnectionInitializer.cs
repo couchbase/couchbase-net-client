@@ -38,9 +38,6 @@ namespace Couchbase.Core.IO.Connections
         private readonly Redactor _redactor;
         private readonly Func<TimeProvider> _getTimeProvider;
 
-        // 1 while the node refuses the bucket, so the refusal is logged at error once per outage.
-        private int _bucketRefused;
-
         internal KvConnectionInitializer(IKvHandshakeNode node, ClusterOptions clusterOptions,
             ITypeTranscoder transcoder, Func<ICompressionAlgorithm> getCompressionAlgorithm,
             ObjectPool<OperationBuilder> operationBuilderPool,
@@ -161,7 +158,7 @@ namespace Couchbase.Core.IO.Connections
             using var childSpan = span.ChildSpan(OuterRequestSpans.ServiceSpan.Internal.Hello);
             using var heloOp = new Hello
             {
-                Key = Core.IO.Operations.Hello.BuildHelloKey(connection.ConnectionId),
+                Key = Core.IO.Operations.Hello.BuildHelloKey(connection.ContextId),
                 Content = features.ToArray(),
                 Transcoder = _transcoder,
                 OperationBuilderPool = _operationBuilderPool,
@@ -192,7 +189,8 @@ namespace Couchbase.Core.IO.Connections
                 .ConfigureAwait(false);
         }
 
-        public async Task InitializeConnectionAsync(IConnection connection, CancellationToken cancellationToken = default)
+        public async Task InitializeConnectionAsync(IConnection connection, KvConnectAttempt connectAttempt,
+            CancellationToken cancellationToken = default)
         {
             if (_node.IsDisposed)
             {
@@ -228,6 +226,12 @@ namespace Couchbase.Core.IO.Connections
                        cancellationToken))
             {
                 _node.ErrorMap = await GetErrorMap(connection, rootSpan, ctp.TokenPair).ConfigureAwait(false);
+            }
+
+            // HELLO and the error map are done. The SASL mechanism list and the authentication are stage auth.
+            if (connectAttempt is not null)
+            {
+                connectAttempt.Stage = KvConnectStage.Auth;
             }
 
             // Use the authenticator to handle KV authentication
@@ -295,8 +299,6 @@ namespace Couchbase.Core.IO.Connections
                     _clusterOptions.KvConnectTimeout,
                     cancellationToken)
                     .ConfigureAwait(false);
-
-                Volatile.Write(ref _bucketRefused, 0);
             }
             catch (DocumentNotFoundException e)
             {
@@ -304,16 +306,7 @@ namespace Couchbase.Core.IO.Connections
                 // Use the synchronous dispose as we don't need to wait for in-flight operations to complete.
                 connection.Dispose();
 
-                // Each later connect meets the same refusal while the node refuses, so only the first one is an error.
-                if (Interlocked.Exchange(ref _bucketRefused, 1) == 0)
-                {
-                    LogCouldNotSelectBucket(_redactor.MetaData(bucketName));
-                }
-                else
-                {
-                    LogBucketStillRefused(_redactor.MetaData(bucketName));
-                }
-
+                // The pool logs the failed attempt, at DEBUG with category BucketNotOnNode (RFC 0087).
                 throw new BucketNotFoundException(bucketName, e);
             }
         }
@@ -348,6 +341,10 @@ namespace Couchbase.Core.IO.Connections
                 // The connection pool will create a new connection to replace it
                 LogReauthenticationFailed(ex, connection.ContextId, _redactor.SystemData(_node.EndPoint));
 
+                // RFC 0087: the SDK closes it in response to an error, so it is an unexpected disconnect.
+                connection.SetEnding(ex is SaslAuthenticationFailedException saslFailure
+                    ? KvConnectionEnding.Unexpected("reauthentication failed for " + saslFailure.Describe(_redactor))
+                    : KvConnectionEnding.Error(ex, "reauthentication failed"));
                 _ = connection.CloseAsync(TimeSpan.FromMinutes(1)).AsTask();
             }
         }
@@ -357,21 +354,15 @@ namespace Couchbase.Core.IO.Connections
         [LoggerMessage(1, LogLevel.Debug, "Starting connection initialization on server {endpoint}.")]
         private partial void LogConnectionInitialization(Redacted<HostEndpointWithPort> endpoint);
 
-        [LoggerMessage(LoggingEvents.BootstrapEvent, LogLevel.Error, "The Bucket [{bucketName}] could not be selected. Either it does not exist, " +
-                                                                     "is unavailable or the node itself does not have the Data service enabled.")]
-        private partial void LogCouldNotSelectBucket(Redacted<string> bucketName);
-
         [LoggerMessage(301, LogLevel.Debug, "Re-authenticating connection {connectionId} on {endpoint}.")]
         private partial void LogReauthenticatingConnection(string connectionId, Redacted<HostEndpointWithPort> endpoint);
 
         [LoggerMessage(302, LogLevel.Debug, "Re-authentication succeeded for connection {connectionId} on {endpoint}.")]
         private partial void LogReauthenticationSucceeded(string connectionId, Redacted<HostEndpointWithPort> endpoint);
 
-        [LoggerMessage(303, LogLevel.Warning, "Re-authentication failed for connection {connectionId} on {endpoint}. Connection will be disposed.")]
+        // The connection logs the failure at WARN when it closes, on its unexpected disconnect line (RFC 0087).
+        [LoggerMessage(303, LogLevel.Debug, "Re-authentication failed for connection {connectionId} on {endpoint}. Connection will be disposed.")]
         private partial void LogReauthenticationFailed(Exception ex, string connectionId, Redacted<HostEndpointWithPort> endpoint);
-
-        [LoggerMessage(400, LogLevel.Debug, "The Bucket [{bucketName}] could still not be selected.")]
-        private partial void LogBucketStillRefused(Redacted<string> bucketName);
 
         #endregion
     }

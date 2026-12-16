@@ -37,7 +37,7 @@ namespace Couchbase.Core.IO.Connections
 
         /// <summary>
         /// Remove this connection pool from the list of active connection pools. Inheritors must call this from
-        /// <see cref="Dispose"/>, otherwise the pool is only untracked once it has been garbage collected.
+        /// <see cref="Dispose()"/>, otherwise the pool is only untracked once it has been garbage collected.
         /// </summary>
         protected void UntrackConnectionPool()
         {
@@ -118,9 +118,6 @@ namespace Couchbase.Core.IO.Connections
         /// </summary>
         internal Redactor? ConnectRedactor { get; set; }
 
-        // 1 after a connect attempt timed out, until an attempt succeeds.
-        private int _connectTimedOut;
-
         /// <summary>
         /// Creates a new ConnectionPoolBase.
         /// </summary>
@@ -140,12 +137,14 @@ namespace Couchbase.Core.IO.Connections
         /// <summary>
         /// Helper method which creates and initializes a new <see cref="IConnection"/> when needed by the pool.
         /// </summary>
+        /// <param name="round">The round of this connect, from <see cref="NextConnectRound"/>. Connects that the pool
+        /// starts together share one round.</param>
         /// <param name="cancellationToken">Cancellation token.</param>
         /// <returns>The new connection.</returns>
         /// <remarks>
         /// The connection will be initialized. If <see cref="BucketName"/> is not null the initial bucket will be selected automatically.
         /// </remarks>
-        protected async Task<IConnection> CreateConnectionAsync(CancellationToken cancellationToken)
+        protected async Task<IConnection> CreateConnectionAsync(int round, CancellationToken cancellationToken)
         {
             // One deadline bounds the whole attempt, and each step uses the time that remains.
             using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -154,55 +153,82 @@ namespace Couchbase.Core.IO.Connections
                 : ConnectClock.CreateTimer(static s => CancelDeadline((CancellationTokenSource)s!), deadlineCts,
                     ConnectTimeout, Timeout.InfiniteTimeSpan);
             var token = deadlineCts.Token;
-            var step = ConnectStep;
+            var attempt = new KvConnectAttempt(round, ConnectClock);
 
             IConnection? connection = null;
             try
             {
                 connection = await _connectionFactory
-                    .CreateAndConnectAsync(EndPoint, token)
+                    .CreateAndConnectAsync(EndPoint, attempt, token)
                     .ConfigureAwait(false);
 
-                step = InitializeStep;
-                await _connectionInitializer.InitializeConnectionAsync(connection, token)
+                // The initializer moves the stage to auth after HELLO and the error map.
+                attempt.Stage = KvConnectStage.Hello;
+                await _connectionInitializer.InitializeConnectionAsync(connection, attempt, token)
                     .ConfigureAwait(false);
 
                 if (BucketName != null)
                 {
-                    step = SelectBucketStep;
+                    attempt.Stage = KvConnectStage.SelectBucket;
                     await _connectionInitializer.SelectBucketAsync(connection, BucketName, token)
                         .ConfigureAwait(false);
                 }
 
                 _hasConnected = true;
-                Volatile.Write(ref _connectTimedOut, 0);
+                // Start again at 1, unless another connect of this round failed.
+                Interlocked.CompareExchange(ref _lastFailedRound, 0, round - 1);
+                KvConnectLog.Connected(_logger, ConnectRedactor, EndPoint, BucketName, connection, attempt);
+                connection.OnReady(new KvReadyConnection(_logger, ConnectRedactor, EndPoint, BucketName, ConnectClock));
                 return connection;
             }
             catch(Exception e)
             {
                 // A cancelled connect can end with an error of another type, so the token and the dispose flag decide.
-                if (!cancellationToken.IsCancellationRequested && !IsDisposed)
+                var abandoned = cancellationToken.IsCancellationRequested || IsDisposed;
+                var deadlineExpired = token.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+                if (!abandoned)
                 {
                     _connectFailed = true;
+                    Volatile.Write(ref _lastFailedRound, round);
                 }
+
+                // Read before the dispose. The error that ended the connection says more than the error of the
+                // step that it failed, which is only a general transport failure.
+                var connectionError = connection?.Ending?.Cause;
 
                 if (connection is not null)
                 {
-                    _logger.LogDebug(e, "Connection creation to {endpoint} failed.", EndPoint);
-
                     // Be sure to cleanup the connection if bootstrap fails.
                     // Use the synchronous dispose as we don't need to wait for in-flight operations to complete.
                     connection.Dispose();
                 }
 
-                if (token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                try
                 {
-                    // The deadline expired. Report a connect timeout in every step, as the TCP connect does.
-                    // Only the first timeout in a row is a Warning, so a node that drops all traffic does not give
-                    // one Warning per connection on each refill.
-                    var level = Interlocked.Exchange(ref _connectTimedOut, 1) == 0 ? LogLevel.Warning : LogLevel.Debug;
-                    _logger?.Log(level, e, "Connecting to {endpoint} timed out after {timeout} in the {step} step.",
-                        ConnectRedactor?.SystemData(EndPoint) ?? (object)EndPoint, ConnectTimeout, step);
+                    _logger.LogDebug(e, "Connection creation to {endpoint} failed.",
+                        ConnectRedactor?.SystemData(EndPoint) ?? (object)EndPoint);
+                }
+                catch
+                {
+                    // RFC 0087: logging must never affect the handling of a connection.
+                }
+
+                // RFC 0087: an attempt that the SDK abandons, for example at shutdown, is neither connected nor
+                // failed, so it is not logged.
+                if (!abandoned)
+                {
+                    // RFC 0087: every failure is a Warning, repeats too. The attempt number shows a repeat.
+                    var level = KvConnectLog.Failed(_logger, ConnectRedactor, EndPoint, BucketName, attempt, e,
+                        deadlineExpired, ConnectTimeout, connectionError);
+                    if (level >= LogLevel.Warning)
+                    {
+                        Interlocked.Increment(ref _warnedConnectFailures);
+                    }
+                }
+
+                if (deadlineExpired)
+                {
+                    // Report a connect timeout in every stage, as the TCP connect does.
                     throw new SocketException(ConnectionTimedOut);
                 }
 
@@ -211,9 +237,24 @@ namespace Couchbase.Core.IO.Connections
         }
 
         private const int ConnectionTimedOut = 10060;
-        private const string ConnectStep = "connect";
-        private const string InitializeStep = "initialize";
-        private const string SelectBucketStep = "select_bucket";
+
+        // The latest round with a failed connect, or 0 when the last round had none.
+        private int _lastFailedRound;
+
+        /// <summary>
+        /// The number of the next round of connects, which is the attempt number in the connect logs. RFC 0087 lets an
+        /// SDK that connects in parallel count rounds. The number goes up while a round has a failed connect, and goes
+        /// back to 1 after a round with none. The pool runs one round at a time.
+        /// </summary>
+        protected int NextConnectRound() => Volatile.Read(ref _lastFailedRound) + 1;
+
+        private int _warnedConnectFailures;
+
+        /// <summary>
+        /// How many failed connect attempts the pool logged at WARN. A pool that logs its own line for a failed round
+        /// reads it before and after the round, so that one failure does not give two warnings.
+        /// </summary>
+        protected int WarnedConnectFailures => Volatile.Read(ref _warnedConnectFailures);
 
         private static void CancelDeadline(CancellationTokenSource cts)
         {
@@ -253,6 +294,27 @@ namespace Couchbase.Core.IO.Connections
 
         /// <inheritdoc />
         public abstract void Dispose();
+
+        /// <inheritdoc />
+        public void Dispose(KvConnectionEnding ending)
+        {
+            CloseReason = ending;
+            Dispose();
+        }
+
+        /// <summary>
+        /// Why the pool closes its connections when it is disposed (RFC 0087).
+        /// </summary>
+        protected KvConnectionEnding CloseReason { get; private set; } = KvConnectionEnding.ClosedBySdk;
+
+        /// <summary>
+        /// Closes a connection now, recording <see cref="CloseReason"/> as the reason.
+        /// </summary>
+        protected void CloseForDispose(IConnection connection)
+        {
+            connection.SetEnding(CloseReason);
+            connection.Dispose();
+        }
     }
 }
 

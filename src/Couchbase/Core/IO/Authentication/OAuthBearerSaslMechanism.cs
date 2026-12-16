@@ -57,7 +57,9 @@ namespace Couchbase.Core.IO.Authentication
             }
             catch (Exception ex)
             {
-                Logger?.LogError(ex, "OAUTHBEARER authentication failed");
+                // The pool logs the failed connect, or the connection logs the disconnect after a failed
+                // reauthentication, at WARN (RFC 0087).
+                Logger?.LogDebug(ex, "OAUTHBEARER authentication failed");
                 throw;
             }
         }

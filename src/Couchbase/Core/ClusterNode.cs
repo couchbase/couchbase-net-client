@@ -347,6 +347,7 @@ namespace Couchbase.Core
             {
                 LogFirstConnectStopped(e, _redactor.SystemData(EndPoint));
             }
+            // The pool logs each failed attempt at WARN (RFC 0087), so these lines are DEBUG, to log the failure once.
             catch (Exception e) when (FixedBucketName is { } bucketName)
             {
                 LogFirstBucketConnectFailed(e, _redactor.SystemData(EndPoint), _redactor.MetaData(bucketName));
@@ -978,13 +979,16 @@ namespace Couchbase.Core
 
         #endregion
 
-        public void Dispose()
+        public void Dispose() => Dispose(KvConnectionEnding.ClosedBySdk);
+
+        /// <inheritdoc />
+        public void Dispose(KvConnectionEnding ending)
         {
             if (_disposed) return;
             _disposed = true;
 
             LogDispose(_redactor.SystemData(EndPoint));
-            ConnectionPool?.Dispose();
+            ConnectionPool?.Dispose(ending);
         }
 
         #region Equality
@@ -1066,10 +1070,10 @@ namespace Couchbase.Core
         [LoggerMessage(203, LogLevel.Debug, "CB: Marking a failure for canary sent to {endpoint}.")]
         private partial void LogCircuitBreakerCanaryFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);
 
-        [LoggerMessage(300, LogLevel.Information, "Starting JWT re-authentication for {connectionCount} connection(s) on {endpoint}.")]
+        [LoggerMessage(300, LogLevel.Debug, "Starting JWT re-authentication for {connectionCount} connection(s) on {endpoint}.")]
         private partial void LogReauthenticationStarting(Redacted<HostEndpointWithPort> endpoint, int connectionCount);
 
-        [LoggerMessage(304, LogLevel.Information, "JWT re-authentication completed for {endpoint}.")]
+        [LoggerMessage(304, LogLevel.Debug, "JWT re-authentication completed for {endpoint}.")]
         private partial void LogReauthenticationCompleted(Redacted<HostEndpointWithPort> endpoint);
 
         [LoggerMessage(305, LogLevel.Warning, "Failed to refill connection pool after JWT re-authentication on {endpoint}. The scale controller will retry.")]
@@ -1078,13 +1082,13 @@ namespace Couchbase.Core
         [LoggerMessage(106, LogLevel.Warning, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
         private partial void LogNotMyVBucketConfigUnreadable(Exception ex, OpCode opCode, Redacted<HostEndpointWithPort> endpoint, uint opaque);
 
-        [LoggerMessage(500, LogLevel.Warning, "The first connect to {endpoint} failed. The node keeps trying in the background.")]
+        [LoggerMessage(500, LogLevel.Debug, "The first connect to {endpoint} failed. The node keeps trying in the background.")]
         private partial void LogFirstConnectFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);
 
         [LoggerMessage(501, LogLevel.Debug, "The first connect to {endpoint} stopped, as the node or the cluster is disposed.")]
         private partial void LogFirstConnectStopped(Exception ex, Redacted<HostEndpointWithPort> endpoint);
 
-        [LoggerMessage(502, LogLevel.Warning, "The first connect to {endpoint} for bucket {bucketName} failed. The node keeps trying in the background.")]
+        [LoggerMessage(502, LogLevel.Debug, "The first connect to {endpoint} for bucket {bucketName} failed. The node keeps trying in the background.")]
         private partial void LogFirstBucketConnectFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint, Redacted<string> bucketName);
 
         #endregion

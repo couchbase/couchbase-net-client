@@ -25,6 +25,11 @@ namespace Couchbase.Core.IO.HTTP
         HttpClient Create();
 
         /// <summary>
+        /// The SDK instance, for the connection ID header (RFC 0087).
+        /// </summary>
+        SdkInstanceId InstanceId { get; }
+
+        /// <summary>
         /// Default response streaming behavior for HTTP requests. Controlled by <see cref="TuningOptions.StreamHttpResponseBodies"/>.
         /// </summary>
         HttpCompletionOption DefaultCompletionOption { get; }

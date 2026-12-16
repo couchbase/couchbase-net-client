@@ -145,7 +145,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         {
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .Returns(async () =>
                 {
                     Interlocked.Increment(ref _attempts);

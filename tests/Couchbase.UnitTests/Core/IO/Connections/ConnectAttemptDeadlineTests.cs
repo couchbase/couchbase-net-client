@@ -95,10 +95,10 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.False(pool.HasFailedFirstConnect);
         }
 
-        // Only the first timeout in a row logs a Warning, so a node that drops all traffic does not give one Warning
-        // per attempt. A connect that succeeds starts a new run.
+        // RFC 0087: every connect failure is a Warning, repeats too, with the attempt number. A connect that succeeds
+        // starts the count again.
         [Fact]
-        public async Task RepeatedTimeouts_LogOneWarningUntilAConnectSucceeds()
+        public async Task RepeatedTimeouts_EachLogsAWarning()
         {
             var logger = new RecordingLogger();
             var hang = true;
@@ -106,8 +106,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
-                .Returns(async (HostEndpointWithPort _, CancellationToken token) =>
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(async (HostEndpointWithPort _, KvConnectAttempt _, CancellationToken token) =>
                 {
                     if (hang)
                     {
@@ -120,7 +120,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var connectionInitializer = new Mock<IConnectionInitializer>();
             connectionInitializer.SetupGet(m => m.EndPoint).Returns(_hostEndpoint);
             connectionInitializer
-                .Setup(m => m.InitializeConnectionAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()))
+                .Setup(m => m.InitializeConnectionAsync(It.IsAny<IConnection>(), It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
             var pool = new SingleConnectionPool(connectionInitializer.Object, connectionFactory.Object, logger)
@@ -140,7 +140,9 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             await TimeOut();
             await TimeOut();
-            Assert.Equal(new[] { LogLevel.Warning, LogLevel.Debug }, logger.TimeoutLevels);
+            Assert.Equal(new[] { LogLevel.Warning, LogLevel.Warning }, logger.TimeoutLevels);
+            Assert.Contains("attempt 1 after", logger.TimeoutMessages[0]);
+            Assert.Contains("attempt 2 after", logger.TimeoutMessages[1]);
 
             hang = false;
             await pool.InitializeAsync().WaitAsync(Deadline);
@@ -148,12 +150,25 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             hang = true;
 
             await TimeOut();
-            Assert.Equal(new[] { LogLevel.Warning, LogLevel.Debug, LogLevel.Warning }, logger.TimeoutLevels);
+            Assert.Equal(new[] { LogLevel.Warning, LogLevel.Warning, LogLevel.Warning }, logger.TimeoutLevels);
+            Assert.Contains("attempt 1 after", logger.TimeoutMessages[2]);
         }
 
         private sealed class RecordingLogger : ILogger<IConnectionPool>
         {
             private readonly List<LogLevel> _timeoutLevels = new();
+            private readonly List<string> _timeoutMessages = new();
+
+            public string[] TimeoutMessages
+            {
+                get
+                {
+                    lock (_timeoutLevels)
+                    {
+                        return _timeoutMessages.ToArray();
+                    }
+                }
+            }
 
             public LogLevel[] TimeoutLevels
             {
@@ -172,11 +187,13 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception,
                 Func<TState, Exception, string> formatter)
             {
-                if (formatter(state, exception).Contains("timed out after"))
+                var message = formatter(state, exception);
+                if (message.Contains("connect timed out"))
                 {
                     lock (_timeoutLevels)
                     {
                         _timeoutLevels.Add(logLevel);
+                        _timeoutMessages.Add(message);
                     }
                 }
             }
@@ -207,8 +224,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<CancellationToken>()))
-                .Returns(async (HostEndpointWithPort _, CancellationToken token) =>
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(async (HostEndpointWithPort _, KvConnectAttempt _, CancellationToken token) =>
                 {
                     if (hangingStep == Step.Connect)
                     {
@@ -226,8 +243,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var connectionInitializer = new Mock<IConnectionInitializer>();
             connectionInitializer.SetupGet(m => m.EndPoint).Returns(_hostEndpoint);
             connectionInitializer
-                .Setup(m => m.InitializeConnectionAsync(It.IsAny<IConnection>(), It.IsAny<CancellationToken>()))
-                .Returns((IConnection _, CancellationToken token) =>
+                .Setup(m => m.InitializeConnectionAsync(It.IsAny<IConnection>(), It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns((IConnection _, KvConnectAttempt _, CancellationToken token) =>
                     hangingStep == Step.Initialize ? Hang(token) : Task.CompletedTask);
             connectionInitializer
                 .Setup(m => m.SelectBucketAsync(It.IsAny<IConnection>(), Bucket, It.IsAny<CancellationToken>()))

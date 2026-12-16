@@ -114,6 +114,25 @@ namespace Couchbase.Core.IO.Connections
         ValueTask CloseAsync(TimeSpan timeout);
 
         /// <summary>
+        /// Called by the pool once the connection is ready for operations, so that its end is logged (RFC 0087).
+        /// </summary>
+        void OnReady(KvReadyConnection ready);
+
+        /// <summary>
+        /// Records why the connection ends, before it is closed. The first reason recorded is kept, so once the SDK
+        /// has decided to close a connection, however it then ends counts as closed (RFC 0087).
+        /// </summary>
+        /// <remarks>
+        /// This does not close the connection. A connection closed with no reason recorded counts as closed by the SDK.
+        /// </remarks>
+        void SetEnding(KvConnectionEnding ending);
+
+        /// <summary>
+        /// Why the connection ends, once a reason is recorded, else null.
+        /// </summary>
+        KvConnectionEnding? Ending { get; }
+
+        /// <summary>
         /// Add tags related to this connection to a tracing span.
         /// </summary>
         /// <param name="span">The tracing span to update.</param>

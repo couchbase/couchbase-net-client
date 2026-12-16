@@ -16,6 +16,7 @@ using Moq;
 using Xunit;
 using Xunit.Abstractions;
 using BucketNotFoundException = Couchbase.Management.Buckets.BucketNotFoundException;
+using static Couchbase.UnitTests.Core.ClusterContextTestHelpers;
 
 namespace Couchbase.UnitTests.Core.IO.Connections
 {
@@ -51,9 +52,128 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 });
 
             var exception = await Assert.ThrowsAsync<ConnectException>(() =>
-                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default));
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, null, default));
 
             Assert.Contains("HELO failed", exception.Message);
+        }
+
+        // NCBC-4454. A HELLO failure leaves the attempt in stage hello. Once HELLO and the error map succeed, the
+        // attempt moves to stage auth before the SASL steps, so an authentication failure reports stage auth.
+        [Theory]
+        [InlineData(ResponseStatus.InternalError, "Hello")]
+        [InlineData(ResponseStatus.Success, "Auth")]
+        public async Task InitializeConnection_SetsTheStageTheAttemptFailedIn(ResponseStatus status, string expected)
+        {
+            using var clusterNode = MockClusterNode("default");
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ConnectionId).Returns(1UL);
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            connection
+                .Setup(c => c.SendAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<IOperation>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((ReadOnlyMemory<byte> _, IOperation op, CancellationToken _) =>
+                {
+                    op.HandleOperationCompleted(op.OpCode == OpCode.GetErrorMap && status == ResponseStatus.Success
+                        ? ResponseWithBody(op, Couchbase.UnitTests.Utils.ResourceHelper.ReadResource("kv-error-map.json"))
+                        : AsyncState.BuildErrorResponse(op.Opaque, status));
+                    return default;
+                });
+            var attempt = new KvConnectAttempt(1, TimeProvider.System) { Stage = KvConnectStage.Hello };
+
+            // With every reply a bare Success, the mock SASL mechanism factory gives no mechanism, so the
+            // authentication fails.
+            var initialize = AssertCompleted(
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, attempt, default));
+            await Assert.ThrowsAnyAsync<Exception>(() => initialize);
+
+            Assert.Equal(expected, attempt.Stage.ToString());
+        }
+
+        // NCBC-4454. RFC 0087: HELLO sends the connection's ID exactly as the SDK logs it, with the SDK instance.
+        [Fact]
+        public async Task InitializeConnection_HelloSendsTheConnectionIdAsLogged()
+        {
+            using var clusterNode = MockClusterNode("default");
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ContextId).Returns("00000f0c1a2b3c4d/000000000000a4f2");
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            string helloKey = null;
+            connection
+                .Setup(c => c.SendAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<IOperation>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((ReadOnlyMemory<byte> _, IOperation op, CancellationToken _) =>
+                {
+                    if (op.OpCode == OpCode.Helo)
+                    {
+                        helloKey = op.Key;
+                    }
+
+                    op.HandleOperationCompleted(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.InternalError));
+                    return default;
+                });
+
+            var initialize = AssertCompleted(
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, null, default));
+            await Assert.ThrowsAnyAsync<Exception>(() => initialize);
+
+            Assert.NotNull(helloKey);
+            Assert.Equal("00000f0c1a2b3c4d/000000000000a4f2",
+                System.Text.Json.JsonSerializer.Deserialize<Couchbase.Core.IO.Operations.Hello.HelloKey>(helloKey).Identifier);
+        }
+
+        // NCBC-4454. RFC 0087: in TLS 1.3 the server checks the client certificate after the client's handshake is
+        // done, so a rejection arrives as an alert at the HELLO read. The read loop closes the connection with that
+        // alert, and HELLO itself fails with only a general transport failure. The connect failed line must still be
+        // a TlsFailure at stage hello that gives the alert. Real connection, real HELLO path, real pool.
+        [Fact]
+        public async Task Tls13ClientCertificateRejectedAtHello_IsLoggedAsTlsFailureWithTheAlert()
+        {
+            using var clusterNode = MockClusterNode("default");
+            var stream = new Couchbase.UnitTests.Helpers.FeedStream();
+            // The server answers HELLO with the alert, which the TLS layer reports at the next read.
+            stream.OnWrite = () => stream.FailReads(KvConnectAttemptTests.OpenSslAlert());
+            var local = new System.Net.IPEndPoint(System.Net.IPAddress.Parse("10.0.1.5"), 53170);
+            var remote = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 11207);
+            var factory = new Mock<IConnectionFactory>();
+            factory
+                .Setup(m => m.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<KvConnectAttempt>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort _, KvConnectAttempt attempt, CancellationToken _) =>
+                {
+                    // As the connection factory records a TLS connection whose handshake the client saw finish.
+                    attempt.UsesTls = true;
+                    attempt.TcpConnected(local, 0xA4FD, "00000f0c1a2b3c4d/000000000000a4fd");
+                    attempt.Stage = KvConnectStage.Tls;
+                    return Task.FromResult<IConnection>(new MultiplexingConnection(stream, 8, local, remote,
+                        NullLogger<MultiplexingConnection>.Instance, connectionId: 0xA4FD));
+                });
+            var logger = new Couchbase.UnitTests.Helpers.ListLogger<IConnectionPool>();
+            using var pool = new SingleConnectionPool(clusterNode.ConnectionInitializer, factory.Object, logger,
+                "default");
+
+            // The receive loop runs on its own, so this waits on real work: the backstop only stops a hang.
+            var error = await Record.ExceptionAsync(() => pool.InitializeAsync().WaitAsync(Deadline));
+
+            Assert.NotNull(error);
+            Assert.IsNotType<System.TimeoutException>(error);
+            var entry = Assert.Single(logger.Entries, e => e.Message.StartsWith("Failed to connect"));
+            Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+            Assert.EndsWith("at stage hello: TlsFailure (error:0A000418:SSL routines::tlsv1 alert unknown ca)",
+                entry.Message);
+        }
+
+        private static SlicedMemoryOwner<byte> ResponseWithBody(IOperation op, string body)
+        {
+            var bodyBytes = System.Text.Encoding.UTF8.GetBytes(body);
+            var response = System.Buffers.MemoryPool<byte>.Shared.RentAndSlice(HeaderOffsets.HeaderLength + bodyBytes.Length);
+            var span = response.Memory.Span;
+            span.Clear();
+            span[HeaderOffsets.Magic] = (byte) Magic.ClientResponse;
+            span[HeaderOffsets.Opcode] = (byte) op.OpCode;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(span.Slice(HeaderOffsets.BodyLength), (uint) bodyBytes.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(span.Slice(HeaderOffsets.Opaque), op.Opaque);
+            bodyBytes.CopyTo(span.Slice(HeaderOffsets.HeaderLength));
+            return response;
         }
 
         // The server can push a config as soon as HELLO grants it, before the handshake ends.
@@ -89,7 +209,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             // Act
 
             await Assert.ThrowsAsync<ConnectException>(() =>
-                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default)
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, null, default)
                     .WaitAsync(Deadline));
 
             // Assert
@@ -148,7 +268,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 });
 
             await Assert.ThrowsAsync<ConnectException>(() =>
-                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default)
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, null, default)
                     .WaitAsync(Deadline));
 
             Assert.NotNull(requested);
@@ -168,7 +288,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var connection = new Mock<IConnection>();
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
-                .Setup(m => m.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .Setup(m => m.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(connection.Object);
 
             using var pool = new ChannelConnectionPool(clusterNode.ConnectionInitializer, connectionFactory.Object,

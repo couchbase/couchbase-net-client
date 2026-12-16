@@ -20,8 +20,6 @@ namespace Couchbase.Utils
 
         private static readonly string ClientDescription = string.Join(" ", UserAgentSegments.Select(p => p.ToString()));
 
-        internal static readonly ulong InstanceId = SequenceGenerator.GetRandomLong();
-
         public static string GetClientDescription() => ClientDescription;
 
         public static void SetUserAgent(HttpRequestHeaders headers)
@@ -30,12 +28,6 @@ namespace Couchbase.Utils
             {
                 headers.UserAgent.Add(UserAgentSegments[i]);
             }
-        }
-
-        public static string FormatConnectionString(ulong connectionId)
-        {
-            // format as hex padded to 16 spaces
-            return $"{InstanceId:x16}/{connectionId:x16}";
         }
     }
 }

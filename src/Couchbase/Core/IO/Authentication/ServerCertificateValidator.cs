@@ -64,7 +64,7 @@ namespace Couchbase.Core.IO.Authentication
             if (certificate is null || chain is null)
             {
                 _logger.LogInformation("X509 server presented no certificate ({SslPolicyErrors})", sslPolicyErrors);
-                return false;
+                return Reject(sender, $"the server presented no certificate ({sslPolicyErrors})");
             }
 
             var errors = sslPolicyErrors & ~SslPolicyErrors.RemoteCertificateNameMismatch;
@@ -75,7 +75,7 @@ namespace Couchbase.Core.IO.Authentication
                 if (!_ignoreNameMismatch)
                 {
                     LogNameMismatch(sender, certificate);
-                    return false;
+                    return Reject(sender, NameMismatch);
                 }
 
                 _logger.LogDebug("X509 ignoring certificate name mismatch");
@@ -90,17 +90,31 @@ namespace Couchbase.Core.IO.Authentication
             if (errors != SslPolicyErrors.RemoteCertificateChainErrors)
             {
                 _logger.LogInformation("X509 certificate rejected ({SslPolicyErrors})", errors);
-                return false;
+                return Reject(sender, $"the server certificate was rejected ({errors})");
             }
 
             // Windows hides a name mismatch when the chain is also untrusted.
             if (!_ignoreNameMismatch && !MatchesTargetHost(sender, certificate))
             {
                 LogNameMismatch(sender, certificate);
-                return false;
+                return Reject(sender, NameMismatch);
             }
 
-            return ChainsToTrustedCertificate(certificate, chain);
+            if (ChainsToTrustedCertificate(certificate, chain, out var reason))
+            {
+                return true;
+            }
+
+            return Reject(sender, reason);
+        }
+
+        private const string NameMismatch = "the server certificate does not match the target host";
+
+        // Keeps the reason for the connect failed line (RFC 0087), as the TLS library's error does not give it.
+        private static bool Reject(object sender, string reason)
+        {
+            TlsRejection.Record(sender, reason);
+            return false;
         }
 
         private void LogNameMismatch(object sender, X509Certificate certificate)
@@ -148,15 +162,18 @@ namespace Couchbase.Core.IO.Authentication
 #endif
 
 #if !NET5_0_OR_GREATER
-        private bool ChainsToTrustedCertificate(X509Certificate certificate, X509Chain chain)
+        private bool ChainsToTrustedCertificate(X509Certificate certificate, X509Chain chain, out string reason)
         {
             _logger.LogWarning(
                 "X509 certificate is not trusted by the OS. Custom trust anchors need .NET 5 or later, add the CA to the OS trust store instead.");
+            reason = "the server certificate is not trusted by the OS";
             return false;
         }
 #else
-        private bool ChainsToTrustedCertificate(X509Certificate certificate, X509Chain chain)
+        private bool ChainsToTrustedCertificate(X509Certificate certificate, X509Chain chain, out string reason)
         {
+            reason = "";
+
             // Every certificate given to this chain is a copy owned here, so nothing the caller or the
             // runtime holds can be disposed by this method.
             var ownedCertificates = new List<X509Certificate2>();
@@ -196,10 +213,16 @@ namespace Couchbase.Core.IO.Authentication
                     _logger.LogWarning(ex,
                         "X509 certificate {Subject} rejected: the platform could not build its chain against {Count} configured trust anchor(s)",
                         _redactor.SystemData(leaf.Subject), _trustedCertificates.Count);
+                    reason = "the platform could not build the server certificate chain";
                     return false;
                 }
 
                 LogOutcome(isTrusted, leaf, ownChain);
+                if (!isTrusted)
+                {
+                    reason = "the server certificate is not trusted: " + ChainStatusText(ownChain);
+                }
+
                 return isTrusted;
             }
             finally
@@ -223,6 +246,9 @@ namespace Couchbase.Core.IO.Authentication
             return copy;
         }
 
+        private static string ChainStatusText(X509Chain chain) =>
+            string.Join(", ", chain.ChainStatus.Select(s => $"{s.Status}: {s.StatusInformation.Trim()}"));
+
         private void LogOutcome(bool trusted, X509Certificate2 leaf, X509Chain chain)
         {
             if (trusted)
@@ -232,7 +258,7 @@ namespace Couchbase.Core.IO.Authentication
                 return;
             }
 
-            var statuses = string.Join(", ", chain.ChainStatus.Select(s => $"{s.Status}: {s.StatusInformation.Trim()}"));
+            var statuses = ChainStatusText(chain);
             _logger.LogInformation(
                 "X509 certificate {Subject} rejected against {Count} configured trust anchor(s). Chain status: {Status}",
                 _redactor.SystemData(leaf.Subject), _trustedCertificates.Count, statuses);

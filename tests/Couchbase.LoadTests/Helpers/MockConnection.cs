@@ -61,5 +61,15 @@ namespace Couchbase.LoadTests.Helpers
         public void AddTags(IRequestSpan span)
         {
         }
+
+        public void OnReady(KvReadyConnection ready)
+        {
+        }
+
+        public void SetEnding(KvConnectionEnding ending)
+        {
+        }
+
+        public KvConnectionEnding Ending => null;
     }
 }

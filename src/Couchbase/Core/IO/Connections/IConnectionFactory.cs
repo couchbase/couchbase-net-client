@@ -15,9 +15,12 @@ namespace Couchbase.Core.IO.Connections
         /// Creates and connects an <see cref="IConnection"/>.
         /// </summary>
         /// <param name="hostEndpoint">Endpoint to connect.</param>
+        /// <param name="connectAttempt">The KV connect attempt to record the stage, the local address and the
+        /// connection ID on, or null.</param>
         /// <param name="cancellationToken">Cancels the connect. The connection pool uses it for the KV connect deadline.</param>
         /// <returns>The new <see cref="IConnection"/>.</returns>
-        Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint, CancellationToken cancellationToken = default);
+        Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint, KvConnectAttempt? connectAttempt,
+            CancellationToken cancellationToken = default);
     }
 }
 

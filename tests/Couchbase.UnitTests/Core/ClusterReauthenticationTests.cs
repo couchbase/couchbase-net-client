@@ -54,6 +54,33 @@ public class ClusterReauthenticationTests
         mockNode.Verify(n => n.ReauthenticateKvConnectionsAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // NCBC-4454. RFC 0087: an update of the credentials logs one INFO line, with the identity and never the
+    // credential.
+    [Fact]
+    public void Authenticator_LogsOneCredentialsUpdatedLine()
+    {
+        var logger = new Couchbase.UnitTests.Helpers.ListLogger<Cluster>();
+        var options = CreateClusterOptions();
+        options.WithPasswordAuthentication("username", "password");
+        options.WithLogging(new SingleLoggerFactory(logger));
+        using var cluster = CreateClusterWithNodes(options, CreateMockClusterNode(hasKv: true, isDead: false).Object);
+
+        cluster.Authenticator(new PasswordAuthenticator("username", "new-password"));
+
+        var line = Assert.Single(logger.Entries, e => e.Message.StartsWith("Credentials updated"));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Information, line.Level);
+        Assert.Equal("Credentials updated: user [username]", line.Message);
+        Assert.DoesNotContain(logger.Messages, m => m.Contains("new-password"));
+    }
+
+    private sealed class SingleLoggerFactory(Microsoft.Extensions.Logging.ILogger logger)
+        : Microsoft.Extensions.Logging.ILoggerFactory
+    {
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => logger;
+        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider) { }
+        public void Dispose() { }
+    }
+
     /// <summary>
     /// PasswordAuthenticator does not trigger re-authentication of existing connections.
     /// Password credentials are only used for new KV connections, existing connections continue

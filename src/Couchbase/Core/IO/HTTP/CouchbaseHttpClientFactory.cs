@@ -79,6 +79,9 @@ namespace Couchbase.Core.IO.HTTP
         public HttpMessageHandler Handler => _sharedHandler;
 
         /// <inheritdoc />
+        public SdkInstanceId InstanceId => _context.InstanceId;
+
+        /// <inheritdoc />
         public HttpClient Create()
         {
             var authenticator = _context.ClusterOptions.GetEffectiveAuthenticator();
