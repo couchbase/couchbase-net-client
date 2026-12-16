@@ -590,7 +590,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             var forward = Assert.IsType<VBucketKeyMapper>(bucket.KeyMapper).GetVBucketsForwards();
             Assert.NotEmpty(forward);
-            Assert.Equal([1], forward.Values.Select(v => ((VBucket)v).Replicas.Length).Distinct());
+            Assert.Equal([1], forward.Select(v => ((VBucket)v).Replicas.Length).Distinct());
         }
 
         // Bug 19, NCBC-4425
