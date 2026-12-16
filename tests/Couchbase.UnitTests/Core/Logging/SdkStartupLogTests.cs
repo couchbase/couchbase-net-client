@@ -40,7 +40,7 @@ namespace Couchbase.UnitTests.Core.Logging
             var line = Assert.Single(StartupLines(loggerFactory));
             Assert.StartsWith($"SDK started: {SdkStartupLog.SdkVersion}, ", line);
             Assert.Contains($", {SdkStartupLog.Platform()}, ", line);
-            Assert.Matches("(server|workstation) GC(, memory limit [0-9]+MB)?, [0-9]+ CPUs", line);
+            Assert.Matches("(server|workstation) GC(, GC memory limit [0-9]+MB)?, [0-9]+ CPUs", line);
             Assert.Contains($"{Environment.ProcessorCount} CPUs", line);
             Assert.Contains($"instance {cluster.Context.InstanceId.Text}, ", line);
             Assert.Contains($", {connectionString}, 1 Cluster open for this connection string", line);
@@ -59,6 +59,10 @@ namespace Couchbase.UnitTests.Core.Logging
             var line = Assert.Single(StartupLines(loggerFactory));
             Assert.StartsWith($"SDK started: {SdkStartupLog.SdkVersion}, ", line);
             Assert.EndsWith("config unknown", line);
+            var cause = Assert.Single(loggerFactory.Entries,
+                e => e.Message == "The SDK could not read a fact for its startup line.");
+            Assert.Equal(LogLevel.Debug, cause.Level);
+            Assert.IsType<NullReferenceException>(cause.Exception);
         }
 
         // RFC 0087: the instance ID is written as in the HELLO connection ID, so one search finds it in both logs.

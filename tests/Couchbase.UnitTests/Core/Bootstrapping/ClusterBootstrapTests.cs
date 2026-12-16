@@ -351,6 +351,35 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Equal(warnings, loggerFactory.Entries.Count(e => e.Message.StartsWith("TLS is ")));
         }
 
+        // NCBC-4460. The first lookup finds no record, so the first lookup that finds records gives the warning.
+        [Fact]
+        public async Task Bootstrap_RecordNameOfTheOtherService_WarnsWhenALaterLookupFindsRecords()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            var lookups = 0;
+            var dnsResolver = new Mock<IDnsResolver>();
+            dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => ++lookups == 1 ? [] : [new HostEndpoint("node1.example.com", 11210)]);
+            var nodeFactory = new Mock<IClusterNodeFactory>();
+            nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("No node in this test."));
+            var options = new ClusterOptions().WithConnectionString("couchbases://_couchbase._tcp.cb.example.com")
+                .WithPasswordAuthentication("username", "password")
+                .WithLogging(loggerFactory);
+            options.AddClusterService(dnsResolver.Object);
+            options.AddClusterService(nodeFactory.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+            Assert.DoesNotContain(loggerFactory.Entries, e => e.Message.StartsWith("TLS is "));
+
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            Assert.Equal(3, lookups);
+            Assert.Single(loggerFactory.Entries, e => e.Message.StartsWith("TLS is "));
+        }
+
         // The selector picked external before this bootstrap, and the config of the first seed has no node with an
         // external address. The bootstrap fails that seed and goes on to the next one.
         [Fact]
