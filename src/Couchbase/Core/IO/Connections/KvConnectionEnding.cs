@@ -16,10 +16,11 @@ namespace Couchbase.Core.IO.Connections
     /// </summary>
     internal sealed class KvConnectionEnding
     {
-        private KvConnectionEnding(bool isUnexpected, string reason)
+        private KvConnectionEnding(bool isUnexpected, string reason, Exception? cause = null)
         {
             IsUnexpected = isUnexpected;
             Reason = reason;
+            Cause = cause;
         }
 
         /// <summary>
@@ -32,6 +33,15 @@ namespace Couchbase.Core.IO.Connections
         /// that the server closed it.
         /// </summary>
         public string Reason { get; }
+
+        /// <summary>
+        /// The error that ended the connection, else null.
+        /// </summary>
+        /// <remarks>
+        /// A connect attempt that fails because its connection ended reads it: the request in flight gets only a
+        /// general transport failure, but this error can say why, for example a TLS 1.3 alert (RFC 0087).
+        /// </remarks>
+        public Exception? Cause { get; }
 
         /// <summary>
         /// A close with no more specific reason.
@@ -65,7 +75,7 @@ namespace Couchbase.Core.IO.Connections
             var text = error is IOException { InnerException: SocketException socketError }
                 ? socketError.Message
                 : error.Message;
-            return Unexpected(context is null ? text : $"{context}: {text}");
+            return new KvConnectionEnding(true, context is null ? text : $"{context}: {text}", error);
         }
     }
 

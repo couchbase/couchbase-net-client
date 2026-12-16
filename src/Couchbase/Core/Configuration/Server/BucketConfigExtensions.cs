@@ -106,21 +106,36 @@ namespace Couchbase.Core.Configuration.Server
             return endpoints;
         }
 
+        /// <summary>
+        /// The nodes of the bucket, each with its address on the network of the config.
+        /// </summary>
+        /// <remarks>
+        /// A node with no address on that network gets no adapter. The skip comes after nodes and nodesExt are paired
+        /// by index, so the other nodes keep their pairs.
+        /// </remarks>
         public static List<NodeAdapter> GetNodes(this BucketConfig bucketConfig)
         {
-            var nodeAdapters = new List<NodeAdapter>();
             var nodes = bucketConfig.Nodes;
             var nodesExt = bucketConfig.NodesExt;
 
             var nodesCount = nodes?.Count;
             var nodesExtCount = nodesExt?.Count;
+            var nodeAdapters = new List<NodeAdapter>(Math.Max(nodesCount ?? 0, nodesExtCount ?? 0));
 
-            if (nodesExt == null)
-                nodeAdapters.AddRange(nodes?.Select(t => new NodeAdapter(t, null, bucketConfig)) ?? Enumerable.Empty<NodeAdapter>());
+            if (nodesExt == null || nodesExt.Count < nodes?.Count)
+            {
+                foreach (var node in nodes ?? [])
+                {
+                    AddIfResolved(nodeAdapters, node, null, bucketConfig, NodeAdapterKv.Default);
+                }
+            }
             else if (nodes?.Count == nodesExt.Count)
-                nodeAdapters.AddRange(nodes!.Select((t, i) => new NodeAdapter(t, nodesExt[i], bucketConfig)));
-            else if (nodesExt.Count < nodes?.Count)
-                nodeAdapters.AddRange(nodes!.Select(t => new NodeAdapter(t, null, bucketConfig)));
+            {
+                for (var i = 0; i < nodesExt.Count; i++)
+                {
+                    AddIfResolved(nodeAdapters, nodes![i], nodesExt[i], bucketConfig, NodeAdapterKv.Default);
+                }
+            }
             else if (nodesExt.Count > nodes?.Count && nodes?.Count > 0)
             {
                 // RFC 48: only the nodesExt entries that pair by index with nodes host the bucket. The server lists
@@ -130,13 +145,23 @@ namespace Couchbase.Core.Configuration.Server
                 // shared host every entry matches.
                 for (var i = 0; i < nodesExt.Count; i++)
                 {
-                    nodeAdapters.Add(i < nodes.Count
-                        ? new NodeAdapter(nodes[i], nodesExt[i], bucketConfig)
-                        : new NodeAdapter(null, nodesExt[i], bucketConfig, NodeAdapterKv.Drop));
+                    if (i < nodes.Count)
+                    {
+                        AddIfResolved(nodeAdapters, nodes![i], nodesExt[i], bucketConfig, NodeAdapterKv.Default);
+                    }
+                    else
+                    {
+                        AddIfResolved(nodeAdapters, null, nodesExt[i], bucketConfig, NodeAdapterKv.Drop);
+                    }
                 }
             }
             else
-                nodeAdapters.AddRange(nodesExt.Select((t, i) => new NodeAdapter(null, nodesExt[i], bucketConfig)));
+            {
+                foreach (var nodeExt in nodesExt)
+                {
+                    AddIfResolved(nodeAdapters, null, nodeExt, bucketConfig, NodeAdapterKv.Default);
+                }
+            }
 
             if (nodeAdapters.Count == 0)
             {
@@ -156,6 +181,7 @@ namespace Couchbase.Core.Configuration.Server
         /// <see cref="GetNodes"/> gives the nodes of the bucket. It keeps such an entry for its other services, with no
         /// KV (NCBC-2422).
         /// A config with no nodesExt gives the <see cref="GetNodes"/> list.
+        /// A node with no address on the network of the config gets no adapter.
         /// </remarks>
         public static List<NodeAdapter> GetClusterNodes(this BucketConfig bucketConfig)
         {
@@ -169,14 +195,23 @@ namespace Couchbase.Core.Configuration.Server
             var nodeAdapters = new List<NodeAdapter>(nodesExt.Count);
             for (var i = 0; i < nodesExt.Count; i++)
             {
-                var ext = nodesExt[i];
                 // The same index pairing as GetNodes (RFC 48), as the adapter reads the host of the node when
                 // nodesExt has none.
                 var node = i < (nodes?.Count ?? 0) ? nodes![i] : null;
-                nodeAdapters.Add(new NodeAdapter(node, ext, bucketConfig, NodeAdapterKv.Keep));
+                AddIfResolved(nodeAdapters, node, nodesExt[i], bucketConfig, NodeAdapterKv.Keep);
             }
 
             return nodeAdapters;
+        }
+
+        // The network selector logs a node with no address once per config version, so the skip here is silent.
+        private static void AddIfResolved(List<NodeAdapter> nodeAdapters, Node? node, NodesExt? nodeExt,
+            BucketConfig bucketConfig, NodeAdapterKv kv)
+        {
+            if (NodeAdapter.TryCreate(node, nodeExt, bucketConfig, kv, out var nodeAdapter))
+            {
+                nodeAdapters.Add(nodeAdapter);
+            }
         }
 
         public static ClusterCapabilities GetClusterCapabilities(this BucketConfig config)

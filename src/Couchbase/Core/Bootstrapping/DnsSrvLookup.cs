@@ -84,6 +84,13 @@ namespace Couchbase.Core.Bootstrapping
             || host.StartsWith(TlsServicePrefix, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
+        /// True when the host is the record name of the other service: the TLS record with no TLS, or the plain record
+        /// with TLS. The ports in its records then do not fit the connections of the SDK.
+        /// </summary>
+        internal static bool IsRecordNameOfOtherService(string host, bool usesTls) =>
+            host.StartsWith(usesTls ? DefaultServicePrefix : TlsServicePrefix, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// True for a Capella host name, which always uses DNS SRV.
         /// </summary>
         internal static bool IsCapellaHost(string host) =>
@@ -114,7 +121,8 @@ namespace Couchbase.Core.Bootstrapping
                     : new DnsSrvLookupResult(DnsSrvOutcome.NoRecord, recordName, targets,
                         "the DNS resolver returned no records", stopwatch.Elapsed);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (Exception e) when (e is OperationCanceledException or TimeoutException
+                                      && !cancellationToken.IsCancellationRequested)
             {
                 return new DnsSrvLookupResult(DnsSrvOutcome.Timeout, recordName, Array.Empty<HostEndpoint>(), null,
                     stopwatch.Elapsed);

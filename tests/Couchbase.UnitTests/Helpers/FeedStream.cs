@@ -38,6 +38,12 @@ namespace Couchbase.UnitTests.Helpers
         /// </summary>
         public Exception WriteError { get; set; }
 
+        /// <summary>
+        /// When set, called at each write, before the write throws <see cref="WriteError"/>. A test can make the
+        /// server's reply to a request depend on the request being sent.
+        /// </summary>
+        public Action OnWrite { get; set; }
+
         private volatile Exception _readError;
 
         public override async Task<int> ReadAsync(byte[] buffer, int offset, int count,
@@ -109,6 +115,7 @@ namespace Couchbase.UnitTests.Helpers
         public override void SetLength(long value) { }
         public override void Write(byte[] buffer, int offset, int count)
         {
+            OnWrite?.Invoke();
             if (WriteError is { } error)
             {
                 throw error;

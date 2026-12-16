@@ -92,6 +92,20 @@ namespace Couchbase.Core.Bootstrapping
             }
         }
 
+        /// <summary>
+        /// Warns when the connection string gives the record name of the other service, so the records found have ports
+        /// that do not fit the TLS setting. The SDK uses the records as they are.
+        /// </summary>
+        public static void WarnIfOtherService(ILogger logger, IRedactor redactor, string host,
+            DnsSrvLookupResult result, bool usesTls)
+        {
+            if (result.Outcome == DnsSrvOutcome.Found && DnsSrvLookup.IsRecordNameOfOtherService(host, usesTls))
+            {
+                LogOtherService(logger, usesTls ? "enabled" : "disabled", redactor.SystemData(host),
+                    usesTls ? "without TLS" : "with TLS");
+            }
+        }
+
         internal static string OutcomeText(DnsSrvOutcome outcome) => outcome switch
         {
             DnsSrvOutcome.Found => "FOUND",
@@ -158,6 +172,10 @@ namespace Couchbase.Core.Bootstrapping
             "Treating {Host} as a regular hostname, as its DNS SRV lookup gave no answer ({Record}, {Outcome}, {Took})")]
         private static partial void LogNoAnswer(ILogger logger, object? host, object? record, string outcome,
             string took);
+
+        [LoggerMessage(LogLevel.Warning,
+            "TLS is {Tls}, but the connection string gives the DNS SRV record name {Record}, whose ports are for connections {Ports}, so bootstrap will likely fail. Give the hostname without the _couchbase._tcp. or _couchbases._tcp. prefix.")]
+        private static partial void LogOtherService(ILogger logger, string tls, object? record, string ports);
 
         [LoggerMessage(LogLevel.Warning,
             "DNS SRV {Kind} for {Host} ({Record}): {Outcome} after {Took}, {Next}. {Evidence}")]

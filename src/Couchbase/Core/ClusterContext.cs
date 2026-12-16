@@ -135,6 +135,9 @@ namespace Couchbase.Core
             }
 
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
+            NetworkSelector = new NetworkSelector(options,
+                ServiceProvider.GetRequiredService<ILogger<NetworkSelector>>(), _redactor);
+
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
             var clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
 
@@ -148,14 +151,14 @@ namespace Couchbase.Core
             _clusterBootstrap = new ClusterBootstrap(options, _lifetime,
                 () => ServiceProvider.GetRequiredService<IDnsResolver>(), clusterNodeFactory, Topology,
                 GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
-                ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
+                NetworkSelector, ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
             var timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             var openBuckets = new OpenBucketsView(Buckets);
             var httpClusterMap = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>().Create(this);
             _bucketOpener = new BucketOpener(options, _lifetime, openBuckets, RegisterBucket,
                 UpdateAppTelemetryConfig, Topology, clusterNodeFactory,
-                () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, timeProvider,
-                ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
+                () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, NetworkSelector,
+                timeProvider, ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
             Rebootstrapper = new Rebootstrapper(options, _lifetime, openBuckets, UpdateAppTelemetryConfig, Topology,
                 _clusterBootstrap, clusterNodeFactory, timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(), _redactor);
@@ -172,6 +175,11 @@ namespace Couchbase.Core
         /// The cluster config and the cluster nodes.
         /// </summary>
         internal ClusterTopology Topology { get; }
+
+        /// <summary>
+        /// Picks the network of the cluster and gives the network that each config is mapped on.
+        /// </summary>
+        internal NetworkSelector NetworkSelector { get; }
 
         /// <summary>
         /// Bootstraps again when no node returns a config, and reloads the open buckets.

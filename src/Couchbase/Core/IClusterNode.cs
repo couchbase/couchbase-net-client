@@ -79,6 +79,14 @@ namespace Couchbase.Core
         Task<BucketConfig> GetClusterMap(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Fetches the cluster config, then picks the network of the cluster again on it and maps it on that network.
+        /// A rebootstrap from new DNS SRV records calls this on its seed, as the records can lead to another cluster.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The config. It is never ignored for its network.</returns>
+        Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken);
+
         Task<ResponseStatus> ExecuteOp(IConnection connection, IOperation op, CancellationTokenPair tokenPair = default);
 
         Task<ResponseStatus> SendAsync(IOperation op, CancellationTokenPair tokenPair = default);

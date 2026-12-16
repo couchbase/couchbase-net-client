@@ -175,6 +175,53 @@ public class AppTelemetryLogTests
         handler.Dispose();
     }
 
+    // The application's endpoint can hold a password or a token, which no line may give.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Endpoint_IsLoggedWithoutItsSecrets(bool connects)
+    {
+        var endpoint = new Uri("ws://alice:S3cret@127.0.0.1:1/path?token=T0ken");
+        var loggerFactory = new CapturingLoggerFactory();
+        using var collector = CreateCollector(loggerFactory, options => options.WithAppTelemetryEndpoint(endpoint));
+        WebSocketClientHandler handler = null!;
+        handler = new WebSocketClientHandler(collector, (remote, token) =>
+        {
+            // Gives the ws:// warning. It does not connect.
+            handler.CreateWebSocket(remote, out _).Dispose();
+            if (!connects)
+            {
+                return Task.FromException(new InvalidOperationException("Connection refused"));
+            }
+
+            handler.OnConnected(remote);
+            return Task.Delay(Timeout.Infinite, token);
+        }, new FakeTimeProvider());
+        using var cts = new CancellationTokenSource();
+        handler.UpdateRemotes(new[] { endpoint });
+
+        var loop = handler.StartAsync(cts.Token);
+        cts.Cancel();
+        await loop.WaitAsync(Deadline);
+
+        var lines = InfoAndAbove(loggerFactory);
+        Assert.Equal(connects ? 3 : 2, lines.Count);
+        Assert.All(lines, line => Assert.Contains("ws://127.0.0.1:1/path", line));
+        Assert.DoesNotContain(loggerFactory.Entries, e =>
+            e.Message.Contains("alice") || e.Message.Contains("S3cret") || e.Message.Contains("T0ken"));
+        handler.Dispose();
+    }
+
+    [Theory]
+    [InlineData("ws://10.0.0.12:8091/_appTelemetry", "ws://10.0.0.12:8091/_appTelemetry")]
+    [InlineData("wss://user:pass@host.example.com/a?token=x#y", "wss://host.example.com/a")]
+    [InlineData("user:pass@host.example.com/a", "(not a ws:// or wss:// URI)")]
+    [InlineData("/pass", "(not a ws:// or wss:// URI)")]
+    [InlineData(null, null)]
+    public void EndpointText_LeavesOutTheSecrets(string? endpoint, string? expected) =>
+        Assert.Equal(expected, AppTelemetryEndpointText.For(
+            endpoint is null ? null : new Uri(endpoint, UriKind.RelativeOrAbsolute)));
+
     [Fact]
     public async Task Endpoint_IsRedactedAsSystemData()
     {
