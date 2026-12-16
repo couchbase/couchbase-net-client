@@ -643,6 +643,100 @@ namespace Couchbase.UnitTests.Core.Retry
             }
         }
 
+        #region Attempt token
+
+        private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+        private static QueryRequest IdempotentQueryRequest(TimeSpan timeout, CancellationToken token = default) =>
+            new()
+            {
+                Options = new QueryOptions().Readonly(true),
+                Statement = "SELECT 1",
+                Timeout = timeout,
+                Token = token
+            };
+
+        private static async Task<IQueryResult<dynamic>> HangUntilCancelled(CancellationToken token)
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException("Not reached.");
+        }
+
+        [Fact]
+        public async Task RetryAsync_AttemptToken_EndsAtRequestTimeout()
+        {
+            var retryOrchestrator = CreateRetryOrchestrator(out var timeProvider);
+            var request = IdempotentQueryRequest(TimeSpan.FromSeconds(10));
+            var attemptToken = default(CancellationToken);
+
+            var retry = retryOrchestrator.RetryAsync(token =>
+            {
+                attemptToken = token;
+                return HangUntilCancelled(token);
+            }, request);
+
+            timeProvider.Advance(TimeSpan.FromSeconds(9));
+            Assert.False(attemptToken.IsCancellationRequested);
+
+            timeProvider.Advance(TimeSpan.FromSeconds(1));
+            Assert.True(attemptToken.IsCancellationRequested);
+            await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => retry.WaitAsync(Deadline));
+        }
+
+        [Fact]
+        public async Task RetryAsync_AttemptToken_EndsWhenCallerTokenIsCancelled()
+        {
+            var retryOrchestrator = CreateRetryOrchestrator(out _);
+            using var caller = new CancellationTokenSource();
+            var request = IdempotentQueryRequest(TimeSpan.FromSeconds(10), caller.Token);
+            var attemptToken = default(CancellationToken);
+
+            var retry = retryOrchestrator.RetryAsync(token =>
+            {
+                attemptToken = token;
+                return HangUntilCancelled(token);
+            }, request);
+
+            Assert.False(attemptToken.IsCancellationRequested);
+            caller.Cancel();
+
+            Assert.True(attemptToken.IsCancellationRequested);
+            await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => retry.WaitAsync(Deadline));
+        }
+
+        [Fact]
+        public async Task RetryAsync_AttemptToken_IsTheSameOnEachAttempt()
+        {
+            var retryOrchestrator = CreateRetryOrchestrator(out var timeProvider);
+            var request = IdempotentQueryRequest(TimeSpan.FromSeconds(10));
+            var tokens = new List<CancellationToken>();
+            var retriable = new Mock<IQueryResult<dynamic>>();
+            retriable.SetupGet(r => r.RetryReason).Returns(RetryReason.ServiceNotAvailable);
+
+            var retry = retryOrchestrator.RetryAsync(token =>
+            {
+                tokens.Add(token);
+                if (tokens.Count == 1)
+                {
+                    // The first attempt fails after 6 s, so a new full timeout would end at 16 s.
+                    timeProvider.Advance(TimeSpan.FromSeconds(6));
+                    return Task.FromResult(retriable.Object);
+                }
+
+                return HangUntilCancelled(token);
+            }, request);
+
+            Assert.Equal(2, tokens.Count);
+            Assert.Equal(tokens[0], tokens[1]);
+
+            // The retry delay also moves the clock, so advance to the deadline itself.
+            var remaining = TimeSpan.FromSeconds(10) - (timeProvider.GetUtcNow() - timeProvider.Start);
+            timeProvider.Advance(remaining);
+            await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => retry.WaitAsync(Deadline));
+        }
+
+        #endregion
+
         private static async Task<Exception> AssertThrowsIfExpectedAsync(Type exceptionType, Func<Task> action)
         {
             if (exceptionType != null)

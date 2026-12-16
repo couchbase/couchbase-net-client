@@ -33,7 +33,17 @@ namespace Couchbase.Core.Retry
         /// </summary>
         internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = timeProvider.Delay;
 
-        public async Task<T> RetryAsync<T>(Func<Task<T>> send, IRequest request) where T : IServiceResult
+        public Task<T> RetryAsync<T>(Func<Task<T>> send, IRequest request) where T : IServiceResult =>
+            RetryAsync(static (s, _) => s(), send, request);
+
+        public Task<T> RetryAsync<T>(Func<CancellationToken, Task<T>> send, IRequest request)
+            where T : IServiceResult =>
+            RetryAsync(static (s, token) => s(token), send, request);
+
+        // The token passed to send ends at the request deadline or when the caller cancels, and every
+        // attempt gets the same token, so a retry does not get a new full timeout.
+        private async Task<T> RetryAsync<TState, T>(Func<TState, CancellationToken, Task<T>> send, TState state,
+            IRequest request) where T : IServiceResult
         {
             using var ctsp = CancellationTokenPairSourcePool.Shared.Rent(timeProvider, request.Timeout, request.Token);
             var token = ctsp.Token;
@@ -60,7 +70,7 @@ namespace Couchbase.Core.Retry
 
                     try
                     {
-                        var result = await send().ConfigureAwait(false);
+                        var result = await send(state, token).ConfigureAwait(false);
                         var reason = result.RetryReason;
                         if (reason == RetryReason.NoRetry) return result;
 

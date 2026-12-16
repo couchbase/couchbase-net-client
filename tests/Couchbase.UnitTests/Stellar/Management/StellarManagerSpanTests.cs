@@ -216,6 +216,9 @@ public class StellarManagerSpanTests
             return Task.FromResult(Activator.CreateInstance<T>());
         }
 
+        public Task<T> RetryAsync<T>(Func<CancellationToken, Task<T>> send, IRequest request)
+            where T : IServiceResult => RetryAsync(() => send(request.Token), request);
+
         public Task<ResponseStatus> RetryAsync(BucketBase bucket, IOperation operation,
             CancellationTokenPair tokenPair = default) => throw new NotSupportedException();
     }

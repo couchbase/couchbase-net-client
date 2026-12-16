@@ -6,6 +6,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Diagnostics.Metrics;
@@ -64,8 +65,13 @@ namespace Couchbase.Analytics
             Justification = "This type may not be constructed without encountering a warning.")]
         [UnconditionalSuppressMessage("AOT", "IL3051",
             Justification = "This type may not be constructed without encountering a warning.")]
-        public async Task<IAnalyticsResult<T>> QueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request = null)
+        public async Task<IAnalyticsResult<T>> QueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request = null,
+            CancellationToken attemptToken = default)
         {
+            using var deadline = CreateDeadline(attemptToken,
+                options.TimeoutValue ?? ClusterOptions.Default.AnalyticsTimeout, options.Token);
+            attemptToken = deadline.FallbackToToken(attemptToken);
+
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.AnalyticsQuery, options)
                 .WithOperationId(options)
                 .WithLocalAddress();
@@ -105,11 +111,11 @@ namespace Couchbase.Analytics
 
                     encodingSpan.Dispose();
                     using var dispatchSpan = rootSpan.DispatchSpan(options);
-                    var httpClient = CreateHttpClient(options.TimeoutValue);
+                    var httpClient = CreateHttpClient(Timeout.InfiniteTimeSpan);
                     try
                     {
                         requestStopwatch.Restart();
-                        var response = await httpClient.SendAsync(httpRequestMessage, HttpClientFactory.DefaultCompletionOption, options.Token)
+                        var response = await httpClient.SendAsync(httpRequestMessage, HttpClientFactory.DefaultCompletionOption, attemptToken)
                             .ConfigureAwait(false);
                         operationElapsed = requestStopwatch.Elapsed;
 
@@ -123,7 +129,7 @@ namespace Couchbase.Analytics
 
                         dispatchSpan.Dispose();
 
-                        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                        var stream = await response.Content.ReadAsStreamAsync(attemptToken).ConfigureAwait(false);
 
                         if (_typeSerializer is IStreamingTypeDeserializer streamingTypeDeserializer)
                         {
@@ -140,7 +146,7 @@ namespace Couchbase.Analytics
                             };
                         }
 
-                        await result.InitializeAsync(options.Token).ConfigureAwait(false);
+                        await result.InitializeAsync(attemptToken).ConfigureAwait(false);
 
                         if (response.StatusCode != HttpStatusCode.OK)
                         {

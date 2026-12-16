@@ -67,6 +67,10 @@ internal partial class StellarRetryHandler : IRetryOrchestrator
     /// </summary>
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; }
 
+    public Task<T> RetryAsync<T>(Func<CancellationToken, Task<T>> send, IRequest request)
+        where T : IServiceResult =>
+        RetryAsync(() => send(request.Token), request);
+
     public async Task<T> RetryAsync<T>(Func<Task<T>> send, IRequest request) where T : IServiceResult
     {
         var backoff = ControlledBackoff.Create(_timeProvider);

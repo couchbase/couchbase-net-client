@@ -146,7 +146,7 @@ namespace Couchbase.Search
                 using var content = new StringContent(searchBody, Encoding.UTF8, MediaType.Json);
                 encodingSpan.Dispose();
                 using var dispatchSpan = rootSpan.DispatchSpan(ftsSearchRequest!);
-                using var httpClient = CreateHttpClient();
+                using var httpClient = CreateHttpClient(Timeout.InfiniteTimeSpan);
                 var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, uriBuilder.Uri)
                 {
                     Content = content

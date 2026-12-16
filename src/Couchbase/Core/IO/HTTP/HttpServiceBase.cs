@@ -1,6 +1,8 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
@@ -40,6 +42,21 @@ namespace Couchbase.Core.IO.HTTP
         /// Gets the connection identifier for this HTTP service instance.
         /// </summary>
         public ulong ConnectionId { get; } = SequenceGenerator.GetRandomLong();
+
+        /// <summary>
+        /// Clock for the deadline that <see cref="CreateDeadline"/> makes. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
+        /// <summary>
+        /// Makes the deadline for a call that has no attempt token. The source ends at the timeout or
+        /// when the caller's token is cancelled. Returns null when an attempt token is set.
+        /// </summary>
+        protected CancellationTokenSource? CreateDeadline(CancellationToken attemptToken, TimeSpan timeout,
+            CancellationToken callerToken) =>
+            // The retry logic always passes a token that can be cancelled, so a token that cannot means
+            // the caller has no retry logic, such as an index manager.
+            attemptToken.CanBeCanceled ? null : TimeProvider.CreateCancellationTokenPairSource(timeout, callerToken);
 
         /// <summary>
         /// The clusterOptions context for this instance.
