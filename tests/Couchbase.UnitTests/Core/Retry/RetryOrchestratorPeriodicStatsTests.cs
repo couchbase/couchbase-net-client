@@ -70,6 +70,52 @@ public class RetryOrchestratorPeriodicStatsTests
         Assert.Equal("ValueToolarge", errors.Keys.Single());
     }
 
+    // The SDK handles these failures, and the application does not see them.
+    [Theory]
+    [InlineData(true, (byte) OpCode.Set)]
+    [InlineData(false, (byte) OpCode.GetCidByName)]
+    public async Task FailureTheApplicationDoesNotSee_IsNotAnError(bool hidden, byte opCode)
+    {
+        var (orchestrator, collector, clock) = Create();
+        OperationBase op = opCode == (byte) OpCode.Set
+            ? new Set<dynamic>("fake", "key") { IsErrorHidden = hidden }
+            : new Couchbase.Core.IO.Operations.Collections.GetCid();
+        op.RetryStrategy = new BestEffortRetryStrategy();
+        var bucket = CreateBucket(orchestrator, op, () => ResponseStatus.ValueTooLarge);
+
+        using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
+        await Assert.ThrowsAsync<ValueToolargeException>(() =>
+            orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair));
+
+        Assert.Empty(collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Errors);
+    }
+
+    // Both retry paths of the HTTP services: a reason that always retries, and one that the strategy decides.
+    [Theory]
+    [InlineData(RetryReason.ViewsNoActivePartition)]
+    [InlineData(RetryReason.QueryPreparedStatementFailure)]
+    public async Task HttpRetry_IsCountedOnce(RetryReason reason)
+    {
+        var (orchestrator, collector, _) = Create();
+        var request = new Couchbase.Core.Retry.Query.QueryRequest
+        {
+            Options = new Couchbase.Query.QueryOptions().Readonly(true),
+            Statement = "SELECT 1",
+            Timeout = TimeSpan.FromSeconds(10),
+            RetryStrategy = new BestEffortRetryStrategy(),
+        };
+        var reasons = new System.Collections.Generic.Queue<RetryReason>(new[] { reason, RetryReason.NoRetry });
+
+        await orchestrator.RetryAsync(() =>
+        {
+            var next = reasons.Dequeue();
+            return Task.FromResult(Mock.Of<IServiceResult>(r => r.RetryReason == next));
+        }, request);
+
+        var retry = Assert.Single(collector.Collect().Retries);
+        Assert.Equal((reason, 1L), (retry.Key, retry.Value));
+    }
+
     // RFC 0087 net line: the in-flight peak shows how many requests wait on a retry backoff.
     [Fact]
     public async Task RetryBackoff_IsCountedWhileItWaits()

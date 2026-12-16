@@ -95,6 +95,22 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Equal(1, Assert.Single(kv.ConnectFailures, f => f.Key == expected).Value);
         }
 
+        // The count has the category of the log line, also when the error that ended the connection gives it.
+        [Fact]
+        public async Task Failed_ByTheConnectionsOwnError_IsCountedAsLogged()
+        {
+            _connection.SetupGet(c => c.Ending).Returns(KvConnectionEnding.Error(new IOException("decrypt failed",
+                new System.Security.Cryptography.CryptographicException("tlsv1 alert unknown ca"))));
+            var pool = Pool(bucket: Bucket, failure: Failure.Hello, onTcpConnected: attempt => attempt.UsesTls = true);
+
+            var initialize = AssertCompleted(pool.InitializeAsync());
+            await Assert.ThrowsAnyAsync<Exception>(() => initialize);
+
+            Assert.Contains("TlsFailure", Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning).Message);
+            Assert.Equal(KvConnectFailureCategory.TlsFailure,
+                Assert.Single(_stats.Collect().Services[0].ConnectFailures).Key);
+        }
+
         [Fact]
         public async Task CallerCancels_IsNotCountedInThePeriodicStats()
         {

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -89,6 +90,32 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
         Assert.Equal(DateTimeOffset.Parse("2026-12-15T" + expected + "Z"), boundary);
     }
 
+    // The timers live as long as the cluster, so they must not keep the ExecutionContext of the code that made it.
+    [Fact]
+    public void Timers_DoNotCaptureTheExecutionContext()
+    {
+        var clock = new FlowRecordingTimeProvider();
+        var options = new PeriodicStatsOptions();
+        using var reporter = new PeriodicStatsReporter(new PeriodicStatsCollector(clock), options, "instance", clock,
+            new FakeSampler(), () => 0, new ListLogger<PeriodicStatsReporter>());
+
+        reporter.Start();
+
+        Assert.Equal([true, true], clock.FlowSuppressed);
+        Assert.False(ExecutionContext.IsFlowSuppressed());
+    }
+
+    private sealed class FlowRecordingTimeProvider : FakeTimeProvider
+    {
+        public List<bool> FlowSuppressed { get; } = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            FlowSuppressed.Add(ExecutionContext.IsFlowSuppressed());
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+    }
+
     [Fact]
     public void NextBoundary_UnevenSubWindows_StayInsideTheInterval()
     {
@@ -174,7 +201,7 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
         harness.AdvanceTo(At(14, 3, 12));
         for (var i = 0; i < 1500; i++)
         {
-            collector.Kv.RecordAttempt(TimeSpan.FromMilliseconds(0.4), 100, collector);
+            collector.Kv.RecordAttempt(TimeSpan.FromTicks(4000), 100, collector);
         }
 
         collector.Kv.RecordAttempt(TimeSpan.FromMilliseconds(31), 6000, collector);

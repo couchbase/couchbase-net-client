@@ -85,6 +85,9 @@ namespace Couchbase.Core.IO.Operations
 
         public bool PreferReturns { get; internal set; }
 
+        /// <inheritdoc />
+        public bool IsErrorHidden { get; internal set; }
+
         public virtual bool PreserveTtl { get; set; } = false;
 
         /// <inheritdoc />
