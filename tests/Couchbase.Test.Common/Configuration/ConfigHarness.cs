@@ -36,8 +36,9 @@ namespace Couchbase.Test.Common.Configuration
     /// The harness clock drives the config refresher loops and their retry delays, the circuit breakers, and
     /// the timeouts and retry delays of the operations a bucket sends through its retry orchestrator.
     /// Real time drives the operations a node sends itself, which are connection setup, select bucket, the manifest and
-    /// the cluster map fetch. They time out after KvTimeout, except a config refresher fetch, which times out after the
-    /// poll interval kept between 1 s and 5 s. In real mode real time also drives the 75 s cleanup of operations left in
+    /// the cluster map fetch. Each step of connection setup and select bucket times out after KvConnectTimeout. The
+    /// manifest and the cluster map fetch time out after KvTimeout, except a config refresher fetch, which times out after
+    /// the poll interval kept between 1 s and 5 s. In real mode real time also drives the 75 s cleanup of operations left in
     /// flight, the pool scale controller (every 30 s) and the grace a closing connection gives its operations. So a test
     /// that needs a timeout on a hung host runs on <see cref="TimeProvider.System"/> with a small KvTimeout and poll
     /// interval.
