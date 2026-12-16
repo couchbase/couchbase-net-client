@@ -160,7 +160,7 @@ jobs:
           # master. List another branch only while releasing from it, such as a
           # maintenance branch for a patch to an older minor, and add it in a
           # reviewed PR. A listed branch that no longer exists fails every release.
-          RELEASE_BRANCHES: master
+          RELEASE_BRANCHES: master 3.10.x
         run: |
           set -euo pipefail
 
