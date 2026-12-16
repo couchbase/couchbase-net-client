@@ -51,6 +51,8 @@ namespace Couchbase.Core
         private Uri _eventingUri;
         private NodeAdapter _nodesAdapter;
         private readonly object _nodesAdapterLock = new();
+        // The adapter that the service URIs and the KV end points were last built from.
+        private NodeAdapter _builtAdapter;
         private bool _nodesAdapterVersionForgotten;
         private readonly string _cachedToString;
         private readonly ObservableCollection<HostEndpointWithPort> _keyEndPoints = new();
@@ -187,8 +189,18 @@ namespace Couchbase.Core
 
                     _nodesAdapter = value;
                     _nodesAdapterVersionForgotten = false;
-                    BuildServiceUris();
-                    UpdateKeyEndPoints();
+
+                    // Most configs give a node the same addresses, so the URIs and end points are rebuilt only on a change.
+                    if (HasNewAddresses(_builtAdapter, value))
+                    {
+                        BuildServiceUris();
+                        UpdateKeyEndPoints();
+                        _builtAdapter = value;
+                    }
+                    else if (value is not null)
+                    {
+                        RefreshServicePointOptions();
+                    }
                 }
             }
         }
@@ -509,6 +521,42 @@ namespace Couchbase.Core
             ViewsUri = NodesAdapter?.GetViewsUri(_context.ClusterOptions).SetServicePointOptions(_context.ClusterOptions, _logger); //TODO move to IBucket level?
             ManagementUri = NodesAdapter?.GetManagementUri(_context.ClusterOptions).SetServicePointOptions(_context.ClusterOptions, _logger);
             EventingUri = NodesAdapter?.GetEventingUri(_context.ClusterOptions).SetServicePointOptions(_context.ClusterOptions, _logger);
+        }
+
+        /// <summary>
+        /// Whether the next adapter gives other service URIs or KV end points than the adapter they were built from.
+        /// </summary>
+        private static bool HasNewAddresses(NodeAdapter built, NodeAdapter next)
+        {
+            if (built is null || next is null)
+            {
+                return !ReferenceEquals(built, next);
+            }
+
+            return !string.Equals(built.Hostname, next.Hostname, StringComparison.Ordinal)
+                   || built.KeyValue != next.KeyValue || built.KeyValueSsl != next.KeyValueSsl
+                   || built.N1Ql != next.N1Ql || built.N1QlSsl != next.N1QlSsl
+                   || built.Fts != next.Fts || built.FtsSsl != next.FtsSsl
+                   || built.Analytics != next.Analytics || built.AnalyticsSsl != next.AnalyticsSsl
+                   || built.Views != next.Views || built.ViewsSsl != next.ViewsSsl
+                   || built.MgmtApi != next.MgmtApi || built.MgmtApiSsl != next.MgmtApiSsl
+                   || built.Eventing != next.Eventing || built.EventingSsl != next.EventingSsl
+                   || built.IsKvNode != next.IsKvNode;
+        }
+
+        // Kept URIs still get the options, as .NET Framework can drop an idle service point and create a new one
+        // with default options.
+        private void RefreshServicePointOptions()
+        {
+#if !NET5_0_OR_GREATER
+            var options = _context.ClusterOptions;
+            _queryUri.SetServicePointOptions(options, _logger);
+            _searchUri.SetServicePointOptions(options, _logger);
+            _analyticsUri.SetServicePointOptions(options, _logger);
+            _viewsUri.SetServicePointOptions(options, _logger);
+            ManagementUri.SetServicePointOptions(options, _logger);
+            _eventingUri.SetServicePointOptions(options, _logger);
+#endif
         }
 
         /// <summary>
