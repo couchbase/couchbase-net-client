@@ -412,7 +412,7 @@ public class BucketConfigExtensionTests
     public void GetNodes_AlternateNetwork_EntryPastTheEndHasNoKv()
     {
         var config = KvConfig(["10.0.0.1", "10.0.0.2"], nodesList: ["10.0.0.1"]);
-        config.NetworkResolution = NetworkResolution.External;
+        config.ApplyNetwork(NetworkResolution.External);
         foreach (var nodeExt in config.NodesExt)
         {
             nodeExt.AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
@@ -460,6 +460,117 @@ public class BucketConfigExtensionTests
         Assert.Equal([true, true, false], clusterNodes.ConvertAll(node => node.IsKvNode));
         Assert.Equal([11210, 11210, 0], config.NodesExt.ConvertAll(nodeExt => nodeExt.Services.Kv));
         Assert.Equal(copy.NodesExt, config.NodesExt);
+    }
+
+    // NCBC-4421. A node with no address on the network of the config keeps its slot in the server list and gets no
+    // adapter. The skip comes after the pairing by index, so the next node keeps its own nodes entry.
+    [Fact]
+    public void GetNodes_External_NodeWithNoAlternateAddress_KeepsItsSlotAndGetsNoAdapter()
+    {
+        var config = NetworkConfig(NetworkResolution.External, ("10.0.0.1", "ext-a"), ("10.0.0.2", null),
+            ("10.0.0.3", "ext-c"));
+
+        config.ApplyNetwork(NetworkResolution.External);
+        var mapNodes = config.GetNodes();
+
+        Assert.Equal(["ext-a:32210", "10.0.0.2:11210", "ext-c:32210"], config.VBucketServerMap.ServerList);
+        Assert.Equal(["ext-a", "ext-c"], mapNodes.ConvertAll(node => node.Hostname));
+        Assert.Equal(["10.0.0.1", "10.0.0.3"], mapNodes.ConvertAll(node => node.CanonicalHostname));
+        Assert.Equal("http://10.0.0.3:8092/default", mapNodes[1].CouchbaseApiBase);
+        Assert.Equal([true, true], mapNodes.ConvertAll(node => node.IsKvNode));
+    }
+
+    // The old adapter gave such a node its default host, which merged two networks in one node list.
+    [Fact]
+    public void GetClusterNodes_External_NodeWithNoAlternateAddress_GetsNoAdapter()
+    {
+        var config = NetworkConfig(NetworkResolution.External, ("10.0.0.1", "ext-a"), ("10.0.0.2", null));
+        config.ApplyNetwork(NetworkResolution.External);
+
+        var clusterNodes = config.GetClusterNodes();
+
+        var node = Assert.Single(clusterNodes);
+        Assert.Equal("ext-a", node.Hostname);
+        Assert.Equal(32210, node.KeyValue);
+    }
+
+    [Fact]
+    public void GetBootstrapEndpoints_External_HasNoHostForANodeWithNoAlternateAddress()
+    {
+        var config = NetworkConfig(NetworkResolution.External, ("10.0.0.1", "ext-a"), ("10.0.0.2", null),
+            ("10.0.0.3", "ext-c"));
+        config.ApplyNetwork(NetworkResolution.External);
+
+        var endPoints = config.GetBootstrapEndpoints(enableTls: false);
+
+        Assert.Equal([new HostEndpointWithPort("ext-a", 32210), new HostEndpointWithPort("ext-c", 32210)], endPoints);
+    }
+
+    [Fact]
+    public void GetNodes_AlternateAddressWithNoPorts_UsesTheDefaultPortsLikeTheServerList()
+    {
+        var config = NetworkConfig(NetworkResolution.External, ("10.0.0.1", "ext-a"), ("10.0.0.2", "ext-b"));
+        config.NodesExt[1].AlternateAddresses[NetworkResolution.External].Ports = null;
+        config.ApplyNetwork(NetworkResolution.External);
+
+        AssertServerListMatchesAdapters(config);
+        Assert.Equal("ext-b:11210", config.VBucketServerMap.ServerList[1]);
+    }
+
+    [Fact]
+    public void GetNodes_CustomNetwork_AdaptersAndServerListUseTheAlternateAddress()
+    {
+        var config = NetworkConfig("dmz", ("10.0.0.1", "dmz-a"), ("10.0.0.2", "dmz-b"));
+        config.ApplyNetwork("dmz");
+
+        AssertServerListMatchesAdapters(config);
+        Assert.Equal(["dmz-a:32210", "dmz-b:32210"], config.VBucketServerMap.ServerList);
+    }
+
+    // A config holds one network, and the server list and the adapters both read it. A new config is on the default
+    // network until the parser maps it.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(NetworkResolution.Default)]
+    [InlineData(NetworkResolution.External)]
+    public void GetNodes_ServerListAndAdaptersAreOnTheSameNetwork(string network)
+    {
+        var config = NetworkConfig(NetworkResolution.External, ("10.0.0.1", "ext-a"), ("10.0.0.2", "ext-b"));
+        if (network is not null)
+        {
+            config.ApplyNetwork(network);
+        }
+
+        AssertServerListMatchesAdapters(config);
+        Assert.Equal(network ?? NetworkResolution.Default, config.NetworkResolution);
+    }
+
+    private static void AssertServerListMatchesAdapters(BucketConfig config)
+    {
+        Assert.Equal(config.VBucketServerMap.ServerList,
+            config.GetNodes().ConvertAll(node => $"{node.Hostname}:{node.KeyValue}"));
+    }
+
+    /// <summary>
+    /// A bucket config with one KV node per host. A node with an alternate host has it on <paramref name="network"/>,
+    /// with KV port 32210.
+    /// </summary>
+    private static BucketConfig NetworkConfig(string network, params (string Host, string AlternateHost)[] hosts)
+    {
+        var config = KvConfig([.. hosts.Select(h => h.Host)], [.. hosts.Select(h => h.Host)]);
+        for (var i = 0; i < hosts.Length; i++)
+        {
+            if (hosts[i].AlternateHost is { } alternateHost)
+            {
+                config.NodesExt[i].AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [network] = new() { Hostname = alternateHost, Ports = new Services { Mgmt = 32091, Kv = 32210 } }
+                };
+            }
+        }
+
+        config.VBucketServerMap.ServerList = [.. hosts.Select(h => $"{h.Host}:11210")];
+        return config;
     }
 
     private static BucketConfig KvConfig(string[] hosts, string[] nodesList, int[] kvPorts = null)
@@ -1286,6 +1397,45 @@ public class BucketConfigExtensionTests
         }
     }
 
+    // NCBC-4421. nodeB has no address on the external network. The bucket keeps its slot in the server list and has
+    // no node for it, so an operation for one of its vbuckets finds no node and is retried, and it does not go to a
+    // random node. A later config that gives nodeB an external address creates its node.
+    [Fact]
+    public async Task ConfigUpdatedAsync_External_NodeWithNoAddress_HasNoNodeUntilItGetsOne()
+    {
+        var nodeBSlot = new HostEndpointWithPort("nodeB", 11210);
+        var newNodeB = new HostEndpointWithPort("extB2", 11210);
+        var nodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
+        var keyMapperFactory = new VBucketKeyMapperFactory(new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
+        var bucket = CreateBucket(ExternalConfig(rev: 1, nodeAHost: "extA"), keyMapperFactory, nodeFactory);
+        Assert.True(bucket.Nodes.TryGet(new HostEndpointWithPort("extB", 11210), out var oldNodeB));
+
+        var incoming = ExternalConfig(rev: 2, nodeAHost: "extA", nodeBHost: null, activeNode: 1);
+        await bucket.ConfigUpdatedAsync(incoming).WaitAsync(Deadline);
+
+        Assert.Same(incoming, bucket.CurrentConfig);
+        Assert.Equal(["extA:11210", "nodeB:11210"], incoming.VBucketServerMap.ServerList);
+        Assert.True(oldNodeB.IsDead);
+        Assert.Equal([new HostEndpointWithPort("extA", 11210)], bucket.Nodes.Select(node => node.EndPoint));
+        Assert.DoesNotContain(bucket.Context.Nodes, node => node.EndPoint.Equals(nodeBSlot));
+        var keyMapper = Assert.IsType<VBucketKeyMapper>(bucket.KeyMapper);
+        for (short i = 0; i < incoming.VBucketServerMap.VBucketMap.Length; i++)
+        {
+            Assert.Equal(nodeBSlot, keyMapper[i].LocatePrimary());
+        }
+
+        using var op = new Get<object> { Key = "key" };
+        await Assert.ThrowsAsync<NodeNotAvailableException>(() => bucket.SendAsync(op, default)).WaitAsync(Deadline);
+
+        SetupCreateNode(nodeFactory, bucket.Context, newNodeB);
+        var later = ExternalConfig(rev: 3, nodeAHost: "extA", nodeBHost: "extB2", activeNode: 1);
+        await bucket.ConfigUpdatedAsync(later).WaitAsync(Deadline);
+
+        Assert.Same(later, bucket.CurrentConfig);
+        Assert.True(bucket.Nodes.TryGet(newNodeB, out _));
+        Assert.Equal(newNodeB, Assert.IsType<VBucketKeyMapper>(bucket.KeyMapper)[(short)0].LocatePrimary());
+    }
+
     // A recreated cluster behind the same host names starts again at low revisions.
     [Fact]
     public async Task ConfigUpdatedAsync_ClusterConfigAfterRebootstrap_ReplacesViewOfOldCluster()
@@ -1460,14 +1610,18 @@ public class BucketConfigExtensionTests
     /// <summary>
     /// <see cref="CreateConfig"/> on the external network, where nodeA has the external host <paramref name="nodeAHost"/>.
     /// </summary>
-    private static BucketConfig ExternalConfig(ulong rev, string nodeAHost)
+    /// <remarks>
+    /// With <paramref name="nodeBHost"/> null, nodeB has no external address.
+    /// </remarks>
+    private static BucketConfig ExternalConfig(ulong rev, string nodeAHost, string nodeBHost = "extB",
+        short activeNode = 0)
     {
-        var config = CreateConfig(rev, activeNode: 0);
+        var config = CreateConfig(rev, activeNode);
         config.NodesExt[0].AlternateAddresses = ExternalAddress(nodeAHost);
-        config.NodesExt[1].AlternateAddresses = ExternalAddress("extB");
+        config.NodesExt[1].AlternateAddresses = nodeBHost is null ? null : ExternalAddress(nodeBHost);
 
-        // Set as ConfigHandler does. It also moves the vbucket servers to the external hosts.
-        config.NetworkResolution = NetworkResolution.External;
+        // Set as the parser does. It also moves the vbucket servers to the external hosts.
+        config.ApplyNetwork(NetworkResolution.External);
         return config;
     }
 

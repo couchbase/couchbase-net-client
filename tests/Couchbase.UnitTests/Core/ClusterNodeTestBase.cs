@@ -42,12 +42,14 @@ namespace Couchbase.UnitTests.Core
         /// <summary>
         /// A context with no polling that records each config it publishes.
         /// </summary>
-        private protected static ClusterContext CreateContextThatRecordsConfigs(List<BucketConfig> published)
+        private protected static ClusterContext CreateContextThatRecordsConfigs(List<BucketConfig> published,
+            string networkResolution = NetworkResolution.Auto)
         {
             var configHandler = new Mock<IConfigHandler>();
             configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             options.EnableConfigPolling = false;
+            options.NetworkResolution = networkResolution;
             options.AddClusterService(configHandler.Object);
             return new ClusterContext(null, options);
         }

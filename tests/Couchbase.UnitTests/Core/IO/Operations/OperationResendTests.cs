@@ -17,6 +17,7 @@ using Couchbase.Core.Logging;
 using Couchbase.Core.Retry;
 using Couchbase.KeyValue;
 using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.Utils;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -133,7 +134,7 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             op.Read(Owner(Reply(OpCode.Replace, ResponseStatus.VBucketBelongsToAnotherServer, ReplyCas, body: ConfigBody)));
 
             Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, op.Header.Status);
-            Assert.Equal(2ul, op.ReadConfig(transcoder, "10.0.0.5").Rev);
+            Assert.Equal(2ul, op.ReadConfig(transcoder, "10.0.0.5", TestNetworkSelector.Create()).Rev);
             Assert.NotNull(op.LastServerDuration);
         }
 
