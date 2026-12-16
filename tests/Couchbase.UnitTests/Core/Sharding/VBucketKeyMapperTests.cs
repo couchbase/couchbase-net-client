@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
@@ -190,12 +193,208 @@ namespace Couchbase.UnitTests.Core.Sharding
                 new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
 
             var forward = mapper.GetVBucketsForwards();
-            Assert.Equal(vBucketServerMap.VBucketMapForward.Length, forward.Count);
-            foreach (var entry in forward)
+            Assert.Equal(vBucketServerMap.VBucketMapForward.Length, forward.Length);
+            for (var i = 0; i < forward.Length; i++)
             {
-                var chain = vBucketServerMap.VBucketMapForward[entry.Key];
-                Assert.Equal(chain.AsSpan(1).ToArray(), ((VBucket)entry.Value).Replicas);
+                var chain = vBucketServerMap.VBucketMapForward[i];
+                Assert.Equal(chain.AsSpan(1).ToArray(), ((VBucket)forward[i]).Replicas);
             }
+        }
+
+        private const int ServerCount = 3;
+
+        public static TheoryData<int, int> CountsAndReplicas()
+        {
+            var data = new TheoryData<int, int>();
+            // 100 is not a power of two. The mapper accepts it, and the hash never gives an id over the mask.
+            foreach (var count in new[] { 1, 64, 100, 128, 1024 })
+            {
+                for (var replicas = 0; replicas <= 2; replicas++)
+                {
+                    data.Add(count, replicas);
+                }
+            }
+            return data;
+        }
+
+        [Theory]
+        [MemberData(nameof(CountsAndReplicas))]
+        public void EveryId_GivesTheVBucketOfItsChain(int count, int replicas)
+        {
+            var map = Chains(count, replicas, shift: 0);
+            var forwardMap = Chains(count, replicas, shift: 1);
+            var mapper = CreateMapper(map, forwardMap);
+
+            for (short id = 0; id < count; id++)
+            {
+                AssertMatchesChain(id, map[id], mapper[id]);
+
+                Assert.True(mapper.TryGetForwardVBucket(id, out var forward));
+                AssertMatchesChain(id, forwardMap[id], forward);
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(CountsAndReplicas))]
+        public void MapKey_GivesTheVBucketOfTheKeyIndex(int count, int replicas)
+        {
+            var mapper = CreateMapper(Chains(count, replicas, shift: 0));
+            var mask = VBucketMapper.GetMask(count);
+
+            foreach (var key in Keys())
+            {
+                var bytes = Encoding.UTF8.GetBytes(key);
+                var index = mapper.GetIndex(key);
+                Assert.Equal(index, mapper.GetIndex(bytes));
+                Assert.Equal(VBucketMapper.GetVBucketId(key, mask), index);
+
+                var fromString = (VBucket)mapper.MapKey(key);
+                var fromBytes = (VBucket)mapper.MapKey(bytes);
+                Assert.Equal(index, fromString.Index);
+                Assert.Same(mapper[index], fromString);
+                Assert.Same(fromString, fromBytes);
+            }
+        }
+
+        [Fact]
+        public void MapKey_CountNotAPowerOfTwo_GivesOnlyIdsInTheMask()
+        {
+            var mapper = CreateMapper(Chains(3, 0, shift: 0));
+
+            var ids = Keys().Select(key => ((VBucket)mapper.MapKey(key)).Index).Distinct().OrderBy(id => id);
+
+            Assert.Equal(new short[] { 0, 2 }, ids);
+        }
+
+        [Fact]
+        public void TryGetForwardVBucket_NoForwardMap_ReturnsFalse()
+        {
+            var withEmpty = CreateMapper(Chains(64, 1, shift: 0), []);
+            var withNull = CreateMapper(Chains(64, 1, shift: 0), null);
+
+            foreach (var mapper in new[] { withEmpty, withNull })
+            {
+                for (short id = 0; id < 64; id++)
+                {
+                    Assert.False(mapper.TryGetForwardVBucket(id, out var forward));
+                    Assert.Null(forward);
+                }
+            }
+        }
+
+        [Fact]
+        public void TryGetForwardVBucket_ShorterForwardMap_ReturnsFalsePastItsEnd()
+        {
+            var forwardMap = Chains(32, 1, shift: 1);
+            var mapper = CreateMapper(Chains(64, 1, shift: 0), forwardMap);
+
+            for (short id = 0; id < 32; id++)
+            {
+                Assert.True(mapper.TryGetForwardVBucket(id, out var forward));
+                AssertMatchesChain(id, forwardMap[id], forward);
+            }
+            for (short id = 32; id < 64; id++)
+            {
+                Assert.False(mapper.TryGetForwardVBucket(id, out var forward));
+                Assert.Null(forward);
+            }
+        }
+
+        [Fact]
+        public void TryGetForwardVBucket_LongerForwardMap_GivesEveryForwardChain()
+        {
+            var forwardMap = Chains(128, 1, shift: 1);
+            var mapper = CreateMapper(Chains(64, 1, shift: 0), forwardMap);
+
+            for (short id = 0; id < 128; id++)
+            {
+                Assert.True(mapper.TryGetForwardVBucket(id, out var forward));
+                AssertMatchesChain(id, forwardMap[id], forward);
+            }
+            Assert.False(mapper.TryGetForwardVBucket(128, out _));
+        }
+
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(64)]
+        [InlineData(short.MaxValue)]
+        [InlineData(short.MinValue)]
+        public void TryGetForwardVBucket_IndexOutOfRange_ReturnsFalse(short index)
+        {
+            var mapper = CreateMapper(Chains(64, 1, shift: 0), Chains(64, 1, shift: 1));
+
+            Assert.False(mapper.TryGetForwardVBucket(index, out var forward));
+            Assert.Null(forward);
+        }
+
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(64)]
+        [InlineData(short.MaxValue)]
+        [InlineData(short.MinValue)]
+        public void Indexer_IndexOutOfRange_ThrowsKeyNotFound(short index)
+        {
+            var mapper = CreateMapper(Chains(64, 1, shift: 0));
+
+            Assert.Throws<KeyNotFoundException>(() => mapper[index]);
+        }
+
+        // The buckets drop a config with no vBucket map before they create a key mapper.
+        [Fact]
+        public void Constructor_EmptyMap_ThrowsArgumentOutOfRange()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => CreateMapper([]));
+        }
+
+        private static void AssertMatchesChain(short id, short[] chain, IVBucket vBucket)
+        {
+            Assert.Equal(id, vBucket.Index);
+            Assert.Equal(chain[0], vBucket.Primary);
+            Assert.Equal(chain.AsSpan(1).ToArray(), vBucket.Replicas);
+        }
+
+        private static short[][] Chains(int count, int replicas, int shift)
+        {
+            var chains = new short[count][];
+            for (var i = 0; i < count; i++)
+            {
+                var chain = new short[replicas + 1];
+                for (var j = 0; j < chain.Length; j++)
+                {
+                    chain[j] = (short)((i + j + shift) % ServerCount);
+                }
+                chains[i] = chain;
+            }
+            return chains;
+        }
+
+        private static VBucketKeyMapper CreateMapper(short[][] map, short[][] forwardMap = null)
+        {
+            var config = new BucketConfig
+            {
+                Name = "default",
+                Rev = 1,
+                VBucketServerMap = new VBucketServerMapDto
+                {
+                    ServerList = ["node-0:11210", "node-1:11210", "node-2:11210"],
+                    VBucketMap = map,
+                    VBucketMapForward = forwardMap
+                }
+            };
+            return new VBucketKeyMapper(config, new VBucketServerMap(config.VBucketServerMap),
+                new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
+        }
+
+        private static IEnumerable<string> Keys()
+        {
+            for (var i = 0; i < 2000; i++)
+            {
+                yield return "key-" + i;
+            }
+            yield return "";
+            yield return Key;
+            yield return "clé-ünïcode-日本";
+            yield return new string('k', 250);
         }
     }
 }
