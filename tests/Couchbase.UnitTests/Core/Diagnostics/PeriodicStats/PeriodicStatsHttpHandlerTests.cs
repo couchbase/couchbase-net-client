@@ -195,25 +195,32 @@ public class PeriodicStatsHttpHandlerTests
         Assert.False(shared.Disposed);
     }
 
+    // Sampling counts on each thread, so every attempt starts on one new thread.
     [Fact]
     public async Task WithSampling_CountsEveryAttemptButTimesSome()
     {
         var clock = new FakeTimeProvider();
         var collector = new PeriodicStatsCollector(clock, sampleEvery: 4);
-        var shared = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent("x"),
-        });
+        var shared = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         using var client = new HttpClient(new PeriodicStatsHttpHandler(shared, collector, StatsService.Search), true);
 
-        for (var i = 0; i < 8; i++)
+        var sends = new Task<HttpResponseMessage>[8];
+        var thread = new Thread(() =>
         {
-            using var response = await client.GetAsync("http://node:8094/api/index/x/query");
-            await response.Content.ReadAsStringAsync();
+            for (var i = 0; i < sends.Length; i++)
+            {
+                sends[i] = client.GetAsync("http://node:8094/api/index/x/query");
+            }
+        }) { IsBackground = true };
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        foreach (var send in sends)
+        {
+            using var response = await send;
         }
 
         var search = collector.Collect().Services.Single(s => s.Service == StatsService.Search);
         Assert.Equal(8, search.Attempts.Count);
-        Assert.InRange(search.Attempts.Recorded, 2, 3);
+        Assert.Equal(2, search.Attempts.Recorded);
     }
 }
