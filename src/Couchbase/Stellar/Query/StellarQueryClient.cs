@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -36,7 +37,8 @@ internal class StellarQueryClient : IQueryClient
 
     public DateTime? LastActivity { get; }
 
-    public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions? options, IRequest? request = null)
+    public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions? options, IRequest? request = null,
+        CancellationToken attemptToken = default)
     {
         var opts = options?.AsReadOnly() ?? QueryOptions.DefaultReadOnly;
 

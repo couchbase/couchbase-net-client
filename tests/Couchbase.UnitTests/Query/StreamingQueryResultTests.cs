@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.Query;
@@ -581,6 +582,68 @@ namespace Couchbase.UnitTests.Query
 
             Assert.Contains(expected, JsonSerializer.Serialize(context, QuerySerializerContext.Default.QueryErrorContext));
             Assert.Contains(expected, Newtonsoft.Json.JsonConvert.SerializeObject(context));
+        }
+
+        #endregion
+
+        #region Tokens
+
+        // Success starts as true, as QueryClient sets it from an HTTP 200 before init.
+        private const string HeaderAndFirstRow = """{"requestID":"r-1","signature":{"*":"*"},"results":[{"a":1}""";
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task GetAsyncEnumerator_AttemptTokenCancelledAfterInit_RowsStillRead(bool useSystemTextJson)
+        {
+            // Once the attempt returns, its token can be reused and cancelled by another request.
+            using var stream = new ChunkedStream(hangAtEnd: false,
+                HeaderAndFirstRow, """,{"a":2}""", """,{"a":3}""", """],"status":"success"}""");
+            using var attempt = new CancellationTokenSource();
+            using var streamingResult = new StreamingQueryResult<dynamic>(stream, CreateDeserializer(useSystemTextJson),
+                ErrorContextFactory, rowsToken: CancellationToken.None) { Success = true };
+
+            await streamingResult.InitializeAsync(attempt.Token);
+            attempt.Cancel();
+
+            Assert.Equal(3, await streamingResult.CountAsync());
+            Assert.Equal(QueryStatus.Success, streamingResult.MetaData!.Status);
+        }
+
+        [Fact]
+        public async Task GetAsyncEnumerator_RowsTokenCancelled_EndsRowRead()
+        {
+            using var stream = new ChunkedStream(hangAtEnd: true, HeaderAndFirstRow, """,{"a":""");
+            using var rows = new CancellationTokenSource();
+            using var streamingResult = new StreamingQueryResult<dynamic>(stream, CreateDeserializer(false),
+                ErrorContextFactory, rowsToken: rows.Token) { Success = true };
+            await streamingResult.InitializeAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+            await using var enumerator = streamingResult.GetAsyncEnumerator();
+            Assert.True(await enumerator.MoveNextAsync());
+            rows.Cancel();
+
+            var e = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => enumerator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(rows.Token, e.CancellationToken);
+        }
+
+        [Fact]
+        public async Task InitializeAsync_FirstRowHangs_AttemptTokenEndsIt()
+        {
+            // The padding fills the read buffer, so the reader reaches the rows before it waits on the stream,
+            // and the wait for the first row uses the rows source.
+            using var stream = new ChunkedStream(hangAtEnd: true,
+                """{"requestID":"r-1","results":[""" + new string(' ', 100_000));
+            using var attempt = new CancellationTokenSource();
+            using var streamingResult = new StreamingQueryResult<dynamic>(stream, CreateDeserializer(true),
+                ErrorContextFactory, rowsToken: CancellationToken.None) { Success = true };
+
+            var init = streamingResult.InitializeAsync(attempt.Token);
+            Assert.False(init.IsCompleted);
+
+            attempt.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => init.WaitAsync(TimeSpan.FromSeconds(10)));
         }
 
         #endregion

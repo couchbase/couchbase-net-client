@@ -789,7 +789,8 @@ namespace Couchbase.UnitTests.Management.Query
             {
             }
 
-            public Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
+            public Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null,
+                CancellationToken attemptToken = default)
             {
                 var timeout = options.TimeoutValue;
                 options.Statement(statement);
@@ -841,7 +842,8 @@ namespace Couchbase.UnitTests.Management.Query
             {
             }
 
-            public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
+            public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null,
+                CancellationToken attemptToken = default)
             {
                 Statements.Add(statement);
                 if (_stallOnlyBuild && statement.StartsWith("SELECT", StringComparison.Ordinal))

@@ -1,5 +1,6 @@
 #if NETCOREAPP3_1_OR_GREATER
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Analytics;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -27,7 +28,8 @@ internal class StellarAnalyticsClient : AnalyticsService.AnalyticsServiceClient,
 
     public DateTime? LastActivity { get; }
 
-    public async Task<IAnalyticsResult<T>> QueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request = null)
+    public async Task<IAnalyticsResult<T>> QueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request = null,
+        CancellationToken attemptToken = default)
     {
         var opts = options?.AsReadOnly() ?? AnalyticsOptions.DefaultReadOnly;
 
