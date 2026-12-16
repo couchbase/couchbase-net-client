@@ -41,6 +41,10 @@ namespace Couchbase.Test.Common.Configuration
     /// flight, the pool scale controller (every 30 s) and the grace a closing connection gives its operations. So a test
     /// that needs a timeout on a hung host runs on <see cref="TimeProvider.System"/> with a small KvTimeout and poll
     /// interval.
+    /// In real mode the pool also limits each connect attempt as a whole to KvConnectTimeout, and that limit runs on the
+    /// harness clock.
+    /// A bucket open returns at the first connection of each pool, and the other connections finish their setup in the
+    /// background. So a test that hangs a host and then counts its requests waits for full pools first.
     /// </remarks>
     public enum ConnectionMode
     {
