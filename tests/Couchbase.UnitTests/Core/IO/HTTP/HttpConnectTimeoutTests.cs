@@ -382,13 +382,49 @@ public class HttpConnectTimeoutTests
                 token => client.QueryAsync<dynamic>(request.Statement, options, request, token), request)
                 .WaitAsync(Deadline));
 
-        // The client throws this exception for the cancelled attempt, and the retry logic passes it on.
+        // The client throws this exception for the cancelled attempt, and the retry logic adds the reasons of
+        // the two failed attempts.
         Assert.Equal("The query was timed out via the Token.", ex.Message);
         Assert.IsType<TaskCanceledException>(ex.InnerException);
-        Assert.Empty(ex.RetryReasons);
+        Assert.Equal(new[] { RetryReason.ServiceNotAvailable, RetryReason.ServiceNotAvailable }, ex.RetryReasons);
         Assert.IsType<QueryErrorContext>(ex.Context);
         Assert.Equal(3, handler.Tokens.Count);
         Assert.Equal(new[] { RetryReason.ServiceNotAvailable, RetryReason.ServiceNotAvailable }, request.RetryReasons);
+    }
+
+    [Fact]
+    public async Task Analytics_DeadlinePassesDuringARetriedConnect_CarriesTheRetryReasons()
+    {
+        var timeProvider = new FakeTimeProvider();
+        var handler = new HangingHandler((_, token) => AdvanceThenThrowConnectTimeoutOrCancel(timeProvider, token));
+        var client = CreateAnalyticsClient(handler);
+        var options = new AnalyticsOptions().Timeout(TimeSpan.FromSeconds(15));
+        var request = AnalyticsRequest.Create("SELECT 1", options);
+
+        var ex = await Assert.ThrowsAsync<AmbiguousTimeoutException>(() =>
+            CreateRetryOrchestrator(timeProvider).RetryAsync(
+                token => client.QueryAsync<dynamic>("SELECT 1", options, request, token), request)
+                .WaitAsync(Deadline));
+
+        Assert.Equal("The query was timed out via the Token.", ex.Message);
+        Assert.Equal(new[] { RetryReason.ServiceNotAvailable }, ex.RetryReasons);
+    }
+
+    [Fact]
+    public async Task Search_DeadlinePassesDuringARetriedConnect_CarriesTheRetryReasons()
+    {
+        var timeProvider = new FakeTimeProvider();
+        var handler = new HangingHandler((_, token) => AdvanceThenThrowConnectTimeoutOrCancel(timeProvider, token));
+        var client = CreateSearchClient(handler);
+        var request = new FtsSearchRequest { Index = "idx", Timeout = TimeSpan.FromSeconds(15) };
+
+        var ex = await Assert.ThrowsAsync<AmbiguousTimeoutException>(() =>
+            CreateRetryOrchestrator(timeProvider).RetryAsync(
+                token => client.QueryAsync("idx", request, null, null, token), request)
+                .WaitAsync(Deadline));
+
+        Assert.Equal("The query was timed out via the Token.", ex.Message);
+        Assert.Equal(new[] { RetryReason.ServiceNotAvailable }, ex.RetryReasons);
     }
 
     [Fact]
@@ -589,6 +625,15 @@ public class HttpConnectTimeoutTests
     {
         timeProvider.Advance(ConnectTimeout);
         throw ConnectTimeoutShape();
+    }
+
+    // A connect of 10 s. When the deadline passes during it, the attempt ends with a plain cancel.
+    private static Task<HttpResponseMessage> AdvanceThenThrowConnectTimeoutOrCancel(FakeTimeProvider timeProvider,
+        CancellationToken token)
+    {
+        timeProvider.Advance(ConnectTimeout);
+        token.ThrowIfCancellationRequested();
+        throw ConnectTimeoutShape(CancellationToken.None);
     }
 
     private static Task<HttpResponseMessage> ThrowOtherCancel(string cancel, CancellationTokenSource attempt)
