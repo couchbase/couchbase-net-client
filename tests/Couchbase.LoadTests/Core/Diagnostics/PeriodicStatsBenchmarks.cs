@@ -66,6 +66,36 @@ namespace Couchbase.LoadTests.Core.Diagnostics
             Run((_, _) => collector.Kv.RecordAttempt(null, null, collector));
         }
 
+        /// <summary>
+        /// The req phases that PR 2 adds to a timed KV request with one attempt: the 6 new clock reads (start, pool
+        /// hand-off, encode, write wait, completion, after the completion), the phase sums, and the maxima. The write
+        /// and response clock reads are already paid by the attempt latency, so they are reused here.
+        /// </summary>
+        [Benchmark(OperationsPerInvoke = PerThread)]
+        public void TimedRequestPhases()
+        {
+            var clock = TimeProvider.System;
+            var recorder = _collector.Kv.Requests;
+            var frequency = clock.TimestampFrequency;
+            Run((_, v) =>
+            {
+                var timer = new RequestPhaseTimer();
+                timer.Begin(clock.GetTimestamp());
+                timer.Start(clock.GetTimestamp(), RequestPhase.IoWait);
+                timer.Mark(clock.GetTimestamp(), RequestPhase.Encode);
+                timer.Mark(clock.GetTimestamp(), RequestPhase.IoWait);
+                var dispatched = clock.GetTimestamp() + v; // stands for the read the attempt latency already makes
+                timer.Mark(dispatched, RequestPhase.Net);
+                timer.Mark(dispatched + 100, RequestPhase.IoWait);
+                var completing = clock.GetTimestamp();
+                timer.End(completing);
+                timer.AddServer(50 + (v & 0xFF));
+                recorder.Record(RequestPhase.User,
+                    (long) ((clock.GetTimestamp() - completing) * 1_000_000.0 / frequency));
+                recorder.Record(timer.Finish(timer.LastEnd, frequency));
+            });
+        }
+
         /// <summary>The sampling decision, with 1 in 100 timed.</summary>
         [Benchmark(OperationsPerInvoke = PerThread)]
         public void ShouldTimeOneInHundred()

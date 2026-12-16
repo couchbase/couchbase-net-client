@@ -179,6 +179,79 @@ public class PeriodicStatsHttpHandlerTests
         Assert.False(shared.Disposed);
     }
 
+    // RFC 0087 req phases of an HTTP attempt: net to the response headers, then stream to the end of the stream.
+    [Fact]
+    public async Task OutsideTheOrchestrator_RecordsNetAndStream()
+    {
+        var (client, collector, _, _) = Create(c =>
+        {
+            c.Advance(TimeSpan.FromMilliseconds(7));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(c, 8)) };
+        });
+
+        using var response = await client.GetAsync("http://node:8093/query/service",
+            HttpCompletionOption.ResponseHeadersRead);
+        var stream = await response.Content.ReadAsStreamAsync();
+        await stream.CopyToAsync(Stream.Null);
+
+        var window = Query(collector);
+        var requests = window.Requests;
+        Assert.Equal(7_000, requests[RequestPhase.Net]);
+        // The reads move the clock; the stream phase is the rest of the attempt.
+        Assert.True(requests[RequestPhase.Stream] >= 30_000, $"{requests[RequestPhase.Stream]} us");
+        Assert.Equal(window.Attempts.Max - 7_000, requests[RequestPhase.Stream]);
+        Assert.Null(requests[RequestPhase.Sdk]);
+    }
+
+    // The orchestrator can return before the stream ends: the request is recorded when both are done.
+    [Fact]
+    public async Task InTheOrchestrator_TheRequestIsRecordedAtTheEndOfItsStream()
+    {
+        var (client, collector, clock, _) = Create(c =>
+        {
+            c.Advance(TimeSpan.FromMilliseconds(7));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(c, 8)) };
+        });
+        var request = new HttpRequestPhases(clock, collector.For(StatsService.Query).Requests);
+        HttpRequestPhases.Current.Value = request;
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+
+        using var response = await client.GetAsync("http://node:8093/query/service",
+            HttpCompletionOption.ResponseHeadersRead);
+        clock.Advance(TimeSpan.FromMilliseconds(2));
+        request.Finish();
+        Assert.False(collector.For(StatsService.Query).Requests.Collect().HasAny);
+
+        var stream = await response.Content.ReadAsStreamAsync();
+        await stream.CopyToAsync(Stream.Null);
+
+        var window = Query(collector);
+        var requests = window.Requests;
+        Assert.Equal(7_000, requests[RequestPhase.Net]);
+        // The 2 ms before the orchestrator returned are in the stream: the response was still open.
+        Assert.Equal(window.Attempts.Max - 7_000, requests[RequestPhase.Stream]);
+        Assert.True(requests[RequestPhase.Stream] >= 32_000, $"{requests[RequestPhase.Stream]} us");
+        Assert.Equal(1_000, requests[RequestPhase.Sdk]);
+    }
+
+    [Fact]
+    public async Task InTheOrchestrator_NotSampled_IsCountedNotTimed()
+    {
+        var (client, collector, _, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("x"),
+        });
+        HttpRequestPhases.Current.Value = HttpRequestPhases.NotTimed;
+
+        using var response = await client.GetAsync("http://node:8093/query/service");
+        await response.Content.ReadAsStringAsync();
+
+        var window = Query(collector);
+        Assert.Equal(1, window.Attempts.Count);
+        Assert.Equal(0, window.Attempts.Recorded);
+        Assert.False(window.Requests.HasAny);
+    }
+
     [Fact]
     public async Task WithSampling_CountsEveryAttemptButTimesSome()
     {

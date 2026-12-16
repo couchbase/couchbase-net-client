@@ -48,6 +48,17 @@ namespace Couchbase.Core.Retry
             using var ctsp = CancellationTokenPairSourcePool.Shared.Rent(timeProvider, request.Timeout, request.Token);
             var token = ctsp.Token;
 
+            // RFC 0087: sample the request once, for all its attempts and its req phases. The HTTP handler of each
+            // attempt finds it on the async flow.
+            HttpRequestPhases? phases = null;
+            if (periodicStats?.Collector is { } sampler && ServiceOf(request) is { } statsService)
+            {
+                phases = sampler.ShouldTime()
+                    ? new HttpRequestPhases(sampler.Clock, sampler.For(statsService).Requests)
+                    : HttpRequestPhases.NotTimed;
+                HttpRequestPhases.Current.Value = phases;
+            }
+
             Type? outcomeErrorType = null;
             try
             {
@@ -80,7 +91,7 @@ namespace Couchbase.Core.Retry
 
                             var retryDelay = backoff.CalculateBackoff(request);
 
-                            await RetryDelayAsync(retryDelay, request.Token).ConfigureAwait(false);
+                            await RetryDelayAsync(retryDelay, request.Token, phases).ConfigureAwait(false);
                             request.IncrementAttempts(reason);
                             periodicStats?.Collector?.RecordRetry(reason);
                             continue;
@@ -106,7 +117,7 @@ namespace Couchbase.Core.Retry
 
                                 try
                                 {
-                                    await RetryDelayAsync(cappedDuration, token).ConfigureAwait(false);
+                                    await RetryDelayAsync(cappedDuration, token, phases).ConfigureAwait(false);
                                 }
                                 catch
                                 {
@@ -169,6 +180,7 @@ namespace Couchbase.Core.Retry
             {
                 //stop recording metrics and either return result or throw exception
                 request.StopRecording(outcomeErrorType);
+                phases?.Finish();
 
                 // RFC 0087: the failure the user sees is one error.
                 if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
@@ -182,6 +194,13 @@ namespace Couchbase.Core.Retry
         public async Task<ResponseStatus> RetryAsync(BucketBase bucket, IOperation operation, CancellationTokenPair tokenPair = default)
         {
             Type? outcomeErrorType = null;
+
+            // RFC 0087: sample the request once, so that all its attempts and its req phases are timed, or none.
+            if (periodicStats?.Collector is { } sampler && !PeriodicStatsCollector.IsHousekeeping(operation.OpCode))
+            {
+                operation.BeginRequestPhases(sampler.Clock, sampler.ShouldTime() ? sampler.Kv.Requests : null);
+            }
+
             try
             {
                 Exception? lastRetriedException = null;
@@ -310,6 +329,7 @@ namespace Couchbase.Core.Retry
             finally
             {
                 operation.StopRecording(outcomeErrorType);
+                operation.FinishRequestPhases();
 
                 // RFC 0087: the failure the user sees is one error.
                 if (outcomeErrorType is not null && periodicStats?.Collector is { } stats)
@@ -373,8 +393,20 @@ namespace Couchbase.Core.Retry
                 // Reset first so operation is not marked as sent if canceled during the delay
                 ResetAndIncrementAttempts(operation, reason);
 
-                await RetryDelayAsync(action.DurationValue.GetValueOrDefault(), tokenPair)
-                    .ConfigureAwait(false);
+                var waitStartedAt = operation.RetryWaitStarted();
+                try
+                {
+                    await RetryDelayAsync(action.DurationValue.GetValueOrDefault(), tokenPair)
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (waitStartedAt is { } startedAt)
+                    {
+                        operation.RetryWaitEnded(startedAt);
+                    }
+                }
+
                 return true;
             }
 
@@ -383,10 +415,12 @@ namespace Couchbase.Core.Retry
         }
 
         // A retry backoff, counted for the in-flight peak of the periodic stats.
-        private async Task RetryDelayAsync(TimeSpan delay, CancellationToken token)
+        private async Task RetryDelayAsync(TimeSpan delay, CancellationToken token,
+            HttpRequestPhases? phases = null)
         {
             var stats = periodicStats?.Collector;
             stats?.RetryWaitStarted();
+            var startedAt = phases?.RetryWaitStarted();
             try
             {
                 await Delay(delay, token).ConfigureAwait(false);
@@ -394,6 +428,10 @@ namespace Couchbase.Core.Retry
             finally
             {
                 stats?.RetryWaitEnded();
+                if (startedAt is { } started)
+                {
+                    phases!.RetryWaitEnded(started);
+                }
             }
         }
 

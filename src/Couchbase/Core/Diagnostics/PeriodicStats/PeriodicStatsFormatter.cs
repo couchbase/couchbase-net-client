@@ -25,6 +25,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         int OperationTimeouts,
         int UnexpectedDisconnects,
         int AvgProcessCpuPercent,
+        TimeSpan SdkDelay,
         bool SubWindowLines)
     {
         internal static BreakdownThresholds From(PeriodicStatsOptions options) => new(
@@ -32,6 +33,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             options.BreakdownOnOperationTimeouts,
             options.BreakdownOnUnexpectedDisconnects,
             options.BreakdownOnAvgProcessCpuPercent,
+            options.BreakdownOnSdkDelay,
             options.SubWindows > 1);
     }
 
@@ -107,12 +109,24 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
                 AppendService(text, width, service, interval, withTimes: true);
                 if (breakdown)
                 {
+                    if (service.Requests.HasAny)
+                    {
+                        text.AppendLine().Append(' ', width + 1);
+                        AppendRequests(text, service, interval);
+                    }
+
                     foreach (var sub in interval.SubWindows)
                     {
                         text.AppendLine().Append(SubWindowPrefix).Append(Label(sub.Start)).Append(' ');
                         var window = sub.Stats.Services.FirstOrDefault(s => s.Service == service.Service)
                                      ?? Empty(service.Service);
                         AppendService(text, width, window, interval, withTimes: false);
+                        if (window.Requests.HasAny)
+                        {
+                            text.AppendLine().Append(SubWindowPrefix).Append(Label(sub.Start)).Append(' ')
+                                .Append(Name(service.Service).PadRight(width)).Append(' ');
+                            AppendRequests(text, window, interval);
+                        }
                     }
                 }
             }
@@ -242,6 +256,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
                 Check(issues, name + " op_errors", errors, thresholds.OperationErrors);
                 Check(issues, name + " op_timeouts", timeouts, thresholds.OperationTimeouts);
                 Check(issues, name + " disconnects", service.DisconnectUnexpected, thresholds.UnexpectedDisconnects);
+                CheckSdkDelay(issues, name, service.Requests, thresholds.SdkDelay);
             }
 
             if (thresholds.AvgProcessCpuPercent > 0 && totals.NetSys.ProcessCpuAvg is { } cpu
@@ -261,6 +276,36 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
                            + threshold.ToString(CultureInfo.InvariantCulture));
             }
         }
+
+        // The largest of the phases that point to the SDK being slow, starved or blocked.
+        private static void CheckSdkDelay(List<string> issues, string service, RequestPhaseSnapshot requests,
+            TimeSpan threshold)
+        {
+            if (threshold <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            RequestPhase? worst = null;
+            long worstMicros = -1;
+            foreach (var phase in SdkDelayPhases)
+            {
+                if (requests[phase] is { } micros && micros > worstMicros)
+                {
+                    worst = phase;
+                    worstMicros = micros;
+                }
+            }
+
+            if (worst is { } found && worstMicros >= threshold.Ticks / 10)
+            {
+                issues.Add(service + " sdk_delay " + PhaseName(found) + "=" +
+                           Duration(TimeSpan.FromTicks(worstMicros * 10)) + AtLeast + Duration(threshold));
+            }
+        }
+
+        private static readonly RequestPhase[] SdkDelayPhases =
+            { RequestPhase.Sdk, RequestPhase.IoWait, RequestPhase.User };
 
         private static bool IsTimeout(string error) => error is "UnambiguousTimeout" or "AmbiguousTimeout";
 
@@ -323,6 +368,44 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             if (window.DisconnectIdle > 0)
             {
                 text.Append("(idle=").Append(Count(window.DisconnectIdle)).Append(')');
+            }
+        }
+
+        // The phases each service has, in the order of the RFC.
+        private static readonly RequestPhase[] KvPhases =
+        {
+            RequestPhase.Encode, RequestPhase.Sdk, RequestPhase.IoWait, RequestPhase.Net, RequestPhase.Srv,
+            RequestPhase.Retry, RequestPhase.User,
+        };
+
+        private static readonly RequestPhase[] HttpPhases =
+            { RequestPhase.Sdk, RequestPhase.Net, RequestPhase.Retry, RequestPhase.Stream };
+
+        internal static IReadOnlyList<RequestPhase> PhasesOf(StatsService service) =>
+            service == StatsService.Kv ? KvPhases : HttpPhases;
+
+        internal static string PhaseName(RequestPhase phase) => phase switch
+        {
+            RequestPhase.Sdk => "sdk",
+            RequestPhase.Encode => "encode",
+            RequestPhase.IoWait => "io_wait",
+            RequestPhase.Net => "net",
+            RequestPhase.Srv => "srv",
+            RequestPhase.Stream => "stream",
+            RequestPhase.Retry => "retry",
+            RequestPhase.User => "user",
+            _ => phase.ToString(),
+        };
+
+        // "req max ms encode=0.8 sdk=0.4 ...": the largest time of each phase, over the requests that finished in the
+        // window, each taken on its own.
+        private static void AppendRequests(StringBuilder text, ServiceWindow window, IntervalStats interval)
+        {
+            text.Append("req ").Append(interval.SampleEvery > 1 ? "samp_max" : "max").Append(" ms");
+            foreach (var phase in PhasesOf(window.Service))
+            {
+                text.Append(' ').Append(PhaseName(phase)).Append('=')
+                    .Append(window.Requests[phase] is { } micros ? Milliseconds(micros) : "-");
             }
         }
 
@@ -405,6 +488,20 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
                 if (service.ServerDuration is { } server)
                 {
                     WriteLatency(writer, "serverUs", server, interval.CollectorStartedAt);
+                }
+
+                if (service.Requests.HasAny)
+                {
+                    writer.WriteStartObject("requestMaxUs");
+                    foreach (var phase in PhasesOf(service.Service))
+                    {
+                        if (service.Requests[phase] is { } micros)
+                        {
+                            writer.WriteNumber(PhaseName(phase), micros);
+                        }
+                    }
+
+                    writer.WriteEndObject();
                 }
 
                 if (service.Service == StatsService.Kv)
@@ -534,7 +631,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             new Dictionary<KvConnectFailureCategory, long>(),
             0,
             0,
-            0);
+            0,
+            RequestPhaseSnapshot.Empty);
 
         /// <summary>A count: 950, 8.1k, 240k, 1.2M.</summary>
         internal static string Count(long value)

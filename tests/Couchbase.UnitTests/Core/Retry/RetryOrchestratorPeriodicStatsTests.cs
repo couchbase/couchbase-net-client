@@ -92,10 +92,96 @@ public class RetryOrchestratorPeriodicStatsTests
         Assert.Equal(0, collector.RetryWaiting);
     }
 
-    private static (RetryOrchestrator, PeriodicStatsCollector, FakeTimeProvider) Create()
+    // RFC 0087 sampling: a request is sampled once, so all its attempts and its req phases are timed, or none.
+    [Fact]
+    public async Task KvRequest_IsSampledOnce_AndItsPhasesAreRecorded()
+    {
+        var (orchestrator, collector, clock) = Create(sampleEvery: 2);
+        orchestrator.Delay = (delay, _) =>
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(30));
+            return Task.CompletedTask;
+        };
+
+        var phases = new System.Collections.Generic.List<PhaseTiming>();
+        for (var i = 0; i < 2; i++)
+        {
+            var op = new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() };
+            var statuses = new[] { ResponseStatus.TemporaryFailure, ResponseStatus.Success };
+            var bucket = CreateBucket(orchestrator, op, () => statuses[Math.Min((int) op.Attempts, 1)]);
+            using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
+            await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair);
+            phases.Add(op.PhaseTiming);
+        }
+
+        // The sampler counts on each thread: the first request is skipped and the second is timed.
+        Assert.Equal(new[] { PhaseTiming.NotTimed, PhaseTiming.Timed }, phases);
+        var requests = collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Requests;
+        Assert.Equal(30_000, requests[RequestPhase.Retry]);
+    }
+
+    [Fact]
+    public async Task KvRequest_NoStats_IsNotDecided()
     {
         var clock = new FakeTimeProvider();
-        var collector = new PeriodicStatsCollector(clock);
+        var orchestrator = new RetryOrchestrator(clock, NullLogger<RetryOrchestrator>.Instance,
+            new Redactor(RedactionLevel.None), null) { Delay = (_, _) => Task.CompletedTask };
+        var op = new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() };
+        var bucket = CreateBucket(orchestrator, op, () => ResponseStatus.Success);
+
+        using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
+        await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair);
+
+        Assert.Equal(PhaseTiming.Unknown, op.PhaseTiming);
+    }
+
+    private sealed class FakeResult(RetryReason reason) : IServiceResult
+    {
+        public RetryReason RetryReason { get; } = reason;
+    }
+
+    // An HTTP request is on the async flow of its attempts, and is recorded when the orchestrator is done with it.
+    [Fact]
+    public async Task HttpRequest_IsOnTheFlowOfItsAttempts_AndIsRecorded()
+    {
+        var (orchestrator, collector, clock) = Create();
+        orchestrator.Delay = (_, _) =>
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(30));
+            return Task.CompletedTask;
+        };
+        var request = new Couchbase.Core.Retry.Query.QueryRequest
+        {
+            Statement = "SELECT 1",
+            Timeout = TimeSpan.FromSeconds(10),
+            Options = new Couchbase.Query.QueryOptions(),
+        };
+        var seen = new System.Collections.Generic.List<HttpRequestPhases?>();
+        var reasons = new[] { RetryReason.SocketNotAvailable, RetryReason.NoRetry };
+
+        Task<FakeResult> Send()
+        {
+            seen.Add(HttpRequestPhases.Current.Value);
+            clock.Advance(TimeSpan.FromMilliseconds(2));
+            return Task.FromResult(new FakeResult(reasons[seen.Count - 1]));
+        }
+
+        await orchestrator.RetryAsync(Send, request);
+
+        Assert.Equal(2, seen.Count);
+        Assert.True(seen[0]!.IsTimed);
+        Assert.Same(seen[0], seen[1]);
+        Assert.Null(HttpRequestPhases.Current.Value);
+        var requests = collector.Collect().Services.Single(s => s.Service == StatsService.Query).Requests;
+        Assert.Equal(30_000, requests[RequestPhase.Retry]);
+        // No attempt went through the handler here, so all the time outside the backoff is SDK time.
+        Assert.Equal(4_000, requests[RequestPhase.Sdk]);
+    }
+
+    private static (RetryOrchestrator, PeriodicStatsCollector, FakeTimeProvider) Create(int sampleEvery = 1)
+    {
+        var clock = new FakeTimeProvider();
+        var collector = new PeriodicStatsCollector(clock, sampleEvery);
         var orchestrator = new RetryOrchestrator(clock, NullLogger<RetryOrchestrator>.Instance,
             new Redactor(RedactionLevel.None), new PeriodicStatsSource { Collector = collector })
         {

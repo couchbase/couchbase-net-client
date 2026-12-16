@@ -346,6 +346,30 @@ namespace Couchbase.UnitTests.Core
             Assert.InRange(kv.Attempts.Recorded, 0, 1);
         }
 
+        // A request the retry orchestrator sampled is timed on every attempt, and one it did not is never timed,
+        // whatever the node's own sampling would decide.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task SendAsync_RequestSampledByTheOrchestrator_FollowsItsDecision(bool sampled)
+        {
+            var (context, clock) = CreateStatsContext(sampleEvery: sampled ? 1000 : 1);
+            using var _ = context;
+            var collector = context.PeriodicStats;
+            collector.Collect();
+
+            for (var i = 0; i < 2; i++)
+            {
+                var op = new Get<object> { Key = "k" + i };
+                op.BeginRequestPhases(clock, sampled ? collector.Kv.Requests : null);
+                await SendAndCompleteAsync(context, clock, op);
+            }
+
+            var kv = collector.Collect().Services.Single(s => s.Service == StatsService.Kv);
+            Assert.Equal(2, kv.Attempts.Count);
+            Assert.Equal(sampled ? 2 : 0, kv.Attempts.Recorded);
+        }
+
         private static (ClusterContext Context, FakeTimeProvider Clock) CreateStatsContext(int sampleEvery = 1)
         {
             var clock = new FakeTimeProvider();

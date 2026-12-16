@@ -608,11 +608,18 @@ namespace Couchbase.Core
             // sampled ones. Ops that neither App Telemetry nor the stats time read no clock.
             var stats = _periodicStats;
             var counted = stats is not null && !PeriodicStatsCollector.IsHousekeeping(op.OpCode);
-            var timed = counted && stats!.ShouldTime();
+            // A request the retry orchestrator sampled is timed on every attempt; any other op is sampled here.
+            var timed = counted && op.PhaseTiming switch
+            {
+                PhaseTiming.Timed => true,
+                PhaseTiming.NotTimed => false,
+                _ => stats!.ShouldTime(),
+            };
             op.BeginAttempt(appTelemetryRequestType is null && !timed ? null : _timeProvider);
             op.OrphanLatencyRecorder = this;
             try
             {
+                op.MarkQueued();
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)
                 await sender(op, state, tokenPair).ConfigureAwait(false);
 
