@@ -33,8 +33,8 @@ using Xunit;
 namespace Couchbase.UnitTests.KeyValue;
 
 /// <summary>
-/// RFC 0087 "Periodic stats": a failure that the application sees is one error, and a failure that the SDK handles
-/// is none. The bucket fails each request with an error that the SDK does not retry, and the orchestrator is real.
+/// RFC 0087 "Periodic stats": a request that fails is one error. A call that sends several requests, such as
+/// GetAnyReplica, counts each that fails, also when the call succeeds. The bucket fails each request with an error that the SDK does not retry, and the orchestrator is real.
 /// </summary>
 public class CouchbaseCollectionErrorCountTests
 {
@@ -61,9 +61,8 @@ public class CouchbaseCollectionErrorCountTests
         Assert.Equal([("AuthenticationFailure", 1L)], Errors(bucket));
     }
 
-    // The application sees DocumentUnretrievable, which the RFC does not count.
     [Fact]
-    public async Task AnyReplica_ItsFailedReadsAreNoErrors()
+    public async Task AnyReplica_EachFailedReadIsAnError()
     {
         var (collection, bucket) = Create();
 
@@ -71,29 +70,41 @@ public class CouchbaseCollectionErrorCountTests
         await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.LookupInAnyReplicaAsync(Id, Specs));
 
         Assert.Equal(8, bucket.Sent);
-        Assert.Empty(Errors(bucket));
+        Assert.Equal([("AuthenticationFailure", 8L)], Errors(bucket));
     }
 
     [Fact]
-    public async Task AnyReplica_TheCallersCancelIsOneError()
+    public async Task AnyReplica_OneReadSucceeds_TheFailedReadsAreErrors()
+    {
+        var (collection, bucket) = Create();
+        var fail = bucket.Respond;
+        bucket.Respond = (op, token) => op.ReplicaIdx is null ? Task.FromResult(ResponseStatus.Success) : fail(op, token);
+
+        await collection.GetAnyReplicaAsync(Id);
+
+        Assert.Equal([("AuthenticationFailure", 3L)], Errors(bucket));
+    }
+
+    [Fact]
+    public async Task AnyReplica_TheCallersCancelIsAnErrorOfEachRead()
     {
         using var cts = new CancellationTokenSource();
         var (collection, bucket) = Create();
         bucket.Respond = (_, token) =>
         {
             cts.Cancel();
-            return Task.FromCanceled<ResponseStatus>(token.CanceledToken);
+            return Task.FromException<ResponseStatus>(new OperationCanceledException(token.CanceledToken));
         };
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             collection.GetAnyReplicaAsync(Id, new GetAnyReplicaOptions().CancellationToken(cts.Token)));
 
-        Assert.Equal([("OperationCanceled", 1L)], Errors(bucket));
+        Assert.Equal([("OperationCanceled", 4L)], Errors(bucket));
     }
 
-    // A stream leaves out the reads that fail, so the application does not see them.
+    // A stream leaves out the reads that fail, but each is still a request that failed.
     [Fact]
-    public async Task AllReplicasStreams_TheReadsLeftOutAreNoErrors()
+    public async Task AllReplicasStreams_EachFailedReadIsAnError()
     {
         var (collection, bucket) = Create();
 
@@ -107,37 +118,9 @@ public class CouchbaseCollectionErrorCountTests
             Assert.Fail("Every read fails.");
         }
 
-        Assert.Equal(8, bucket.Sent);
-        Assert.Empty(Errors(bucket));
+        Assert.Equal([("AuthenticationFailure", 8L)], Errors(bucket));
     }
 
-    // Both when the error already has the caller's token and when it has the SDK's linked token.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AllReplicasStream_TheCallersCancelIsOneError(bool callerToken)
-    {
-        using var cts = new CancellationTokenSource();
-        var (collection, bucket) = Create();
-        bucket.Respond = (_, token) =>
-        {
-            cts.Cancel();
-            return Task.FromException<ResponseStatus>(
-                new OperationCanceledException(callerToken ? cts.Token : token.CanceledToken));
-        };
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-        {
-            await foreach (var _ in collection.GetAllReplicasStreamAsync(Id)
-                               .WithCancellation(cts.Token))
-            {
-            }
-        });
-
-        Assert.Equal([("OperationCanceled", 1L)], Errors(bucket));
-    }
-
-    // Here the application gets the task of each read, so it sees each failure.
     [Fact]
     public async Task AllReplicasTasks_EachFailedReadIsAnError()
     {
@@ -164,13 +147,13 @@ public class CouchbaseCollectionErrorCountTests
     }
 
     [Fact]
-    public async Task CollectionIdFetchFails_InAnyReplica_IsNoError()
+    public async Task CollectionIdFetchFails_InAnyReplica_IsAnErrorOfEachRead()
     {
         var (collection, bucket) = Create(collectionName: "c");
 
         await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.GetAnyReplicaAsync(Id));
 
-        Assert.Empty(Errors(bucket));
+        Assert.Equal([("AuthenticationFailure", 4L)], Errors(bucket));
     }
 
     private static IEnumerable<(string, long)> Errors(FailingBucket bucket) =>

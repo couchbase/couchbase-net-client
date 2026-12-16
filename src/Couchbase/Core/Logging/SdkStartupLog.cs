@@ -224,8 +224,8 @@ namespace Couchbase.Core.Logging
             w.Time(nameof(stats.Interval), stats.Interval);
             w.Int(nameof(stats.SubWindows), stats.SubWindows);
             w.Int(nameof(stats.SampleEvery), stats.SampleEvery);
-            w.Int(nameof(stats.BreakdownOnOperationErrors), stats.BreakdownOnOperationErrors);
-            w.Int(nameof(stats.BreakdownOnOperationTimeouts), stats.BreakdownOnOperationTimeouts);
+            w.Int(nameof(stats.BreakdownOnRequestErrors), stats.BreakdownOnRequestErrors);
+            w.Int(nameof(stats.BreakdownOnRequestTimeouts), stats.BreakdownOnRequestTimeouts);
             w.Int(nameof(stats.BreakdownOnUnexpectedDisconnects), stats.BreakdownOnUnexpectedDisconnects);
             w.Int(nameof(stats.BreakdownOnAvgProcessCpuPercent), stats.BreakdownOnAvgProcessCpuPercent);
             w.Kind(nameof(stats.OnReport), stats.OnReport);

@@ -248,8 +248,7 @@ internal sealed class PartitionScan
             {
                 BucketName = _bucket.Name,
                 Content = _uuid.Value,
-                VBucketId = _partitionId,
-                IsErrorHidden = true
+                VBucketId = _partitionId
             };
 
             using var cancelSpan = _collection.RootSpan(OuterRequestSpans.ServiceSpan.Kv.RangeScanCancel, PartitionSpan);

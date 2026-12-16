@@ -173,7 +173,6 @@ namespace Couchbase.UnitTests.Utils
 
         public string LastErrorMessage { get; set; }
         public bool PreferReturns { get; }
-        public bool IsErrorHidden => false;
         public bool CanStream => throw new NotImplementedException();
     }
 }

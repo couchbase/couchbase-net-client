@@ -22,12 +22,6 @@ namespace Couchbase.Core.IO.Operations
         /// </summary>
         bool PreferReturns { get; }
 
-        /// <summary>
-        /// True when the SDK handles a failure of this operation and the application does not see it, for example one
-        /// read of a GetAnyReplica call. The periodic stats then do not count it as an error (RFC 0087).
-        /// </summary>
-        bool IsErrorHidden { get; }
-
         bool CanStream { get; }
 
         bool PreserveTtl { get; }
