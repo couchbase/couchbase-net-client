@@ -70,7 +70,24 @@ namespace Couchbase.Core.Retry
 
                     try
                     {
-                        var result = await send(state, token).ConfigureAwait(false);
+                        T result;
+                        try
+                        {
+                            result = await send(state, token).ConfigureAwait(false);
+                        }
+                        // A timeout from send ends the request, so it gets the reasons of the earlier attempts,
+                        // as the timeouts that this loop throws do.
+                        catch (UnambiguousTimeoutException e)
+                        {
+                            e.RetryReasons.AddRange(request.RetryReasons);
+                            throw;
+                        }
+                        catch (AmbiguousTimeoutException e)
+                        {
+                            e.RetryReasons.AddRange(request.RetryReasons);
+                            throw;
+                        }
+
                         var reason = result.RetryReason;
                         if (reason == RetryReason.NoRetry) return result;
 

@@ -737,6 +737,56 @@ namespace Couchbase.UnitTests.Core.Retry
 
         #endregion
 
+        #region Retry reasons on a timeout from send
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task RetryAsync_TimeoutFromSendAfterARetry_CarriesTheRetryReasons(bool ambiguous)
+        {
+            var timeout = ClientTimeout(ambiguous);
+            var retryOrchestrator = CreateRetryOrchestrator(out _);
+            var request = IdempotentQueryRequest(TimeSpan.FromSeconds(10));
+            var retriable = new Mock<IQueryResult<dynamic>>();
+            retriable.SetupGet(r => r.RetryReason).Returns(RetryReason.ServiceNotAvailable);
+            var calls = 0;
+
+            var ex = await Assert.ThrowsAsync(timeout.GetType(), () => retryOrchestrator.RetryAsync(_ =>
+                ++calls == 1 ? Task.FromResult(retriable.Object) : throw timeout, request).WaitAsync(Deadline));
+
+            Assert.Same(timeout, ex);
+            Assert.Equal(new[] { RetryReason.ServiceNotAvailable }, RetryReasonsOf(ex));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task RetryAsync_TimeoutFromSendOnTheFirstAttempt_HasNoRetryReasons(bool ambiguous)
+        {
+            var timeout = ClientTimeout(ambiguous);
+            var retryOrchestrator = CreateRetryOrchestrator(out _);
+            var request = IdempotentQueryRequest(TimeSpan.FromSeconds(10));
+
+            var ex = await Assert.ThrowsAsync(timeout.GetType(), () => retryOrchestrator.RetryAsync(
+                Task<IQueryResult<dynamic>> (_) => throw timeout, request).WaitAsync(Deadline));
+
+            Assert.Same(timeout, ex);
+            Assert.Empty(RetryReasonsOf(ex));
+        }
+
+        private static CouchbaseException ClientTimeout(bool ambiguous) => ambiguous
+            ? new AmbiguousTimeoutException("The query was timed out via the Token.")
+            : new UnambiguousTimeoutException("The query was timed out via the Token.");
+
+        private static List<RetryReason> RetryReasonsOf(Exception ex) => ex switch
+        {
+            UnambiguousTimeoutException e => e.RetryReasons,
+            AmbiguousTimeoutException e => e.RetryReasons,
+            _ => throw new ArgumentException("Not a timeout.", nameof(ex))
+        };
+
+        #endregion
+
         private static async Task<Exception> AssertThrowsIfExpectedAsync(Type exceptionType, Func<Task> action)
         {
             if (exceptionType != null)
