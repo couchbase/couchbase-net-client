@@ -101,6 +101,7 @@ namespace Couchbase.Analytics
         private async Task<AnalyticsResultBase<T>> SendQueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request,
             CancellationToken attemptToken)
         {
+            var hasRetryLogic = HasRetryLogic(attemptToken);
             using var deadline = CreateDeadline(attemptToken,
                 options.TimeoutValue ?? ClusterOptions.Default.AnalyticsTimeout, options.Token);
             attemptToken = deadline.FallbackToToken(attemptToken);
@@ -151,7 +152,7 @@ namespace Couchbase.Analytics
                     try
                     {
                         requestStopwatch.Restart();
-                        var response = await httpClient.SendAsync(httpRequestMessage, HttpClientFactory.DefaultCompletionOption, attemptToken)
+                        var response = await SendAsync(httpClient, httpRequestMessage, HttpClientFactory.DefaultCompletionOption, attemptToken)
                             .ConfigureAwait(false);
                         operationElapsed = requestStopwatch.Elapsed;
 
@@ -290,10 +291,20 @@ namespace Couchbase.Analytics
                         Parameters = _redactor.UserDataString(options.GetParametersAsJson())
                     };
 
+                    var canceled = new RequestCanceledException("The query was canceled.", e)
+                    {
+                        Context = context
+                    };
+
                     // Retriable transport error → exclude this node and let the orchestrator re-dispatch
                     if (e.TryExcludeFailedNode(options.ReadonlyValue, requestBase, analyticsUri))
                     {
-                        _logger.LogDebug(LoggingEvents.AnalyticsEvent,
+                        if (!hasRetryLogic)
+                        {
+                            throw canceled;
+                        }
+
+                        _logger.LogDebug(LoggingEvents.AnalyticsEvent, e,
                             "Analytics request hit a retriable transport error on node {endpoint}, will retry.",
                             analyticsUri);
 
@@ -301,19 +312,13 @@ namespace Couchbase.Analytics
                         // NoRetryException is surfaced only if the retry strategy decides not to retry.
                         result = new BlockAnalyticsResult<T>(Stream.Null, _typeSerializer);
                         result.RetryReason = RetryReason.ServiceNotAvailable;
-                        result.NoRetryException = new RequestCanceledException("The query was canceled.", e)
-                        {
-                            Context = context
-                        };
+                        result.NoRetryException = canceled;
                         UpdateLastActivity();
                         return result;
                     }
 
                     _logger.LogDebug(LoggingEvents.AnalyticsEvent, e, "Analytics request cancelled.");
-                    throw new RequestCanceledException("The query was canceled.", e)
-                    {
-                        Context = context
-                    };
+                    throw canceled;
                 }
             }
 

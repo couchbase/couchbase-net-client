@@ -1,6 +1,7 @@
 using System;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Threading.Tasks;
 using Couchbase.Core.IO.HTTP;
 using Xunit;
 
@@ -42,6 +43,14 @@ public class HttpRequestExceptionExtensionsTests
 
         Assert.True(ex.IsRetriableTransportError(isReadOnly: true));
         Assert.False(ex.IsRetriableTransportError(isReadOnly: false));
+    }
+
+    [Fact]
+    public void HttpConnectTimeoutException_Always_Retries()
+    {
+        var ex = new HttpConnectTimeoutException(new TaskCanceledException());
+
+        Assert.True(ex.IsRetriableTransportError(isReadOnly: false));
     }
 
     [Fact]
