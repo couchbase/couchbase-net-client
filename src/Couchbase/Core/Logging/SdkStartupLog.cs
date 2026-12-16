@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -28,7 +29,7 @@ namespace Couchbase.Core.Logging
         /// <summary>
         /// The SDK name, version and git hash, for example "couchbase-net-client 3.11.0 (git 1a2b3c4d5e)".
         /// </summary>
-        internal static readonly string SdkVersion = ReadSdkVersion();
+        internal static readonly string SdkVersion = Fact(ReadSdkVersion);
 
         /// <summary>
         /// Logs the startup line, and the WARN when the open Clusters for this connection string are above the limit.
@@ -40,8 +41,9 @@ namespace Couchbase.Core.Logging
             {
                 if (logger.IsEnabled(LogLevel.Information))
                 {
-                    LogStarted(logger, SdkVersion, Platform(), Environment.ProcessorCount, instanceId.Text,
-                        redactor.SystemData(connectionString), open.ForKey, open.Total, Settings(options, redactor));
+                    LogStarted(logger, SdkVersion, Fact(Platform), Fact(Memory), Environment.ProcessorCount, instanceId.Text,
+                        redactor.SystemData(connectionString), open.ForKey, open.Total,
+                        Fact(() => Settings(options, redactor)));
                 }
 
                 LogRiskySecurityConfig(logger, options);
@@ -106,6 +108,39 @@ namespace Couchbase.Core.Logging
         /// </summary>
         internal static string Platform() =>
             $"{RuntimeInformation.OSDescription.Trim()} {RuntimeInformation.OSArchitecture}, {RuntimeInformation.FrameworkDescription}";
+
+        /// <summary>
+        /// The garbage collector in use and, where the runtime gives it, the memory that it can use, for example
+        /// "server GC, memory limit 2048MB". In a container, that is the limit of the container.
+        /// </summary>
+        internal static string Memory()
+        {
+            var gc = GCSettings.IsServerGC ? "server GC" : "workstation GC";
+#if NETCOREAPP3_0_OR_GREATER
+            var limit = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            if (limit > 0)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0}, memory limit {1}MB", gc, limit / (1024 * 1024));
+            }
+#endif
+            return gc;
+        }
+
+        /// <summary>
+        /// A fact for the startup line, or "unknown" when it cannot be read, so that one fact never stops the line
+        /// (RFC 0087, "SDK startup").
+        /// </summary>
+        internal static string Fact(Func<string> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception)
+            {
+                return "unknown";
+            }
+        }
 
         /// <summary>
         /// Every setting with the value in effect, as a JSON object. Each key is the name of the option.
@@ -339,9 +374,9 @@ namespace Couchbase.Core.Logging
         }
 
         [LoggerMessage(1, LogLevel.Information,
-            "SDK started: {Sdk}, {Platform}, {Cpus} CPUs, instance {Instance}, {ConnectionString}, {OpenForConnectionString} Cluster open for this connection string and {OpenTotal} in the process, config {Settings}")]
-        private static partial void LogStarted(ILogger logger, string sdk, string platform, int cpus, string instance,
-            object? connectionString, int openForConnectionString, int openTotal, string settings);
+            "SDK started: {Sdk}, {Platform}, {Memory}, {Cpus} CPUs, instance {Instance}, {ConnectionString}, {OpenForConnectionString} Cluster open for this connection string and {OpenTotal} in the process, config {Settings}")]
+        private static partial void LogStarted(ILogger logger, string sdk, string platform, string memory, int cpus,
+            string instance, object? connectionString, int openForConnectionString, int openTotal, string settings);
 
         [LoggerMessage(2, LogLevel.Warning,
             "{Open} SDK Cluster objects are now open at once for {ConnectionString}, above the warning limit of {Limit}. This may be a resource leak: reuse a single Cluster object, and dispose each one when it is no longer needed. If this many is intended, raise the limit with ClusterOptions.MaxAllowedInstances.")]
