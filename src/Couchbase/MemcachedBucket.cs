@@ -150,18 +150,8 @@ namespace Couchbase
             {
                 //fetch the cluster map to avoid race condition with streaming http
                 var config = await _httpClusterMap.GetClusterMapAsync(
-                    Name, node.EndPoint, CancellationToken.None).ConfigureAwait(false);
-
-                if (Context.ClusterOptions.HasNetworkResolution)
-                {
-                    //Network resolution determined at the GCCCP level
-                    config.NetworkResolution = Context.ClusterOptions.EffectiveNetworkResolution;
-                }
-                else
-                {
-                    //A non-GCCCP cluster
-                    config.SetEffectiveNetworkResolution(Context.ClusterOptions);
-                }
+                    Name, node.EndPoint, CancellationToken.None).ConfigureAwait(false)
+                    ?? throw Context.NetworkSelector.CreateConfigIgnoredException(node.EndPoint);
 
                 ConfigSnapshot = new ConfigSnapshot(config, _ketamaKeyMapperFactory.Create(config));
 

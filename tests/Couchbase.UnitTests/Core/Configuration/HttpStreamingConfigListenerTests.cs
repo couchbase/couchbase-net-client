@@ -52,6 +52,56 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         [Fact]
+        public async Task StreamedConfigs_IgnoredConfigIsNotPublished_NextIsMappedOnTheNetworkOfTheSelector()
+        {
+            // The first line has no external address and the selector picked external, so only the second line
+            // reaches the config handler.
+            static string OneLine(string path) =>
+                ResourceHelper.ReadResource(path).Replace("\r", string.Empty).Replace("\n", string.Empty);
+            var lines = OneLine(@"Documents\Configs\config-localhost.json") + "\n"
+                + OneLine(@"Documents\Configs\private-link.json");
+
+            var published = new List<BucketConfig>();
+            var configHandler = new Mock<IConfigHandler>();
+            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>()))
+                .Callback<BucketConfig>(config =>
+                {
+                    lock (published)
+                    {
+                        published.Add(config);
+                    }
+                });
+            await using var configListener = CreateListener(
+                nameof(StreamedConfigs_IgnoredConfigIsNotPublished_NextIsMappedOnTheNetworkOfTheSelector),
+                new StreamsOneLineMessageHandler(lines), configHandler: configHandler.Object,
+                networkSelector: TestNetworkSelector.PickedExternal());
+
+            // The listener asks for its backoff only after it read every line of the stream.
+            var streamRead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            configListener.Delay = (_, _) =>
+            {
+                streamRead.TrySetResult(true);
+                return held.Task;
+            };
+            configListener.StartListening();
+
+            await streamRead.Task.WaitAsync(Deadline);
+            configListener.Dispose();
+            held.TrySetResult(true);
+            await configListener.DisposeAsync();
+
+            BucketConfig config;
+            lock (published)
+            {
+                config = Assert.Single(published);
+            }
+            Assert.Equal(NetworkResolution.External, config.NetworkResolution);
+            Assert.All(config.VBucketServerMap.ServerList,
+                server => Assert.StartsWith("private-endpoint.ui0cn1dkh45zmrb.cloud.couchbase.com:", server));
+        }
+
+        [Fact]
         public async Task Should_Continue_After_Failures()
         {
             var messageHandler = new ThrowsEveryTimeMessageHandler();
@@ -198,7 +248,8 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         private static HttpStreamingConfigListener CreateListener(string testName,
-            HttpMessageHandler messageHandler, int nodeCount = 1, IConfigHandler configHandler = null)
+            HttpMessageHandler messageHandler, int nodeCount = 1, IConfigHandler configHandler = null,
+            NetworkSelector networkSelector = null)
         {
 #pragma warning disable CS0618 // Type or member is obsolete
             var clusterOptions = new ClusterOptions()
@@ -231,7 +282,8 @@ namespace Couchbase.UnitTests.Core.Configuration
             }
 
             return new HttpStreamingConfigListener(mockBucket.Object,
-                clusterOptions, httpClientFactory, configHandler, mockLogger);
+                clusterOptions, httpClientFactory, configHandler, networkSelector ?? TestNetworkSelector.Create(),
+                mockLogger);
         }
 
         class StreamsOneLineMessageHandler(string line) : HttpMessageHandler

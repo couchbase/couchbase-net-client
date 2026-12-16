@@ -113,6 +113,10 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
 
             Assert.IsType<MultiplexingConnection>(connection);
+            // NCBC-4454. The connection runs its in-flight cleanup loop on the factory's clock, so close it first: the
+            // connect itself must leave no timer.
+            Assert.Equal(1, _clock.LiveTimers);
+            connection.Dispose();
             Assert.Equal(0, _clock.LiveTimers);
             _clock.Advance(ConnectTimeout);
             Assert.False(_listener.Pending());

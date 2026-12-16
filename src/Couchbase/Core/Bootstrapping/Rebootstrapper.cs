@@ -20,7 +20,8 @@ namespace Couchbase.Core.Bootstrapping
     /// <remarks>
     /// A rebootstrap starts when the nodes return no config, which means the bucket reload cannot rely on them.
     /// Each fetch creates a node of its own with a full pool, and disposes it after the fetch. The bucket stays open,
-    /// also when no host returns its config.
+    /// also when no host returns its config. A rebootstrap that gets DNS SRV records picks the network again on the
+    /// cluster config of its seed, and the bucket reload maps each bucket config on that network.
     /// </remarks>
     internal sealed class Rebootstrapper
     {
@@ -146,9 +147,9 @@ namespace Couchbase.Core.Bootstrapping
         /// </summary>
         /// <remarks>
         /// The hosts come from the config that the rebootstrap fetched and not from the config of the context, as a late
-        /// config of the old cluster can replace the config of the context in the meantime. The config has its network
-        /// set, meaning the hosts are the alternate addresses on the external network. A DNS SRV record that the config
-        /// does not list can name a host that left the cluster, and this step does not try it.
+        /// config of the old cluster can replace the config of the context in the meantime. The config is mapped on the
+        /// network that the rebootstrap picked, meaning the hosts are the addresses of the nodes on that network. A DNS
+        /// SRV record that the config does not list can name a host that left the cluster, and this step does not try it.
         /// </remarks>
         internal Task ReloadAsync(IEnumerable<BucketBase> buckets, BucketConfig clusterConfig,
             HostEndpointWithPort answered)

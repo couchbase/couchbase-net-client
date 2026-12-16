@@ -128,6 +128,11 @@ namespace Couchbase.Core.IO.Connections
         void SetEnding(KvConnectionEnding ending);
 
         /// <summary>
+        /// Why the connection ends, once a reason is recorded, else null.
+        /// </summary>
+        KvConnectionEnding? Ending { get; }
+
+        /// <summary>
         /// Add tags related to this connection to a tracing span.
         /// </summary>
         /// <param name="span">The tracing span to update.</param>

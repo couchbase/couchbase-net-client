@@ -121,6 +121,47 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 System.Text.Json.JsonSerializer.Deserialize<Couchbase.Core.IO.Operations.Hello.HelloKey>(helloKey).Identifier);
         }
 
+        // NCBC-4454. RFC 0087: in TLS 1.3 the server checks the client certificate after the client's handshake is
+        // done, so a rejection arrives as an alert at the HELLO read. The read loop closes the connection with that
+        // alert, and HELLO itself fails with only a general transport failure. The connect failed line must still be
+        // a TlsFailure at stage hello that gives the alert. Real connection, real HELLO path, real pool.
+        [Fact]
+        public async Task Tls13ClientCertificateRejectedAtHello_IsLoggedAsTlsFailureWithTheAlert()
+        {
+            using var clusterNode = MockClusterNode("default");
+            var stream = new Couchbase.UnitTests.Helpers.FeedStream();
+            // The server answers HELLO with the alert, which the TLS layer reports at the next read.
+            stream.OnWrite = () => stream.FailReads(KvConnectAttemptTests.OpenSslAlert());
+            var local = new System.Net.IPEndPoint(System.Net.IPAddress.Parse("10.0.1.5"), 53170);
+            var remote = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 11207);
+            var factory = new Mock<IConnectionFactory>();
+            factory
+                .Setup(m => m.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<KvConnectAttempt>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns((HostEndpointWithPort _, KvConnectAttempt attempt, CancellationToken _) =>
+                {
+                    // As the connection factory records a TLS connection whose handshake the client saw finish.
+                    attempt.UsesTls = true;
+                    attempt.TcpConnected(local, 0xA4FD, "00000f0c1a2b3c4d/000000000000a4fd");
+                    attempt.Stage = KvConnectStage.Tls;
+                    return Task.FromResult<IConnection>(new MultiplexingConnection(stream, 8, local, remote,
+                        NullLogger<MultiplexingConnection>.Instance, connectionId: 0xA4FD));
+                });
+            var logger = new Couchbase.UnitTests.Helpers.ListLogger<IConnectionPool>();
+            using var pool = new SingleConnectionPool(clusterNode.ConnectionInitializer, factory.Object, logger,
+                "default");
+
+            // The receive loop runs on its own, so this waits on real work: the backstop only stops a hang.
+            var error = await Record.ExceptionAsync(() => pool.InitializeAsync().WaitAsync(Deadline));
+
+            Assert.NotNull(error);
+            Assert.IsNotType<System.TimeoutException>(error);
+            var entry = Assert.Single(logger.Entries, e => e.Message.StartsWith("Failed to connect"));
+            Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+            Assert.EndsWith("at stage hello: TlsFailure (error:0A000418:SSL routines::tlsv1 alert unknown ca)",
+                entry.Message);
+        }
+
         private static SlicedMemoryOwner<byte> ResponseWithBody(IOperation op, string body)
         {
             var bodyBytes = System.Text.Encoding.UTF8.GetBytes(body);

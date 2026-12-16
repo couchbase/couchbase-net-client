@@ -91,6 +91,52 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
         #region CreateConnectionAsync
 
+        // The attempt number in the connect logs is the round. The order in which the connects of a round end
+        // must not change the number of the next round.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task NextConnectRound_GoesUpWhileAConnectOfTheRoundFails(bool failureFirst)
+        {
+            var refuse = false;
+            var connectionFactory = new Mock<IConnectionFactory>();
+            connectionFactory
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(() => refuse
+                    ? Task.FromException<IConnection>(new SocketException((int)SocketError.ConnectionRefused))
+                    : Task.FromResult(new Mock<IConnection>().Object));
+            var connectionInitializer = new Mock<IConnectionInitializer>();
+            connectionInitializer.SetupGet(m => m.EndPoint).Returns(_hostEndpoint);
+            var pool = new ConnectionPoolMock(connectionInitializer.Object, connectionFactory.Object,
+                new Mock<ILogger<IConnectionPool>>().Object);
+
+            async Task Connect(int round, bool fails)
+            {
+                refuse = fails;
+                if (fails)
+                {
+                    await Assert.ThrowsAsync<SocketException>(() => pool.CreateConnectionAsyncPublic(round));
+                }
+                else
+                {
+                    await pool.CreateConnectionAsyncPublic(round);
+                }
+            }
+
+            for (var round = 1; round <= 3; round++)
+            {
+                Assert.Equal(round, pool.NextConnectRoundPublic());
+                await Connect(round, fails: failureFirst);
+                await Connect(round, fails: !failureFirst);
+            }
+
+            // A round with no failure starts the count again.
+            Assert.Equal(4, pool.NextConnectRoundPublic());
+            await Connect(4, fails: false);
+            await Connect(4, fails: false);
+            Assert.Equal(1, pool.NextConnectRoundPublic());
+        }
+
         [Fact]
         public async Task CreateConnectionAsync_ReturnsFromFactory_WithInitializerEndpoint()
         {
@@ -399,8 +445,13 @@ namespace Couchbase.UnitTests.Core.IO.Connections
 
             public Task<IConnection> CreateConnectionAsyncPublic(CancellationToken cancellationToken = default)
             {
-                return CreateConnectionAsync(cancellationToken);
+                return CreateConnectionAsync(NextConnectRound(), cancellationToken);
             }
+
+            public int NextConnectRoundPublic() => NextConnectRound();
+
+            public Task<IConnection> CreateConnectionAsyncPublic(int round) =>
+                CreateConnectionAsync(round, CancellationToken.None);
         }
     }
 }
