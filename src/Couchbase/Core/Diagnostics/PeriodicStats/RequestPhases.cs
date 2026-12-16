@@ -40,12 +40,13 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
 
     /// <summary>
     /// The phase times of one request, KV or HTTP, on a clock's timestamps. Each mark ends the current phase and
-    /// starts the next, so one clock read times both. A struct in the request, so that timing allocates nothing.
-    /// Only the thread that has the request at the time changes it.
+    /// starts the next, so one clock read times both. Only a sampled request has one, so other requests stay small.
+    /// Only the thread that has the request at the time changes it. It is not pooled: after a timeout the connection
+    /// can still mark the request, and that must not change the times of another request.
     /// </summary>
-    internal struct RequestPhaseTimer
+    internal sealed class RequestPhaseTimer
     {
-        private long _start;
+        private readonly long _start;
         private long _at;
         private RequestPhase _current;
         private bool _inPhase;
@@ -57,17 +58,19 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         private long _serverMicros;
         private bool _hasServer;
 
-        /// <summary>True from <see cref="Begin"/> until <see cref="Finish"/>.</summary>
-        internal bool IsActive { get; private set; }
-
         /// <summary>Starts the request. The time before the first phase is <see cref="RequestPhase.Sdk"/>.</summary>
-        internal void Begin(long now)
+        internal RequestPhaseTimer(TimeProvider clock, RequestPhaseRecorder recorder)
         {
-            this = default;
-            IsActive = true;
-            _start = now;
-            _at = now;
+            Clock = clock;
+            Recorder = recorder;
+            _start = clock.GetTimestamp();
+            _at = _start;
         }
+
+        internal TimeProvider Clock { get; }
+
+        /// <summary>Where the phases go when the request ends.</summary>
+        internal RequestPhaseRecorder Recorder { get; }
 
         /// <summary>
         /// Starts <paramref name="phase"/> at <paramref name="now"/>, without ending a phase: the time since the
@@ -135,11 +138,10 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         /// Ends the request at <paramref name="end"/> and gives its phases in microseconds. The SDK phase is the time
         /// of the request that no other phase has.
         /// </summary>
-        internal RequestPhaseValues Finish(long end, long frequency)
+        internal RequestPhaseValues Finish(long end)
         {
             End(end);
-            IsActive = false;
-            var toMicros = 1_000_000.0 / frequency;
+            var toMicros = 1_000_000.0 / Clock.TimestampFrequency;
             var server = _hasServer ? _serverMicros : 0;
             var encode = Micros(_encode, toMicros);
             var ioWait = Micros(_ioWait, toMicros);

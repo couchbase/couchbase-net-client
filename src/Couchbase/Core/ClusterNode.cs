@@ -798,6 +798,7 @@ namespace Couchbase.Core
             }
             finally
             {
+                op.EndAttemptPhases();
                 if (counted)
                 {
                     stats!.Kv.RecordAttempt(timed ? op.DispatchLatency : null, timed ? op.LastServerDuration : null,

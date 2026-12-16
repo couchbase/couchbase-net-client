@@ -1,19 +1,23 @@
 #nullable enable
 using System;
+using System.Net.Http;
 using System.Threading;
+using Couchbase.Core.Retry;
 
 namespace Couchbase.Core.Diagnostics.PeriodicStats
 {
     /// <summary>
     /// The req phases of one HTTP request, across its attempts (RFC 0087, "Breakdowns"). The retry orchestrator makes
-    /// it and puts it in <see cref="Current"/>, where the <see cref="PeriodicStatsHttpHandler"/> of each attempt finds
-    /// it. An attempt can end after the orchestrator returns, at the end of its stream, so the request is recorded
+    /// it and puts it in <see cref="RequestBase.Phases"/>. The service client puts it on the message of each attempt,
+    /// where the <see cref="PeriodicStatsHttpHandler"/> finds it. An attempt can end after the orchestrator returns, at the end of its stream, so the request is recorded
     /// when the orchestrator and every attempt have ended.
     /// </summary>
     internal sealed class HttpRequestPhases
     {
-        /// <summary>The request on this async flow, or null outside the retry orchestrator.</summary>
-        internal static readonly AsyncLocal<HttpRequestPhases?> Current = new();
+        private const string MessageKey = "Couchbase.PeriodicStats.RequestPhases";
+#if NET5_0_OR_GREATER
+        private static readonly HttpRequestOptionsKey<HttpRequestPhases> OptionsKey = new(MessageKey);
+#endif
 
         /// <summary>A request that sampling left out: its attempts are counted, not timed.</summary>
         internal static readonly HttpRequestPhases NotTimed = new();
@@ -93,6 +97,34 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             var retry = Micros(Volatile.Read(ref _retry), toMicros);
             var sdk = Math.Max(0, Micros(now - _start, toMicros) - net - stream - retry);
             _recorder!.Record(new RequestPhaseValues(sdk, 0, 0, net, null, stream, retry));
+        }
+
+        /// <summary>
+        /// Puts the phases on the message of one attempt. Null, for a request outside the retry orchestrator, puts
+        /// nothing.
+        /// </summary>
+        internal static void Attach(HttpRequestMessage message, HttpRequestPhases? phases)
+        {
+            if (phases is null)
+            {
+                return;
+            }
+
+#if NET5_0_OR_GREATER
+            message.Options.Set(OptionsKey, phases);
+#else
+            message.Properties[MessageKey] = phases;
+#endif
+        }
+
+        /// <summary>The phases that <see cref="Attach"/> put on the message, or null.</summary>
+        internal static HttpRequestPhases? Of(HttpRequestMessage message)
+        {
+#if NET5_0_OR_GREATER
+            return message.Options.TryGetValue(OptionsKey, out var phases) ? phases : null;
+#else
+            return message.Properties.TryGetValue(MessageKey, out var phases) ? phases as HttpRequestPhases : null;
+#endif
         }
 
         private static long Micros(long ticks, double toMicros) => ticks <= 0 ? 0 : (long) (ticks * toMicros);

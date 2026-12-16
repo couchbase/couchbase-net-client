@@ -228,6 +228,7 @@ namespace Couchbase.Core.Logging
             w.Int(nameof(stats.BreakdownOnOperationTimeouts), stats.BreakdownOnOperationTimeouts);
             w.Int(nameof(stats.BreakdownOnUnexpectedDisconnects), stats.BreakdownOnUnexpectedDisconnects);
             w.Int(nameof(stats.BreakdownOnAvgProcessCpuPercent), stats.BreakdownOnAvgProcessCpuPercent);
+            w.Time(nameof(stats.BreakdownOnSdkDelay), stats.BreakdownOnSdkDelay);
             w.Kind(nameof(stats.OnReport), stats.OnReport);
             w.End();
 

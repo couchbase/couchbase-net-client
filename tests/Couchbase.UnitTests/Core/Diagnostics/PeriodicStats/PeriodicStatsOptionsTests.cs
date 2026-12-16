@@ -23,6 +23,7 @@ public class PeriodicStatsOptionsTests
         Assert.Equal(10, options.BreakdownOnOperationTimeouts);
         Assert.Equal(1, options.BreakdownOnUnexpectedDisconnects);
         Assert.Equal(90, options.BreakdownOnAvgProcessCpuPercent);
+        Assert.Equal(TimeSpan.FromSeconds(1), options.BreakdownOnSdkDelay);
     }
 
     [Fact]
@@ -53,6 +54,7 @@ public class PeriodicStatsOptionsTests
         Assert.Throws<InvalidArgumentException>(() => options.BreakdownOnOperationTimeouts = -1);
         Assert.Throws<InvalidArgumentException>(() => options.BreakdownOnUnexpectedDisconnects = -1);
         Assert.Throws<InvalidArgumentException>(() => options.BreakdownOnAvgProcessCpuPercent = -1);
+        Assert.Throws<InvalidArgumentException>(() => options.BreakdownOnSdkDelay = TimeSpan.FromTicks(-1));
     }
 
     [Fact]
@@ -65,6 +67,7 @@ public class PeriodicStatsOptionsTests
             BreakdownOnOperationTimeouts = 0,
             BreakdownOnUnexpectedDisconnects = 0,
             BreakdownOnAvgProcessCpuPercent = 0,
+            BreakdownOnSdkDelay = TimeSpan.Zero,
         };
 
         Assert.Equal(0, options.SubWindows);

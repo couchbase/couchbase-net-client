@@ -34,7 +34,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            var attempt = new Attempt(_collector, _stats);
+            var attempt = new Attempt(_collector, _stats, HttpRequestPhases.Of(request));
             HttpResponseMessage response;
             try
             {
@@ -81,14 +81,14 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             private bool _hasHeaders;
             private int _ended;
 
-            internal Attempt(PeriodicStatsCollector collector, ServiceStats stats)
+            internal Attempt(PeriodicStatsCollector collector, ServiceStats stats, HttpRequestPhases? request)
             {
                 _collector = collector;
                 _stats = stats;
 
                 // In the retry orchestrator, the request was sampled once for all its attempts; outside it (for
                 // example a management request), each attempt is sampled on its own.
-                _request = HttpRequestPhases.Current.Value;
+                _request = request;
                 _timed = _request?.IsTimed ?? collector.ShouldTime();
                 _started = _timed ? collector.Clock.GetTimestamp() : 0;
                 _request?.AttemptStarted();

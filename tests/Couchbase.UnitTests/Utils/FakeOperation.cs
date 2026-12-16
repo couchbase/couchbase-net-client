@@ -49,6 +49,10 @@ namespace Couchbase.UnitTests.Utils
         {
         }
 
+        public void EndAttemptPhases()
+        {
+        }
+
         public long? RetryWaitStarted() => null;
 
         public void RetryWaitEnded(long startedAt)

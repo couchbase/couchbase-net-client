@@ -113,6 +113,10 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
         {
         }
 
+        public void EndAttemptPhases()
+        {
+        }
+
         public long? RetryWaitStarted() => null;
 
         public void RetryWaitEnded(long startedAt)

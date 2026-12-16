@@ -219,6 +219,12 @@ namespace Couchbase.Core.IO.Operations
         /// <summary>Called by the node when it hands an attempt to a connection pool.</summary>
         void MarkQueued();
 
+        /// <summary>
+        /// Called by the node when an attempt is over. It ends the phase that a send that failed leaves in progress, so
+        /// that a retry backoff does not count in it.
+        /// </summary>
+        void EndAttemptPhases();
+
         /// <summary>The start of a retry backoff, or null when the request is not timed.</summary>
         long? RetryWaitStarted();
 

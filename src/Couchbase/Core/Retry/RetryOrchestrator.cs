@@ -48,15 +48,16 @@ namespace Couchbase.Core.Retry
             using var ctsp = CancellationTokenPairSourcePool.Shared.Rent(timeProvider, request.Timeout, request.Token);
             var token = ctsp.Token;
 
-            // RFC 0087: sample the request once, for all its attempts and its req phases. The HTTP handler of each
-            // attempt finds it on the async flow.
+            // RFC 0087: sample the request once, for all its attempts and its req phases. The service client
+            // puts them on the message of each attempt, for the HTTP handler.
             HttpRequestPhases? phases = null;
-            if (periodicStats?.Collector is { } sampler && ServiceOf(request) is { } statsService)
+            if (periodicStats?.Collector is { } sampler && ServiceOf(request) is { } statsService
+                && request is RequestBase requestBase)
             {
                 phases = sampler.ShouldTime()
                     ? new HttpRequestPhases(sampler.Clock, sampler.For(statsService).Requests)
                     : HttpRequestPhases.NotTimed;
-                HttpRequestPhases.Current.Value = phases;
+                requestBase.Phases = phases;
             }
 
             Type? outcomeErrorType = null;

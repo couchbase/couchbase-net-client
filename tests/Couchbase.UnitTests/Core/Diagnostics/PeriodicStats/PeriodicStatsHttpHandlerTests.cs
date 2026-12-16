@@ -229,11 +229,9 @@ public class PeriodicStatsHttpHandlerTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(c, 8)) };
         });
         var request = new HttpRequestPhases(clock, collector.For(StatsService.Query).Requests);
-        HttpRequestPhases.Current.Value = request;
         clock.Advance(TimeSpan.FromMilliseconds(1));
 
-        using var response = await client.GetAsync("http://node:8093/query/service",
-            HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.SendAsync(Message(request), HttpCompletionOption.ResponseHeadersRead);
         clock.Advance(TimeSpan.FromMilliseconds(2));
         request.Finish();
         Assert.False(collector.For(StatsService.Query).Requests.Collect().HasAny);
@@ -257,15 +255,38 @@ public class PeriodicStatsHttpHandlerTests
         {
             Content = new StringContent("x"),
         });
-        HttpRequestPhases.Current.Value = HttpRequestPhases.NotTimed;
 
-        using var response = await client.GetAsync("http://node:8093/query/service");
+        using var response = await client.SendAsync(Message(HttpRequestPhases.NotTimed));
         await response.Content.ReadAsStringAsync();
 
         var window = Query(collector);
         Assert.Equal(1, window.Attempts.Count);
         Assert.Equal(0, window.Attempts.Recorded);
         Assert.False(window.Requests.HasAny);
+    }
+
+    // A request is recorded once: a later HTTP call by the same code is not part of it.
+    [Fact]
+    public async Task AfterTheRequest_AnotherCallDoesNotRecordItAgain()
+    {
+        var (client, collector, clock, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var request = new HttpRequestPhases(clock, collector.For(StatsService.Query).Requests);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        using var first = await client.SendAsync(Message(request));
+        request.Finish();
+        Assert.Equal(1_000, Query(collector).Requests[RequestPhase.Sdk]);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var second = await client.GetAsync("http://node:8093/admin/ping");
+
+        Assert.Null(Query(collector).Requests[RequestPhase.Sdk]);
+    }
+
+    private static HttpRequestMessage Message(HttpRequestPhases phases)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, "http://node:8093/query/service");
+        HttpRequestPhases.Attach(message, phases);
+        return message;
     }
 
     // Sampling counts on each thread, so every attempt starts on one new thread.

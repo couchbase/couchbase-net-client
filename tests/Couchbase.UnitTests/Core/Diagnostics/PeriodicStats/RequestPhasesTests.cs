@@ -22,13 +22,20 @@ namespace Couchbase.UnitTests.Core.Diagnostics.PeriodicStats;
 // RFC 0087 "Breakdowns": the req phases of a request, from the start of the request to its end, across its attempts.
 public class RequestPhasesTests
 {
-    private const long Frequency = 1_000_000; // one tick is one microsecond
+    // At timestamp 0, with one tick a microsecond.
+    private static RequestPhaseTimer Timer() => new(new MicrosecondClock(), new RequestPhaseRecorder(1));
+
+    private sealed class MicrosecondClock : TimeProvider
+    {
+        public override long TimestampFrequency => 1_000_000;
+
+        public override long GetTimestamp() => 0;
+    }
 
     [Fact]
     public void Timer_EachMarkEndsOnePhaseAndStartsTheNext()
     {
-        var timer = new RequestPhaseTimer();
-        timer.Begin(0);
+        var timer = Timer();
         timer.Start(10, RequestPhase.IoWait);
         timer.Mark(30, RequestPhase.Encode);
         timer.Mark(35, RequestPhase.IoWait);
@@ -37,7 +44,7 @@ public class RequestPhasesTests
         timer.End(110);
         timer.AddServer(20);
 
-        var values = timer.Finish(120, Frequency);
+        var values = timer.Finish(120);
 
         Assert.Equal(20 + 5 + 10, values.IoWait);
         Assert.Equal(5, values.Encode);
@@ -45,21 +52,19 @@ public class RequestPhasesTests
         Assert.Equal(20, values.Srv);
         // Before the first phase (10) and after the last (10).
         Assert.Equal(20, values.Sdk);
-        Assert.False(timer.IsActive);
     }
 
     [Fact]
     public void Timer_MarkWithNoPhaseInProgress_AddsNothing()
     {
-        var timer = new RequestPhaseTimer();
-        timer.Begin(0);
+        var timer = Timer();
         timer.Mark(50, RequestPhase.Net);
         timer.Start(60, RequestPhase.IoWait);
         timer.End(70);
         timer.End(500);
         timer.Mark(600, RequestPhase.IoWait);
 
-        var values = timer.Finish(1000, Frequency);
+        var values = timer.Finish(1000);
 
         Assert.Equal(10, values.IoWait);
         Assert.Equal(0, values.Net);
@@ -70,11 +75,10 @@ public class RequestPhasesTests
     [Fact]
     public void Timer_RetryIsNotSdk()
     {
-        var timer = new RequestPhaseTimer();
-        timer.Begin(0);
+        var timer = Timer();
         timer.AddRetry(300, 900);
 
-        var values = timer.Finish(1000, Frequency);
+        var values = timer.Finish(1000);
 
         Assert.Equal(300, values.Retry);
         Assert.Equal(700, values.Sdk);
@@ -241,6 +245,39 @@ public class RequestPhasesTests
         var snapshot = recorder.Collect();
         Assert.Equal(30_000, snapshot[RequestPhase.Retry]);
         Assert.Equal(1_000, snapshot[RequestPhase.Sdk]);
+    }
+
+    // Not every reply is read, so a retry must not count the server time of the attempt before it again.
+    [Fact]
+    public async Task KvRetry_WithoutAServerTime_DoesNotCountTheLastOneAgain()
+    {
+        var clock = new FakeTimeProvider();
+        var recorder = new RequestPhaseRecorder(1);
+        using var op = CreateReplace(clock, encodeTime: TimeSpan.Zero);
+
+        op.BeginRequestPhases(clock, recorder);
+        await Attempt(Reply(ResponseStatus.VBucketBelongsToAnotherServer, encodedServerDuration: 20));
+        var server = op.LastServerDuration!.Value;
+        op.Reset();
+        await Attempt(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.TemporaryFailure));
+        op.FinishRequestPhases();
+
+        var snapshot = recorder.Collect();
+        Assert.Null(op.LastServerDuration);
+        Assert.True(server > 0);
+        Assert.Equal(server, snapshot[RequestPhase.Srv]);
+        Assert.Equal(20_000 - server, snapshot[RequestPhase.Net]);
+
+        async Task Attempt(object reply)
+        {
+            op.BeginAttempt(clock);
+            op.MarkQueued();
+            await op.SendAsync(Connection(op, clock, slotWait: TimeSpan.Zero));
+            clock.Advance(TimeSpan.FromMilliseconds(10));
+            op.MarkResponseReceived();
+            op.HandleOperationCompleted(reply is byte[] frame ? Owner(frame) : (SlicedMemoryOwner<byte>) reply);
+            await op.Completed;
+        }
     }
 
     // The continuation that runs inside the completion, as it does for an application that awaits the result.

@@ -186,9 +186,9 @@ public class RetryOrchestratorPeriodicStatsTests
         public RetryReason RetryReason { get; } = reason;
     }
 
-    // An HTTP request is on the async flow of its attempts, and is recorded when the orchestrator is done with it.
+    // The request keeps its phases for all its attempts, and is recorded when the orchestrator is done with it.
     [Fact]
-    public async Task HttpRequest_IsOnTheFlowOfItsAttempts_AndIsRecorded()
+    public async Task HttpRequest_HasItsPhasesOnEveryAttempt_AndIsRecorded()
     {
         var (orchestrator, collector, clock) = Create();
         orchestrator.Delay = (_, _) =>
@@ -207,7 +207,7 @@ public class RetryOrchestratorPeriodicStatsTests
 
         Task<FakeResult> Send()
         {
-            seen.Add(HttpRequestPhases.Current.Value);
+            seen.Add(request.Phases);
             clock.Advance(TimeSpan.FromMilliseconds(2));
             return Task.FromResult(new FakeResult(reasons[seen.Count - 1]));
         }
@@ -217,7 +217,6 @@ public class RetryOrchestratorPeriodicStatsTests
         Assert.Equal(2, seen.Count);
         Assert.True(seen[0]!.IsTimed);
         Assert.Same(seen[0], seen[1]);
-        Assert.Null(HttpRequestPhases.Current.Value);
         var requests = collector.Collect().Services.Single(s => s.Service == StatsService.Query).Requests;
         Assert.Equal(30_000, requests[RequestPhase.Retry]);
         // No attempt went through the handler here, so all the time outside the backoff is SDK time.

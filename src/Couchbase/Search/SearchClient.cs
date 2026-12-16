@@ -155,6 +155,7 @@ namespace Couchbase.Search
                 {
                     Content = content
                 };
+                HttpRequestPhases.Attach(httpRequestMessage, ftsSearchRequest?.Phases);
 
                 requestStopwatch.Restart();
 

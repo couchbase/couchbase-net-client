@@ -51,10 +51,8 @@ namespace Couchbase.Core.IO.Operations
         private volatile bool _dispatched;
         private volatile bool _responded;
 
-        // RFC 0087 req phases of the whole request, across its attempts. Only for a request the periodic stats sample.
-        private RequestPhaseTimer _phases;
-        private TimeProvider? _phaseClock;
-        private RequestPhaseRecorder? _phaseRecorder;
+        // RFC 0087 req phases of the whole request, across its attempts. Null for a request the periodic stats do not time.
+        private RequestPhaseTimer? _phases;
 
         // An OperationCancelCause. Set once for each attempt, by the first cancel.
         private int _cancelCause;
@@ -205,6 +203,9 @@ namespace Couchbase.Core.IO.Operations
             Volatile.Write(ref _cancelCause, (int) OperationCancelCause.None);
             Volatile.Write(ref _orphanLatencyRecorded, 0);
             _dispatchClock = dispatchClock;
+
+            // Not every reply is read, so the server time of the last attempt would count again for this one.
+            LastServerDuration = null;
         }
 
         /// <inheritdoc />
@@ -218,7 +219,7 @@ namespace Couchbase.Core.IO.Operations
             _responded = false;
             _dispatchedAt = clock.GetTimestamp();
             _dispatched = true;
-            _phases.Mark(_dispatchedAt, RequestPhase.Net);
+            _phases?.Mark(_dispatchedAt, RequestPhase.Net);
         }
 
         /// <inheritdoc />
@@ -229,7 +230,7 @@ namespace Couchbase.Core.IO.Operations
             {
                 _respondedAt = _dispatchClock!.GetTimestamp();
                 _responded = true;
-                _phases.Mark(_respondedAt, RequestPhase.IoWait);
+                _phases?.Mark(_respondedAt, RequestPhase.IoWait);
 
                 // A response to an attempt that already timed out. Record it here, before the connection handles the
                 // status: a terminal range scan status throws before the response reaches HandleOperationCompleted.
@@ -273,74 +274,80 @@ namespace Couchbase.Core.IO.Operations
         public void BeginRequestPhases(TimeProvider clock, RequestPhaseRecorder? recorder)
         {
             PhaseTiming = recorder is null ? PhaseTiming.NotTimed : PhaseTiming.Timed;
-            _phaseRecorder = recorder;
-            if (recorder is not null)
-            {
-                _phaseClock = clock;
-                _phases.Begin(clock.GetTimestamp());
-            }
+            _phases = recorder is null ? null : new RequestPhaseTimer(clock, recorder);
         }
 
         /// <inheritdoc />
         public void MarkQueued()
         {
-            if (_phases.IsActive)
+            if (_phases is { } phases)
             {
-                _phases.Start(_phaseClock!.GetTimestamp(), RequestPhase.IoWait);
+                phases.Start(phases.Clock.GetTimestamp(), RequestPhase.IoWait);
             }
         }
 
         /// <inheritdoc />
-        public long? RetryWaitStarted() => _phases.IsActive ? _phaseClock!.GetTimestamp() : null;
+        public void EndAttemptPhases() => EndPhase();
+
+        /// <inheritdoc />
+        public long? RetryWaitStarted() => _phases?.Clock.GetTimestamp();
 
         /// <inheritdoc />
         public void RetryWaitEnded(long startedAt)
         {
-            if (_phases.IsActive)
+            if (_phases is { } phases)
             {
-                var now = _phaseClock!.GetTimestamp();
-                _phases.AddRetry(now - startedAt, now);
+                var now = phases.Clock.GetTimestamp();
+                phases.AddRetry(now - startedAt, now);
             }
         }
 
         /// <inheritdoc />
         public void FinishRequestPhases()
         {
-            if (!_phases.IsActive || _phaseRecorder is not { } recorder)
+            if (_phases is not { } phases)
             {
                 return;
             }
 
-            // A request that ended outside an attempt (a send that threw, a cancel in a backoff) ends now; otherwise
-            // where its last attempt ended. What follows, in the caller, is the application's time.
-            var end = _phases.InPhase ? _phaseClock!.GetTimestamp() : _phases.LastEnd;
-            recorder.Record(_phases.Finish(end, _phaseClock!.TimestampFrequency));
+            // The request ends where its last attempt or backoff ended. What follows, in the caller, is the
+            // application's time.
+            _phases = null;
+            var end = phases.InPhase ? phases.Clock.GetTimestamp() : phases.LastEnd;
+            phases.Recorder.Record(phases.Finish(end));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void MarkPhase(RequestPhase next)
         {
-            if (_phases.InPhase)
+            if (_phases is { InPhase: true } phases)
             {
-                _phases.Mark(_phaseClock!.GetTimestamp(), next);
+                phases.Mark(phases.Clock.GetTimestamp(), next);
+            }
+        }
+
+        private void EndPhase()
+        {
+            if (_phases is { InPhase: true } phases)
+            {
+                phases.End(phases.Clock.GetTimestamp());
             }
         }
 
         // Completes a timed attempt. The completion can run the caller's continuation on this thread, the
         // application's code included, and that time is the user phase.
-        private void CompleteTimed(ResponseStatus status)
+        private void CompleteTimed(RequestPhaseTimer phases, ResponseStatus status)
         {
-            var clock = _phaseClock!;
+            var clock = phases.Clock;
             var completing = clock.GetTimestamp();
-            _phases.End(completing);
+            phases.End(completing);
             if (LastServerDuration is { } server)
             {
-                _phases.AddServer(server);
+                phases.AddServer(server);
             }
 
-            var recorder = _phaseRecorder;
             _valueTaskSource.SetResult(status);
-            recorder?.Record(RequestPhase.User,
+            phases.Recorder.Record(RequestPhase.User,
                 (long) ((clock.GetTimestamp() - completing) * 1_000_000.0 / clock.TimestampFrequency));
         }
 
@@ -933,11 +940,7 @@ namespace Couchbase.Core.IO.Operations
                 }
             }
 
-            if (_phases.InPhase)
-            {
-                _phases.End(_phaseClock!.GetTimestamp());
-            }
-
+            EndPhase();
             _valueTaskSource.SetException(ex);
             return true;
         }
@@ -994,9 +997,9 @@ namespace Couchbase.Core.IO.Operations
                         Timeout.TotalMilliseconds.ToStringInvariant()!);
                 }
 
-                if (_phases.InPhase)
+                if (_phases is { InPhase: true } phases)
                 {
-                    CompleteTimed(status);
+                    CompleteTimed(phases, status);
                 }
                 else
                 {

@@ -11,6 +11,7 @@ using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
+using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
@@ -368,6 +369,36 @@ namespace Couchbase.UnitTests.Core
             var kv = collector.Collect().Services.Single(s => s.Service == StatsService.Kv);
             Assert.Equal(2, kv.Attempts.Count);
             Assert.Equal(sampled ? 2 : 0, kv.Attempts.Recorded);
+        }
+
+        // A send that fails ends the wait for the connection, so the backoff after it counts only as a retry.
+        [Fact]
+        public async Task SendAsync_SendThrows_TheBackoffIsNotIoWait()
+        {
+            var (context, clock) = CreateStatsContext();
+            using var _ = context;
+            var requests = context.PeriodicStats.Kv.Requests;
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns(() =>
+                {
+                    clock.Advance(TimeSpan.FromMilliseconds(3));
+                    return Task.FromException(new SendQueueFullException());
+                });
+            using var clusterNode = CreateClusterNode(context, pool.Object, host: TestNode);
+            using var op = new Get<object> { Key = "k" };
+
+            op.BeginRequestPhases(clock, requests);
+            await Assert.ThrowsAsync<SendQueueFullException>(() => clusterNode.SendAsync(op));
+            var started = op.RetryWaitStarted();
+            clock.Advance(TimeSpan.FromSeconds(1));
+            op.RetryWaitEnded(started.Value);
+            op.FinishRequestPhases();
+
+            var phases = requests.Collect();
+            Assert.Equal(3_000, phases[RequestPhase.IoWait]);
+            Assert.Equal(1_000_000, phases[RequestPhase.Retry]);
+            Assert.Equal(0, phases[RequestPhase.Sdk]);
         }
 
         private static (ClusterContext Context, FakeTimeProvider Clock) CreateStatsContext(int sampleEvery = 1)

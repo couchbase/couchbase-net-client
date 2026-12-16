@@ -67,7 +67,7 @@ namespace Couchbase.LoadTests.Core.Diagnostics
         }
 
         /// <summary>
-        /// The req phases that PR 2 adds to a timed KV request with one attempt: the 6 new clock reads (start, pool
+        /// The req phases of a timed KV request with one attempt: the 6 new clock reads (start, pool
         /// hand-off, encode, write wait, completion, after the completion), the phase sums, and the maxima. The write
         /// and response clock reads are already paid by the attempt latency, so they are reused here.
         /// </summary>
@@ -79,8 +79,7 @@ namespace Couchbase.LoadTests.Core.Diagnostics
             var frequency = clock.TimestampFrequency;
             Run((_, v) =>
             {
-                var timer = new RequestPhaseTimer();
-                timer.Begin(clock.GetTimestamp());
+                var timer = new RequestPhaseTimer(clock, recorder);
                 timer.Start(clock.GetTimestamp(), RequestPhase.IoWait);
                 timer.Mark(clock.GetTimestamp(), RequestPhase.Encode);
                 timer.Mark(clock.GetTimestamp(), RequestPhase.IoWait);
@@ -92,7 +91,7 @@ namespace Couchbase.LoadTests.Core.Diagnostics
                 timer.AddServer(50 + (v & 0xFF));
                 recorder.Record(RequestPhase.User,
                     (long) ((clock.GetTimestamp() - completing) * 1_000_000.0 / frequency));
-                recorder.Record(timer.Finish(timer.LastEnd, frequency));
+                recorder.Record(timer.Finish(timer.LastEnd));
             });
         }
 
