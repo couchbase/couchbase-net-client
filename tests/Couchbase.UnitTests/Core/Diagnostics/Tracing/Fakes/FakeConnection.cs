@@ -65,5 +65,7 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
         public void SetEnding(KvConnectionEnding ending)
         {
         }
+
+        public KvConnectionEnding Ending => null;
     }
 }

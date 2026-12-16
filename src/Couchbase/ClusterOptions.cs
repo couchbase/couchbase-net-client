@@ -1004,6 +1004,7 @@ namespace Couchbase
         /// is <c>max_allowed_instances</c>.
         /// </remarks>
         /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">The value is negative.</exception>
+        [InterfaceStability(Level.Volatile)]
         public int MaxAllowedInstances
         {
             get => _maxAllowedInstances;
@@ -1125,13 +1126,19 @@ namespace Couchbase
         public bool EnableDnsSrvResolution { get; set; } = true;
 
         /// <summary>
-        /// Specifies the network resolution strategy to use for alternative network; used in some container
-        /// environments where there maybe internal and external addresses for connecting.
+        /// Names the network whose node addresses the SDK connects to. A node can have a default address and alternate
+        /// addresses, for example an external address for clients outside a container network.
         /// </summary>
-        /// <remarks>The default is "Auto"; Alternative addresses will be used if available.</remarks>
+        /// <remarks>
+        /// The default is <see cref="Couchbase.NetworkResolution.Auto"/>. The SDK then picks the network from the seed
+        /// hosts of the connection string. A seed that matches an address of a node picks the network of that address.
+        /// With no match the SDK uses the external addresses when a node has them, and the default addresses if not. A
+        /// new config does not change the pick. When the SDK bootstraps again from new DNS SRV records, it picks the
+        /// network again. The value can also be <see cref="Couchbase.NetworkResolution.Default"/>,
+        /// <see cref="Couchbase.NetworkResolution.External"/> or the name of a custom network. A node with no address
+        /// on the network gets no connection.
+        /// </remarks>
         public string NetworkResolution { get; set; } = Couchbase.NetworkResolution.Auto;
-        [CanBeNull] internal string? EffectiveNetworkResolution { get; set; }
-        internal bool HasNetworkResolution => !string.IsNullOrWhiteSpace(EffectiveNetworkResolution);
 
         /// <summary>
         /// Enables compression for key/value operations.

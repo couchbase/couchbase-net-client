@@ -92,6 +92,9 @@ namespace Couchbase.Core.IO.Operations
 
         public bool PreferReturns { get; internal set; }
 
+        /// <inheritdoc />
+        public bool IsErrorHidden { get; internal set; }
+
         public virtual bool PreserveTtl { get; set; } = false;
 
         /// <inheritdoc />
@@ -606,7 +609,7 @@ namespace Couchbase.Core.IO.Operations
         }
 
         /// <inheritdoc />
-        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost)
+        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector)
         {
             if (GetResponseStatus() != ResponseStatus.VBucketBelongsToAnotherServer)
             {
@@ -617,7 +620,7 @@ namespace Couchbase.Core.IO.Operations
             var length = Header.TotalLength - offset;
             return length > 0
                 ? ConfigParser.Parse(Data.Slice(offset, length), Header.DataType, originHost, transcoder,
-                    OperationCompressor, Span)
+                    OperationCompressor, Span, selector)
                 : null;
         }
 

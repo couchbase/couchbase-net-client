@@ -59,6 +59,17 @@ namespace Couchbase.Core.IO.Operations
 
         internal ulong? Revision { get; set; }
 
+        /// <summary>
+        /// The network selector of the cluster, which maps the config on the network of the cluster.
+        /// </summary>
+        internal NetworkSelector NetworkSelector { get; init; }
+
+        /// <summary>
+        /// True when the parse picks the network again on this config, for the seed fetch of a rebootstrap from new
+        /// DNS SRV records.
+        /// </summary>
+        internal bool PickNetworkAgain { get; init; }
+
         protected override void BeginSend()
         {
             Flags = new Flags
@@ -110,7 +121,7 @@ namespace Couchbase.Core.IO.Operations
                     var length = Header.TotalLength - Header.BodyOffset;
 
                     bucketConfig = ConfigParser.Parse(buffer.Slice(offset, length), Header.DataType, EndPoint.Host,
-                        Transcoder, OperationCompressor, Span);
+                        Transcoder, OperationCompressor, Span, NetworkSelector, PickNetworkAgain);
                 }
                 catch (Exception e)
                 {

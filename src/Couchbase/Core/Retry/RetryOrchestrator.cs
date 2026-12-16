@@ -126,7 +126,6 @@ namespace Couchbase.Core.Retry
 
                                 request.IncrementAttempts(reason);
                                 periodicStats?.Collector?.RecordRetry(reason);
-                            periodicStats?.Collector?.RecordRetry(reason);
 
                                 //temp fix for query unit tests
                                 if (request.Attempts > 9)
@@ -331,8 +330,10 @@ namespace Couchbase.Core.Retry
                 operation.StopRecording(outcomeErrorType);
                 operation.FinishRequestPhases();
 
-                // RFC 0087: the failure the user sees is one error.
-                if (outcomeErrorType is not null && periodicStats?.Collector is { } stats)
+                // RFC 0087: the failure the user sees is one error. A failed collection ID fetch counts for the
+                // operation that needed the ID.
+                if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
+                    && !operation.IsErrorHidden && !PeriodicStatsCollector.IsHousekeeping(operation.OpCode))
                 {
                     stats.RecordError(StatsService.Kv, outcomeErrorType);
                 }

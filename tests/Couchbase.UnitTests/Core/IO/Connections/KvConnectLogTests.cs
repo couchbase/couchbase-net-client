@@ -11,6 +11,8 @@ using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Connections;
+using Couchbase.Core.IO.Connections.Channels;
+using Couchbase.Core.IO.Connections.DataFlow;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -91,6 +93,22 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var kv = _stats.Collect().Services[0];
             Assert.Equal(0, kv.ConnectOk);
             Assert.Equal(1, Assert.Single(kv.ConnectFailures, f => f.Key == expected).Value);
+        }
+
+        // The count has the category of the log line, also when the error that ended the connection gives it.
+        [Fact]
+        public async Task Failed_ByTheConnectionsOwnError_IsCountedAsLogged()
+        {
+            _connection.SetupGet(c => c.Ending).Returns(KvConnectionEnding.Error(new IOException("decrypt failed",
+                new System.Security.Cryptography.CryptographicException("tlsv1 alert unknown ca"))));
+            var pool = Pool(bucket: Bucket, failure: Failure.Hello, onTcpConnected: attempt => attempt.UsesTls = true);
+
+            var initialize = AssertCompleted(pool.InitializeAsync());
+            await Assert.ThrowsAnyAsync<Exception>(() => initialize);
+
+            Assert.Contains("TlsFailure", Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning).Message);
+            Assert.Equal(KvConnectFailureCategory.TlsFailure,
+                Assert.Single(_stats.Collect().Services[0].ConnectFailures).Key);
         }
 
         [Fact]
@@ -273,7 +291,60 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Information);
         }
 
-        // The attempt number counts the failed attempts since the pool last connected.
+        // A pool opens its first connections together, so they are one round and each is attempt 1.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task ParallelConnects_ShareTheAttemptNumber(bool channel)
+        {
+            var initializer = new Mock<IConnectionInitializer>();
+            initializer.SetupGet(m => m.EndPoint).Returns(_endPoint);
+            initializer
+                .Setup(m => m.InitializeConnectionAsync(It.IsAny<IConnection>(), It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            var factory = new Mock<IConnectionFactory>();
+            var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var starts = 0;
+            factory
+                .Setup(m => m.CreateAndConnectAsync(_endPoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    // No connect ends before both have started.
+                    if (Interlocked.Increment(ref starts) == 2)
+                    {
+                        release.TrySetResult(true);
+                    }
+
+                    await release.Task.ConfigureAwait(false);
+                    return new Mock<IConnection>().Object;
+                });
+            var scaleController = new Mock<IConnectionPoolScaleController>();
+            var redactor = new Redactor(RedactionLevel.None);
+            var bothConnected = new CountdownEvent(2);
+            var lines = new ConcurrentQueue<string>();
+            void OnLine(string message)
+            {
+                if (message.StartsWith("Connected to KV"))
+                {
+                    lines.Enqueue(message);
+                    bothConnected.Signal();
+                }
+            }
+
+            using IConnectionPool pool = channel
+                ? new ChannelConnectionPool(initializer.Object, factory.Object, scaleController.Object, redactor,
+                    new CallbackLogger<ChannelConnectionPool>(OnLine), _clock, 1024, Bucket) { MinimumSize = 2, MaximumSize = 2 }
+                : new DataFlowConnectionPool(initializer.Object, factory.Object, scaleController.Object, redactor,
+                    new CallbackLogger<DataFlowConnectionPool>(OnLine), 1024, Bucket) { MinimumSize = 2, MaximumSize = 2 };
+
+            await pool.InitializeAsync().WaitAsync(Deadline);
+            // The channel pool is ready at its first connection, so the second can still be on its way.
+            Assert.True(bothConnected.Wait(Deadline));
+
+            Assert.All(lines, line => Assert.Contains("attempt 1 in", line));
+        }
+
+        // The attempt number counts the failed rounds since the pool last connected.
         [Fact]
         public async Task AttemptNumber_CountsTheFailuresSinceTheLastConnect()
         {
@@ -325,28 +396,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 entry.Message);
         }
 
-        // RFC 0087: in TLS 1.3 a rejected client certificate arrives as an alert when HELLO reads. It is a TlsFailure at
-        // stage hello, with the alert as the reason.
-        [Fact]
-        public async Task Failed_Tls13ClientCertificateRejected_IsTlsFailureAtHello()
-        {
-            _connection.SetupGet(c => c.IsSecure).Returns(true);
-            var pool = Pool(bucket: Bucket, onTcpConnected: attempt => attempt.UsesTls = true,
-                initialize: (attempt, _) =>
-                {
-                    attempt.Stage = KvConnectStage.Hello;
-                    return Task.FromException(KvConnectAttemptTests.OpenSslAlert());
-                });
-
-            var initialize = AssertCompleted(pool.InitializeAsync());
-            await Assert.ThrowsAnyAsync<Exception>(() => initialize);
-
-            var entry = Assert.Single(_logger.Entries, e => e.Level >= LogLevel.Information);
-            Assert.Equal(LogLevel.Warning, entry.Level);
-            Assert.StartsWith("Failed to connect to KV localhost:11210 (TLS) for bucket ", entry.Message);
-            Assert.EndsWith("at stage hello: TlsFailure (error:0A000418:SSL routines::tlsv1 alert unknown ca)",
-                entry.Message);
-        }
+        // RFC 0087: a TLS 1.3 client certificate rejected at the HELLO read is tested with a real connection and the
+        // real HELLO path in KvConnectionInitializerTests, as only the closed connection's error has the alert.
 
         // In TLS 1.2 the same rejection fails the handshake. The line gives the alert, not "see inner exception".
         [Fact]
@@ -489,6 +540,16 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 ConnectRedactor = redactor,
                 ConnectStats = _stats
             };
+        }
+
+        private sealed class CallbackLogger<T>(Action<string> onLine) : ILogger<T>
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter) => onLine(formatter(state, exception));
         }
 
         private sealed class CapturingLogger : ILogger<IConnectionPool>

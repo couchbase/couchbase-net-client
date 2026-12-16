@@ -24,6 +24,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly IConfigHandler _configHandler;
         private readonly IConfigUpdateEventSink _configSubscriber;
+        private readonly NetworkSelector _networkSelector;
         private readonly string _streamingUriPath;
         private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
         private Task? _backgroundTask = null;
@@ -41,13 +42,14 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             static (duration, cancellationToken) => Task.Delay(duration, cancellationToken);
 
         public HttpStreamingConfigListener(IConfigUpdateEventSink configSubscriber, ClusterOptions clusterOptions, ICouchbaseHttpClientFactory httpClientFactory,
-            IConfigHandler configHandler, ILogger<HttpStreamingConfigListener> logger)
+            IConfigHandler configHandler, NetworkSelector networkSelector, ILogger<HttpStreamingConfigListener> logger)
         {
             _configSubscriber = configSubscriber ?? throw new ArgumentNullException(nameof(configSubscriber));
             _streamingUriPath = "/pools/default/bs/" + _configSubscriber.Name;
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
             _configHandler = configHandler ?? throw new ArgumentNullException(nameof(configHandler));
+            _networkSelector = networkSelector ?? throw new ArgumentNullException(nameof(networkSelector));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
@@ -142,7 +144,12 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                 {
                                     if (config != string.Empty)
                                     {
-                                        _configHandler.Publish(ConfigParser.Parse(config, node.EndPoint.Host));
+                                        var bucketConfig = ConfigParser.Parse(config, node.EndPoint.Host,
+                                            _networkSelector);
+                                        if (bucketConfig is not null)
+                                        {
+                                            _configHandler.Publish(bucketConfig);
+                                        }
                                     }
 
                                     // on success, reset the exponential delay

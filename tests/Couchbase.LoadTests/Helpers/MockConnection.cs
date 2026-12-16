@@ -69,5 +69,7 @@ namespace Couchbase.LoadTests.Helpers
         public void SetEnding(KvConnectionEnding ending)
         {
         }
+
+        public KvConnectionEnding Ending => null;
     }
 }

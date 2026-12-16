@@ -11,6 +11,10 @@ namespace Couchbase.Core.Configuration.Server.Streaming
     /// </summary>
     internal abstract class HttpClusterMapBase
     {
+        /// <summary>
+        /// Fetches the config of a bucket over HTTP.
+        /// </summary>
+        /// <returns>The config, or null when the config is ignored as no node has an address on the picked network.</returns>
         public abstract Task<BucketConfig> GetClusterMapAsync(string bucketName, HostEndpoint hostEndpoint,
             CancellationToken cancellationToken);
     }
@@ -46,7 +50,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             {
                 response.EnsureSuccessStatusCode();
                 var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                return await ConfigParser.ParseAsync(stream, uri.Host, cancellationToken).ConfigureAwait(false);
+                return await ConfigParser.ParseAsync(stream, uri.Host, _context.NetworkSelector, cancellationToken).ConfigureAwait(false);
             }
         }
     }

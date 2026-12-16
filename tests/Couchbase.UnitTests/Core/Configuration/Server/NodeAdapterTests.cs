@@ -17,7 +17,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\private-link.json",
                 InternalSerializationContext.Default.BucketConfig);
-            config.NetworkResolution = "external";
+            config.ApplyNetwork(NetworkResolution.External);
 
             var nodes = config.GetNodes();
             Assert.True(nodes[0].IsQueryNode);
@@ -47,6 +47,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var config = ResourceHelper.ReadResource("global-config-with-alt-addresses.json",
                 InternalSerializationContext.Default.BucketConfig);
+            config.ApplyNetwork(NetworkResolution.External);
 
             var nodeAdapters = config.GetNodes();
             Assert.NotNull(nodeAdapters);
@@ -101,9 +102,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             Assert.NotNull(adapter);
         }
 
+        // The parser replaces $HOST with the origin host before an adapter exists, so the adapter keeps the text.
         [Theory]
-        [InlineData("$HOST", "localhost")]
-        [InlineData("$HOST:8091", "localhost")]
+        [InlineData("$HOST", "$HOST")]
+        [InlineData("$HOST:8091", "$HOST")]
         [InlineData("192.168.1.1", "192.168.1.1")]
         [InlineData("192.168.1.1:8091", "192.168.1.1")]
         [InlineData("cb1.somewhere.org", "cb1.somewhere.org")]
@@ -164,10 +166,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                     ["external"] = new() { Hostname = "external" }
                 }
             };
-            var bucketConfig = new BucketConfig
-            {
-                Name = "default", NetworkResolution = networkResolution, NodesExt = [nodeExt]
-            };
+            var bucketConfig = new BucketConfig { Name = "default", NodesExt = [nodeExt] };
+            bucketConfig.ApplyNetwork(networkResolution);
             var adapter = new NodeAdapter(new Node { Hostname = "internal:8091" }, nodeExt, bucketConfig);
             var logger = new ListLogger();
 
@@ -232,7 +232,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         }
 
         [Theory]
-        [InlineData(NetworkResolution.Auto, "external")]
         [InlineData(NetworkResolution.External, "external")]
         [InlineData(NetworkResolution.Default, "default")]
         public void When_NodeExt_Has_Alternate_Network_Configured_Use_External_Hostname(string networkType, string expected)
@@ -252,10 +251,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 }
             };
 
-            var bucketConfig = new BucketConfig
-            {
-                NetworkResolution = networkType
-            };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork(networkType);
 
             var adapter = new NodeAdapter(node, nodeExt, bucketConfig);
 
@@ -263,7 +260,6 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         }
 
         [Theory]
-        [InlineData(NetworkResolution.Auto, "external")]
         [InlineData(NetworkResolution.External, "external")]
         [InlineData(NetworkResolution.Default, "default")]
         public void When_NodeExt_Has_Alternate_Network_With_Ports_Configured_Use_External_Ports(string networkType, string expected)
@@ -312,13 +308,88 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 }
             };
 
-            var bucketConfig = new BucketConfig
-            {
-                NetworkResolution = networkType,
-            };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork(networkType);
 
             var adapter = new NodeAdapter(node, nodeExt, bucketConfig);
             VerifyServices(expected == "external" ? externalServices : defaultServices, adapter);
+        }
+
+        [Fact]
+        public void TryCreate_External_NodeWithNoAlternateAddress_GivesNoAdapter()
+        {
+            var nodeExt = new NodesExt { Hostname = "node-1", Services = { Kv = 11210, Mgmt = 8091 } };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork(NetworkResolution.External);
+
+            Assert.False(NodeAdapter.TryCreate(new Node(), nodeExt, bucketConfig, NodeAdapterKv.Default,
+                out var adapter));
+            Assert.Null(adapter);
+        }
+
+        [Fact]
+        public void Constructor_NodeWithNoAddressOnTheNetwork_Throws()
+        {
+            var nodeExt = new NodesExt
+            {
+                Hostname = "node-1",
+                Services = { Kv = 11210, Mgmt = 8091 },
+                AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    ["other"] = new() { Hostname = "203.0.113.1" }
+                }
+            };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork(NetworkResolution.External);
+
+            Assert.Throws<ArgumentException>(() => new NodeAdapter(new Node(), nodeExt, bucketConfig));
+        }
+
+        [Fact]
+        public void External_AlternateAddressWithNoPorts_UsesTheDefaultPorts()
+        {
+            var nodeExt = new NodesExt
+            {
+                Hostname = "node-0",
+                Services = { Kv = 11210, KvSsl = 11207, Mgmt = 8091, N1Ql = 8093 },
+                AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [NetworkResolution.External] = new() { Hostname = "203.0.113.10" }
+                }
+            };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork(NetworkResolution.External);
+
+            var adapter = new NodeAdapter(new Node(), nodeExt, bucketConfig);
+
+            Assert.Equal("203.0.113.10", adapter.Hostname);
+            Assert.Equal("203.0.113.10", adapter.AlternateHostname);
+            Assert.Equal(11210, adapter.KeyValue);
+            Assert.Equal(11207, adapter.KeyValueSsl);
+            Assert.Equal(8093, adapter.N1Ql);
+        }
+
+        [Fact]
+        public void CustomNetwork_UsesTheAlternateAddressOfThatNetwork()
+        {
+            var nodeExt = new NodesExt
+            {
+                Hostname = "node-0",
+                Services = { Kv = 11210, Mgmt = 8091 },
+                AlternateAddresses = new Dictionary<string, ExternalAddressesConfig>
+                {
+                    [NetworkResolution.External] = new() { Hostname = "203.0.113.10" },
+                    ["dmz"] = new() { Hostname = "198.51.100.10", Ports = new Couchbase.Core.Configuration.Server.Services { Kv = 32210 } }
+                }
+            };
+            var bucketConfig = new BucketConfig();
+            bucketConfig.ApplyNetwork("dmz");
+
+            var adapter = new NodeAdapter(new Node(), nodeExt, bucketConfig);
+
+            Assert.Equal("198.51.100.10", adapter.Hostname);
+            Assert.Equal(32210, adapter.KeyValue);
+            Assert.Equal("node-0", adapter.CanonicalHostname);
         }
 
         private void VerifyServices(Couchbase.Core.Configuration.Server.Services services, NodeAdapter adapter)

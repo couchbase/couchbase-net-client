@@ -60,7 +60,8 @@ namespace Couchbase.Core.IO.Connections
         }
 
         /// <summary>
-        /// The number of the attempt: one more than the attempts that failed since the pool last connected.
+        /// The number of the attempt: the round of connects that it belongs to, from 1. See
+        /// <see cref="ConnectionPoolBase.NextConnectRound"/>.
         /// </summary>
         public int Number { get; }
 
@@ -166,6 +167,36 @@ namespace Couchbase.Core.IO.Connections
             KvConnectStage.SelectBucket => "select_bucket",
             _ => stage.ToString()
         };
+
+        /// <summary>
+        /// The category of a failed attempt, from the error of the step or the error that ended the connection.
+        /// </summary>
+        /// <param name="error">The error of the step that failed. Set to <paramref name="connectionError"/> when that
+        /// one gives the category.</param>
+        /// <param name="connectionError">The error that ended the connection, or null.</param>
+        /// <param name="attempt">The attempt.</param>
+        /// <param name="deadlineExpired">Whether the attempt's KvConnectTimeout deadline ended it.</param>
+        public static KvConnectFailureCategory Classify(ref Exception error, Exception? connectionError,
+            KvConnectAttempt attempt, bool deadlineExpired)
+        {
+            var category = Classify(error, attempt.Stage, deadlineExpired, attempt.UsesTls);
+
+            // When the connection ends during a step, the step gets only a general transport failure. The error
+            // that ended the connection says why, for example a TLS 1.3 alert at the HELLO read (RFC 0087).
+            if (connectionError is not null && !deadlineExpired)
+            {
+                var connectionCategory = Classify(connectionError, attempt.Stage, deadlineExpired: false,
+                    attempt.UsesTls);
+                if (connectionCategory == KvConnectFailureCategory.TlsFailure ||
+                    category == KvConnectFailureCategory.Other)
+                {
+                    error = connectionError;
+                    category = connectionCategory;
+                }
+            }
+
+            return category;
+        }
 
         /// <summary>
         /// The category of a failed attempt.
@@ -324,18 +355,30 @@ namespace Couchbase.Core.IO.Connections
         /// Logs a failed connect attempt: at DEBUG when the node does not host the bucket, else at WARN. Never
         /// throws.
         /// </summary>
-        public static void Failed(ILogger logger, Redactor? redactor, HostEndpointWithPort endPoint,
-            string? bucketName, KvConnectAttempt attempt, Exception error, bool deadlineExpired, TimeSpan timeout)
+        /// <param name="logger">The logger.</param>
+        /// <param name="redactor">The redactor, or null to log untagged.</param>
+        /// <param name="endPoint">The node.</param>
+        /// <param name="bucketName">The bucket that the attempt selects, else null.</param>
+        /// <param name="attempt">The attempt.</param>
+        /// <param name="error">The error that ended the attempt.</param>
+        /// <param name="deadlineExpired">Whether the attempt's KvConnectTimeout deadline ended it.</param>
+        /// <param name="timeout">The KvConnectTimeout.</param>
+        /// <param name="connectionError">The error that ended the attempt's connection, if it ended with one.</param>
+        /// <returns>The level of the line, whether or not the logger takes that level.</returns>
+        public static LogLevel Failed(ILogger logger, Redactor? redactor, HostEndpointWithPort endPoint,
+            string? bucketName, KvConnectAttempt attempt, Exception error, bool deadlineExpired, TimeSpan timeout,
+            Exception? connectionError = null)
         {
+            var level = LogLevel.Warning;
             try
             {
-                var category = KvConnectAttempt.Classify(error, attempt.Stage, deadlineExpired, attempt.UsesTls);
+                var category = KvConnectAttempt.Classify(ref error, connectionError, attempt, deadlineExpired);
 
                 // The node does not host the bucket. That is expected at bootstrap, so it is not a warning.
-                var level = category == KvConnectFailureCategory.BucketNotOnNode ? LogLevel.Debug : LogLevel.Warning;
+                level = category == KvConnectFailureCategory.BucketNotOnNode ? LogLevel.Debug : LogLevel.Warning;
                 if (!logger.IsEnabled(level))
                 {
-                    return;
+                    return level;
                 }
 
                 redactor ??= NoRedaction;
@@ -379,6 +422,8 @@ namespace Couchbase.Core.IO.Connections
             {
                 // Logging a connection event must never affect the connection (RFC 0087).
             }
+
+            return level;
         }
 
         [LoggerMessage(LogLevel.Information,

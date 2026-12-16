@@ -197,7 +197,7 @@ public class NodeMatchTests
         };
         var config = Config();
         config.NodesExt = [nodeExt];
-        config.SetEffectiveNetworkResolution(options);
+        config.ApplyNetwork(NetworkResolution.External);
 
         var endPoints = NodeMatch.GetEndPoints(new List<NodeAdapter> { new(null, nodeExt, config) }, options);
 
@@ -248,7 +248,7 @@ public class NodeMatchTests
     #endregion
 
     private static BucketConfig Config() =>
-        new() { Name = BucketConfig.GlobalBucketName, NetworkResolution = NetworkResolution.Default };
+        new() { Name = BucketConfig.GlobalBucketName };
 
     /// <summary>
     /// The entry of a cluster config for a node on the default network. A KV port of 0 means no KV service.

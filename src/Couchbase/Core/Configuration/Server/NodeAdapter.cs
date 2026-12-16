@@ -1,7 +1,9 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Couchbase.Core.Compatibility;
 using Couchbase.Core.Logging;
+using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Core.Configuration.Server
@@ -26,19 +28,44 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="nodeExt">The nodesExt entry of the host, or null.</param>
         /// <param name="bucketConfig">The config of the entry.</param>
         /// <param name="kv">What the adapter does with the KV ports of the nodesExt entry.</param>
+        /// <exception cref="ArgumentException">The entry has no address on the network of the config.</exception>
         internal NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig, NodeAdapterKv kv)
+            : this(node, nodeExt, bucketConfig, kv, ResolveOrThrow(node, nodeExt, bucketConfig.NetworkResolution))
+        {
+        }
+
+        /// <summary>
+        /// Builds the adapter of a config entry on the network of the config.
+        /// </summary>
+        /// <param name="node">The nodes entry of the host, or null.</param>
+        /// <param name="nodeExt">The nodesExt entry of the host, or null.</param>
+        /// <param name="bucketConfig">The config of the entry.</param>
+        /// <param name="kv">What the adapter does with the KV ports of the nodesExt entry.</param>
+        /// <param name="adapter">The adapter, or null when the entry has no address on the network.</param>
+        /// <returns>False when the entry has no address on the network of the config.</returns>
+        internal static bool TryCreate(Node node, NodesExt nodeExt, BucketConfig bucketConfig, NodeAdapterKv kv,
+            out NodeAdapter adapter)
+        {
+            if (!TryResolve(node, nodeExt, bucketConfig.NetworkResolution, out var address))
+            {
+                adapter = null;
+                return false;
+            }
+
+            adapter = new NodeAdapter(node, nodeExt, bucketConfig, kv, address);
+            return true;
+        }
+
+        private NodeAdapter(Node node, NodesExt nodeExt, BucketConfig bucketConfig, NodeAdapterKv kv,
+            NetworkAddress address)
         {
             ConfigVersion = bucketConfig.ConfigVersion;
             IgnoreRev = bucketConfig.IgnoreRev;
             _networkResolution = bucketConfig.NetworkResolution;
+            UseAlternateAddress = address.IsAlternate;
+            Hostname = address.Host;
 
             var node1 = node;
-
-            //Detect if we should be using alternate addresses for hostname
-            UseAlternateAddress = UseAlternateNetwork(nodeExt, bucketConfig);
-
-            // get hostname (uses alternate network hostname if configured)
-            Hostname = GetHostname(node, nodeExt, bucketConfig);
 
             if (node != null)
             {
@@ -51,15 +78,10 @@ namespace Couchbase.Core.Configuration.Server
                 CanonicalHostname = nodeExt.Hostname;
                 NodeUuid = nodeExt.NodeUuid;
                 NodeId = GetNodeId(nodeExt);
-                // get services, will use alternate network ports if configured
-                var services = GetServicePorts(nodeExt, bucketConfig);
+                ConfigureServicePorts(address.Ports);
 
-                ConfigureServicePorts(services);
-
-                // if not using alternate network and node is null
                 if (kv == NodeAdapterKv.Drop ||
-                    (kv == NodeAdapterKv.Default && !UseAlternateNetwork(nodeExt, bucketConfig) && node == null &&
-                     !bucketConfig.IsGlobal))
+                    (kv == NodeAdapterKv.Default && !address.IsAlternate && node == null && !bucketConfig.IsGlobal))
                 {
                     // if using nodeExt and node is null, the KV service may not be available yet and should be disabled (set to 0)
                     // this prevents the server's data service being marked as active before it is ready
@@ -94,22 +116,65 @@ namespace Couchbase.Core.Configuration.Server
         /// </summary>
         public bool IgnoreRev { get; }
 
-        private bool UseAlternateAddress { get; set; }
+        private bool UseAlternateAddress { get; }
 
-        private string GetHostname(Node node, NodesExt nodeExt, BucketConfig bucketConfig)
+        /// <summary>
+        /// The host and ports of an entry on one network.
+        /// </summary>
+        [StructLayout(LayoutKind.Auto)]
+        private readonly struct NetworkAddress(string host, Services ports, bool isAlternate)
         {
-            // try to use NodeExt hostname (uses alternate network if configured)
-            var hostname = GetHostname(nodeExt, bucketConfig);
+            public string Host { get; } = host;
 
-            // if hostname is invalid, use node's hostname
-            if (string.IsNullOrWhiteSpace(hostname))
+            /// <summary>
+            /// The ports on the network, or null for an entry with no nodesExt entry.
+            /// </summary>
+            public Services Ports { get; } = ports;
+
+            public bool IsAlternate { get; } = isAlternate;
+        }
+
+        private static NetworkAddress ResolveOrThrow(Node node, NodesExt nodeExt, string network)
+        {
+            if (!TryResolve(node, nodeExt, network, out var address))
             {
-                hostname = node.Hostname;
+                ThrowHelper.ThrowArgumentException($"The node has no address on the network {network}.",
+                    nameof(nodeExt));
             }
 
-            if (hostname.Contains("$HOST"))
+            return address;
+        }
+
+        private static bool TryResolve(Node node, NodesExt nodeExt, string network, out NetworkAddress address)
+        {
+            if (nodeExt is null)
             {
-                return "localhost";
+                // An entry with no nodesExt entry has only its default address.
+                address = new NetworkAddress(ParseHostname(node?.Hostname), null, false);
+                return true;
+            }
+
+            if (!NodeNetworkAddress.TryResolve(nodeExt, network, out var host, out var ports))
+            {
+                address = default;
+                return false;
+            }
+
+            // A nodesExt entry with no host name on the default network takes the host of its nodes entry.
+            if (string.IsNullOrWhiteSpace(host))
+            {
+                host = node?.Hostname;
+            }
+
+            address = new NetworkAddress(ParseHostname(host), ports, network != NetworkResolution.Default);
+            return true;
+        }
+
+        private static string ParseHostname(string hostname)
+        {
+            if (hostname is null || hostname.IndexOf(':') < 0)
+            {
+                return hostname;
             }
 
             var parts = hostname.Split(':');
@@ -136,63 +201,6 @@ namespace Couchbase.Core.Configuration.Server
             }
 
             return hostname;
-        }
-
-        internal bool UseAlternateNetwork(NodesExt nodeExt, BucketConfig bucketConfig) =>
-            UseAlternateNetwork(nodeExt, bucketConfig.NetworkResolution);
-
-        internal static bool UseAlternateNetwork(NodesExt nodeExt, string networkResolution)
-        {
-            // make sure we have at least an alternate network hostname (alternate ports are optional)
-            if (nodeExt == null || !nodeExt.HasAlternateAddress || networkResolution == NetworkResolution.Default)
-            {
-                return false;
-            }
-
-            if (networkResolution == NetworkResolution.Auto || networkResolution == NetworkResolution.External)
-            {
-                return string.Compare(nodeExt.Hostname,
-                    nodeExt.AlternateAddresses[NetworkResolution.External].Hostname,
-                    StringComparison.InvariantCultureIgnoreCase) != 0 || nodeExt.HasAlternateAddress;
-            }
-
-            //It's a custom configuration being used - try it.
-            if (nodeExt.AlternateAddresses.ContainsKey(networkResolution))
-            {
-                return true;
-            }
-
-            throw new CouchbaseException($"Cannot resolve NetworkResolution - {networkResolution}");
-        }
-
-        internal string GetHostname(NodesExt nodeExt, BucketConfig bucketConfig)
-        {
-            if (UseAlternateAddress)
-            {
-                var networkResolution = bucketConfig.NetworkResolution == NetworkResolution.Auto
-                    ? NetworkResolution.External : bucketConfig.NetworkResolution;
-
-                var hostname = nodeExt.AlternateAddresses[networkResolution].Hostname;
-                return hostname;
-            }
-            return nodeExt?.Hostname;
-        }
-
-        internal Services GetServicePorts(NodesExt nodeExt, BucketConfig bucketConfig)
-        {
-            if (UseAlternateAddress)
-            {
-                var networkResolution = bucketConfig.NetworkResolution == NetworkResolution.Auto
-                    ? NetworkResolution.External : bucketConfig.NetworkResolution;
-
-                var ports = nodeExt.AlternateAddresses[networkResolution].Ports;
-                if (ports != null)
-                {
-                    return ports;
-                }
-            }
-
-            return nodeExt?.Services;
         }
 
         private void ConfigureServicePorts(Services services)

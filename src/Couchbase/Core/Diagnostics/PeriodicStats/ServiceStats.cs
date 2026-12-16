@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -23,12 +24,12 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
 
     /// <summary>
     /// The stats of one service (RFC 0087, "Periodic stats"): attempts and their latency, errors, connects and
-    /// disconnects. Attempts are on the hot path; the others are not, and use a lock.
+    /// disconnects. Nothing here takes a lock, as many operations can fail at the same time.
     /// </summary>
     internal sealed class ServiceStats
     {
-        private readonly object _lock = new();
-        private Dictionary<string, long> _errors = new(StringComparer.Ordinal);
+        // By error name. A name stays once used, and there are only as many as the SDK has exception types.
+        private readonly ConcurrentDictionary<string, StrongBox<long>> _errors = new(StringComparer.Ordinal);
         private readonly long[] _connectFailures = new long[KvConnectFailureCategoryCount];
         private long _connectOk;
         private long _disconnectUnexpected;
@@ -83,11 +84,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         /// <summary>Counts a failed operation, by its error name.</summary>
         internal void RecordError(string name)
         {
-            lock (_lock)
-            {
-                _errors.TryGetValue(name, out var count);
-                _errors[name] = count + 1;
-            }
+            var count = _errors.GetOrAdd(name, static _ => new StrongBox<long>());
+            Interlocked.Increment(ref count.Value);
         }
 
         internal void RecordConnected() => Interlocked.Increment(ref _connectOk);
@@ -116,11 +114,14 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         /// </summary>
         internal ServiceWindow Collect()
         {
-            Dictionary<string, long> errors;
-            lock (_lock)
+            var errors = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var pair in _errors)
             {
-                errors = _errors;
-                _errors = new Dictionary<string, long>(StringComparer.Ordinal);
+                var count = Interlocked.Exchange(ref pair.Value.Value, 0);
+                if (count > 0)
+                {
+                    errors[pair.Key] = count;
+                }
             }
 
             var failures = new Dictionary<KvConnectFailureCategory, long>();

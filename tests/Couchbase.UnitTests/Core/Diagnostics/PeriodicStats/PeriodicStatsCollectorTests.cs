@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Threading.Tasks;
 using System.Linq;
 using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Exceptions;
@@ -131,6 +132,36 @@ public class PeriodicStatsCollectorTests
     {
         Assert.Null(PeriodicStatsCollector.ErrorName(StatsService.Kv, type));
         Assert.NotNull(PeriodicStatsCollector.ErrorName(StatsService.Query, type));
+    }
+
+    // Many operations can fail at the same time, also while the reporter collects.
+    [Fact]
+    public async Task RecordError_FromManyThreads_LosesNothing()
+    {
+        const int threads = 8;
+        const int perThread = 20_000;
+        var collector = new PeriodicStatsCollector(new FakeTimeProvider());
+        long Timeouts() => collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Errors
+            .TryGetValue("UnambiguousTimeout", out var count) ? count : 0;
+
+        var recording = Task.WhenAll(Enumerable.Range(0, threads).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < perThread; i++)
+            {
+                collector.RecordError(StatsService.Kv, typeof(UnambiguousTimeoutException));
+            }
+        })));
+        long total = 0;
+        while (!recording.IsCompleted)
+        {
+            total += Timeouts();
+        }
+
+        await recording;
+        total += Timeouts();
+
+        Assert.Equal(threads * perThread, total);
+        Assert.Equal(0, Timeouts());
     }
 
     [Fact]

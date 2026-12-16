@@ -82,9 +82,10 @@ namespace Couchbase.Core.IO.Connections
 
         public MultiplexingConnection(Socket socket, int maximumInFlightOperations,
             ILogger<MultiplexingConnection> logger, string? logicalRemoteHostname = null, ulong? connectionId = null,
-            SdkInstanceId? instanceId = null)
+            SdkInstanceId? instanceId = null, TimeProvider? timeProvider = null)
             : this(new NetworkStream(socket, true), maximumInFlightOperations,
-                socket.LocalEndPoint!, socket.RemoteEndPoint!, logger, logicalRemoteHostname, connectionId, instanceId)
+                socket.LocalEndPoint!, socket.RemoteEndPoint!, logger, logicalRemoteHostname, connectionId, instanceId,
+                timeProvider)
         {
         }
 
@@ -661,6 +662,9 @@ namespace Couchbase.Core.IO.Connections
 
         /// <inheritdoc />
         public void SetEnding(KvConnectionEnding ending) => Interlocked.CompareExchange(ref _ending, ending, null);
+
+        /// <inheritdoc />
+        public KvConnectionEnding? Ending => Volatile.Read(ref _ending);
 
         /// <summary>
         /// Logs the end of the connection once, when it becomes dead, if it was ready for operations.

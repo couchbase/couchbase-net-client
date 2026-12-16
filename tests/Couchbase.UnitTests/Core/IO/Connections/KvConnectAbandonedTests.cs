@@ -50,7 +50,9 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             await AssertCompleted(_reached.Task);
             pool.Dispose(NodeRemoved);
             _fail.TrySetResult(true);
-            await Record.ExceptionAsync(() => initialize.WaitAsync(Deadline));
+            // The connect fails, so the call throws that failure. A timeout means it hung.
+            var error = await Record.ExceptionAsync(() => initialize.WaitAsync(Deadline));
+            Assert.IsNotType<TimeoutException>(error);
 
             Assert.DoesNotContain(entries(), e => e.Message.StartsWith("Failed to connect"));
         }
@@ -67,7 +69,9 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             var initialize = pool.InitializeAsync();
             await AssertCompleted(_reached.Task);
             _fail.TrySetResult(true);
-            await Record.ExceptionAsync(() => initialize.WaitAsync(Deadline));
+            // The connect fails, so the call throws that failure. A timeout means it hung.
+            var error = await Record.ExceptionAsync(() => initialize.WaitAsync(Deadline));
+            Assert.IsNotType<TimeoutException>(error);
             pool.Dispose(NodeRemoved);
 
             var entry = Assert.Single(entries(), e => e.Message.StartsWith("Failed to connect"));

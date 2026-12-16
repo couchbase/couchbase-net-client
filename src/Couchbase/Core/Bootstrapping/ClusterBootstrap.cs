@@ -33,6 +33,7 @@ namespace Couchbase.Core.Bootstrapping
         private readonly Func<List<IClusterNode>> _getAllNodes;
         private readonly Action<BucketConfig> _updateAppTelemetryConfig;
         private readonly Action _subscribeToConfigUpdates;
+        private readonly NetworkSelector _networkSelector;
 
         // True after the first DNS SRV lookup, so the next ones are logged as re-resolutions.
         private bool _lookedUpDnsSrv;
@@ -41,8 +42,9 @@ namespace Couchbase.Core.Bootstrapping
             Func<IDnsResolver> getDnsResolver, IClusterNodeFactory clusterNodeFactory, ClusterTopology topology,
             GlobalConfigRefresher globalConfigRefresher, Func<List<IClusterNode>> getAllNodes,
             Action<BucketConfig> updateAppTelemetryConfig, Action subscribeToConfigUpdates,
-            ILogger<ClusterBootstrap> logger, Redactor redactor)
+            NetworkSelector networkSelector, ILogger<ClusterBootstrap> logger, Redactor redactor)
         {
+            _networkSelector = networkSelector;
             _clusterOptions = clusterOptions;
             _lifetime = lifetime;
             _getDnsResolver = getDnsResolver;
@@ -59,8 +61,8 @@ namespace Couchbase.Core.Bootstrapping
         /// <summary>
         /// Bootstraps the cluster from the hosts of the connection string, or from the DNS SRV records.
         /// </summary>
-        /// <param name="rebootstrap">True when a bootstrap ran before. The network that the first bootstrap picked
-        /// then applies to the fetched config.</param>
+        /// <param name="rebootstrap">True when a bootstrap ran before. When this run also gets DNS SRV records, the
+        /// records can lead to another cluster, and the SDK picks the network again on the config of the seed.</param>
         /// <param name="cancellationToken">Cancels the bootstrap.</param>
         /// <returns>The cluster config that the bootstrap stored and the host that returned it, or null when it stored
         /// none, as with a server before 6.5.</returns>
@@ -101,6 +103,12 @@ namespace Couchbase.Core.Bootstrapping
                             var connectionString = _clusterOptions.ConnectionStringValue;
                             DnsSrvLog.Log(_logger, _redactor, bootstrapUri.Host, lookup, _lookedUpDnsSrv,
                                 connectionString.IsDnsSrv ? connectionString.Hosts.ToList() : null);
+                            if (!_lookedUpDnsSrv)
+                            {
+                                DnsSrvLog.WarnIfOtherService(_logger, _redactor, bootstrapUri.Host, lookup,
+                                    _clusterOptions.EffectiveEnableTls);
+                            }
+
                             _lookedUpDnsSrv = true;
 
                             if (lookup.Targets.Count > 0)
@@ -120,6 +128,10 @@ namespace Couchbase.Core.Bootstrapping
                     {
                         // DnsClient wraps OperationCanceledException in a DnsResponseException
                         throw new OperationCanceledException(cancellationToken);
+                    }
+                    catch (Exception) when (contextToken.IsCancellationRequested)
+                    {
+                        // The cluster closed during the lookup, which is no problem to report.
                     }
                     catch (Exception exception)
                     {
@@ -149,7 +161,15 @@ namespace Couchbase.Core.Bootstrapping
                             .CreateAndConnectAsync(server, cts.Token)
                             .ConfigureAwait(false);
 
-                        config = await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                        config = rebootstrap && bootstrappedFromDnsSrv
+                            ? await node.GetClusterMapAndPickNetwork(cts.Token).ConfigureAwait(false)
+                            : await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                        if (config is null)
+                        {
+                            // The selector ignored the config, as no node has an address on the picked network.
+                            throw _networkSelector.CreateConfigIgnoredException(server);
+                        }
+
                         // Pushes and node views seen before can come from an older cluster behind the same DNS name.
                         _globalConfigRefresher.ForgetPushedVersions();
                         foreach (var existingNode in _getAllNodes())
@@ -157,15 +177,6 @@ namespace Couchbase.Core.Bootstrapping
                             existingNode.ForgetNodesAdapterVersion();
                         }
                         config.Name = BucketConfig.GlobalBucketName;
-                        if (rebootstrap && _clusterOptions.HasNetworkResolution)
-                        {
-                            // The first bootstrap picked the network, and every config the SDK applies uses that pick.
-                            config.NetworkResolution = _clusterOptions.EffectiveNetworkResolution;
-                        }
-                        else
-                        {
-                            config.SetEffectiveNetworkResolution(_clusterOptions);
-                        }
 
                         // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
                         await _topology.StoreBootstrapConfigAsync(config).ConfigureAwait(false);
@@ -176,10 +187,9 @@ namespace Couchbase.Core.Bootstrapping
                         // A server with no cluster config never gets here, so nothing polls for one.
                         _globalConfigRefresher.Start();
 
-                        //If we are using alt addresses, we likely bootstrapped with a
-                        //non-alt port, thus this node cannot be reused. We need to use
-                        //the alt-address, so we will recreate this node.
-                        if (bootstrappedFromDnsSrv && config.UseAlternateAddresses)
+                        // The seed is connected to a DNS SRV record, which can differ from the address of the node
+                        // on the picked network, so the seed is dropped and the topology connects to that address.
+                        if (bootstrappedFromDnsSrv && config.NetworkResolution != NetworkResolution.Default)
                         {
                             node.Dispose(KvConnectionEnding.Closed("reconnecting to the alternate address"));
                             node = null;

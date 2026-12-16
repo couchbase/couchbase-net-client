@@ -30,24 +30,40 @@ public class PeriodicStatsHttpHandlerTests
     }
 
     // A body that moves the clock on each read, so the latency shows when the attempt ended.
-    private sealed class SlowStream(FakeTimeProvider clock, int length) : MemoryStream(new byte[length])
+    // Not a MemoryStream: .NET Framework copies one MemoryStream to another with no read, so the clock would not move.
+    private sealed class SlowStream(FakeTimeProvider clock, int length) : Stream
     {
+        private int _left = length;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
         public override int Read(byte[] buffer, int offset, int count)
         {
             clock.Advance(TimeSpan.FromMilliseconds(10));
-            return base.Read(buffer, offset, Math.Min(count, 4));
+            var read = Math.Min(Math.Min(count, 4), _left);
+            _left -= read;
+            return read;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token) =>
             Task.FromResult(Read(buffer, offset, count));
 
-#if NETCOREAPP
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        public override void Flush()
         {
-            clock.Advance(TimeSpan.FromMilliseconds(10));
-            return base.ReadAsync(buffer.Slice(0, Math.Min(buffer.Length, 4)), token);
         }
-#endif
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static (HttpClient Client, PeriodicStatsCollector Collector, FakeTimeProvider Clock, StubHandler Shared)

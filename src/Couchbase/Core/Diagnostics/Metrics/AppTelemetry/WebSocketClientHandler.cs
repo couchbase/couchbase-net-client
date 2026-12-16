@@ -147,7 +147,7 @@ internal partial class WebSocketClientHandler : IDisposable
         {
             if (_connectedAt is { } since)
             {
-                LogDisconnectedAtShutdown(_redactor.SystemData(remote), FormatUptime(_timeProvider.GetElapsedTime(since)));
+                LogDisconnectedAtShutdown(EndpointText(remote), FormatUptime(_timeProvider.GetElapsedTime(since)));
             }
 
             throw;
@@ -160,12 +160,12 @@ internal partial class WebSocketClientHandler : IDisposable
         var next = NextAttempt();
         if (_connectedAt is { } connectedAt)
         {
-            LogDisconnected(_redactor.SystemData(remote), FormatUptime(_timeProvider.GetElapsedTime(connectedAt)),
+            LogDisconnected(EndpointText(remote), FormatUptime(_timeProvider.GetElapsedTime(connectedAt)),
                 error ?? "closed by the server", next);
         }
         else
         {
-            LogConnectFailed(_redactor.SystemData(remote), error ?? "the connection did not open", next);
+            LogConnectFailed(EndpointText(remote), error ?? "the connection did not open", next);
         }
     }
 
@@ -175,9 +175,11 @@ internal partial class WebSocketClientHandler : IDisposable
     internal void OnConnected(Uri remote)
     {
         _connectedAt = _timeProvider.GetTimestamp();
-        LogConnected(_redactor.SystemData(remote),
+        LogConnected(EndpointText(remote),
             IsOverrideEndpoint(remote) ? "from the AppTelemetry.Endpoint setting" : "from cluster config");
     }
+
+    private object? EndpointText(Uri endpoint) => _redactor.SystemData(AppTelemetryEndpointText.For(endpoint));
 
     /// <summary>
     /// When the loop will try the next connection, as text.
@@ -256,7 +258,7 @@ internal partial class WebSocketClientHandler : IDisposable
 
     private async Task ConnectAndReceiveAsync(Uri remote, CancellationToken cancellationToken)
     {
-        _logger.LogDebug("Initializing WebSocket connection to endpoint: {Endpoint}", _redactor.SystemData(remote));
+        _logger.LogDebug("Initializing WebSocket connection to endpoint: {Endpoint}", EndpointText(remote));
         await InitializeWebSocketAsync(remote, cancellationToken).ConfigureAwait(false);
 
         if (_webSocket?.State == WebSocketState.Open)
@@ -308,7 +310,7 @@ internal partial class WebSocketClientHandler : IDisposable
             _warnedPlaintextOverride = true;
             _logger.LogWarning(
                 "The App Telemetry endpoint {Endpoint} uses ws://, so telemetry is sent unencrypted. Use wss:// outside of development.",
-                _redactor.SystemData(endpoint));
+                EndpointText(endpoint));
         }
 
 #if NET8_0_OR_GREATER

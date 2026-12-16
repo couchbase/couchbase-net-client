@@ -136,7 +136,7 @@ namespace Couchbase.UnitTests.Utils
             return Task.CompletedTask;
         }
 
-        public BucketConfig ReadConfig(ITypeTranscoder transcoder, string originHost)
+        public BucketConfig ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector)
         {
             throw new NotImplementedException();
         }
@@ -193,6 +193,7 @@ namespace Couchbase.UnitTests.Utils
 
         public string LastErrorMessage { get; set; }
         public bool PreferReturns { get; }
+        public bool IsErrorHidden => false;
         public bool CanStream => throw new NotImplementedException();
     }
 }

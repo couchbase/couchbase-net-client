@@ -97,9 +97,6 @@ namespace Couchbase.Core.Configuration.Server
         {
             try
             {
-                //Set the "effective" network resolution that was resolved at bootstrap time.
-                newMap.NetworkResolution = _context.ClusterOptions.EffectiveNetworkResolution;
-
                 _context.UpdateAppTelemetryConfig(newMap);
 
                 List<IConfigUpdateEventSink> subscribers;

@@ -325,10 +325,12 @@ namespace Couchbase.Core.IO.Connections.DataFlow
                 return;
             }
 
+            var round = NextConnectRound();
+
             async Task StartConnection()
             {
                 // Create and initialize a new connection
-                var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+                var connection = await CreateConnectionAsync(round, cancellationToken).ConfigureAwait(false);
 
                 if (connection.IsDead)
                 {

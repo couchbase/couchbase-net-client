@@ -47,7 +47,7 @@ namespace Couchbase.IntegrationTests.Configuration.Server.Streaming
             mockBucket.Setup(m => m.Name).Returns("default");
 
             using var listener = new HttpStreamingConfigListener(mockBucket.Object, _fixture.ClusterOptions, httpClientFactory, handler.Object,
-                new Mock<ILogger<HttpStreamingConfigListener>>().Object);
+                context.NetworkSelector, new Mock<ILogger<HttpStreamingConfigListener>>().Object);
 
             listener.StartListening();
             _fixture.Log("LISTENING");

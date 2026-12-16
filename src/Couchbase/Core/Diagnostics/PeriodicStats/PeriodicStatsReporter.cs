@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace Couchbase.Core.Diagnostics.PeriodicStats
@@ -78,9 +79,10 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
                 _lastSampleAt = now;
                 _netSys = new NetSysWindow(now, _lastSample);
                 _nextBoundary = NextBoundary(now);
-                _boundaryTimer = _clock.CreateTimer(_ => OnBoundary(), null, _nextBoundary - now,
+                // The timers live as long as the cluster, so they must not keep the caller's ExecutionContext.
+                _boundaryTimer = TimerFactory.CreateWithFlowSuppressed(_clock, _ => OnBoundary(), null!, _nextBoundary - now,
                     Timeout.InfiniteTimeSpan);
-                _sampleTimer = _clock.CreateTimer(_ => OnSample(), null, SampleEvery, SampleEvery);
+                _sampleTimer = TimerFactory.CreateWithFlowSuppressed(_clock, _ => OnSample(), null!, SampleEvery, SampleEvery);
             }
         }
 

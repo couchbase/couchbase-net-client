@@ -30,6 +30,8 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         [InlineData("couchbases://cb.example.com", "_couchbases._tcp.cb.example.com")]
         [InlineData("couchbase://_couchbase._tcp.cb.example.com", "_couchbase._tcp.cb.example.com")]
         [InlineData("couchbases://_couchbases._tcp.cb.example.com", "_couchbases._tcp.cb.example.com")]
+        [InlineData("couchbases://_couchbase._tcp.cb.example.com", "_couchbase._tcp.cb.example.com")]
+        [InlineData("couchbase://_couchbases._tcp.cb.example.com", "_couchbases._tcp.cb.example.com")]
         public void RecordName_AddsThePrefixOnlyWhenTheHostHasNone(string uri, string expected)
         {
             Assert.Equal(expected, DnsSrvLookup.RecordName(new Uri(uri)));
@@ -153,21 +155,16 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Contains("no nameserver", result.Detail);
         }
 
-        [Fact]
-        public async Task ApplicationResolver_TimesOut_IsTimeout()
+        [Theory]
+        [InlineData(typeof(TimeoutException))]
+        [InlineData(typeof(OperationCanceledException))]
+        public async Task ApplicationResolver_TimesOut_IsTimeout(Type exception)
         {
             var resolver = new Mock<IDnsResolver>();
             resolver.Setup(r => r.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new TimeoutException());
+                .ThrowsAsync((Exception)Activator.CreateInstance(exception)!);
 
             var result = await DnsSrvLookup.LookupAsync(resolver.Object, new Uri("couchbase://db.example.com"),
-                CancellationToken.None);
-
-            Assert.Equal(DnsSrvOutcome.Error, result!.Outcome);
-
-            resolver.Setup(r => r.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new OperationCanceledException());
-            result = await DnsSrvLookup.LookupAsync(resolver.Object, new Uri("couchbase://db.example.com"),
                 CancellationToken.None);
 
             Assert.Equal(DnsSrvOutcome.Timeout, result!.Outcome);
@@ -243,6 +240,24 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Equal(LogLevel.Warning, level);
             Assert.Contains("NO_RECORD (NXDOMAIN)", message);
             Assert.Contains("gives the DNS SRV record name", message);
+        }
+
+        // The records are used as given, so their ports do not fit the TLS setting.
+        [Theory]
+        [InlineData("_couchbase._tcp.cb.example.com", true, "TLS is enabled, but the connection string gives the DNS SRV record name _couchbase._tcp.cb.example.com, whose ports are for connections without TLS, so bootstrap will likely fail. Give the hostname without the _couchbase._tcp. or _couchbases._tcp. prefix.")]
+        [InlineData("_couchbases._tcp.cb.example.com", false, "TLS is disabled, but the connection string gives the DNS SRV record name _couchbases._tcp.cb.example.com, whose ports are for connections with TLS, so bootstrap will likely fail. Give the hostname without the _couchbase._tcp. or _couchbases._tcp. prefix.")]
+        [InlineData("_couchbase._tcp.cb.example.com", false, null)]
+        [InlineData("_couchbases._tcp.cb.example.com", true, null)]
+        [InlineData("cb.example.com", true, null)]
+        public void WarnIfOtherService_OnlyWhenTheRecordDoesNotFitTheTlsSetting(string host, bool usesTls, string? expected)
+        {
+            var logger = new CapturingLoggerFactory();
+
+            DnsSrvLog.WarnIfOtherService(logger.CreateLogger("test"), new Redactor(RedactionLevel.None), host,
+                Found("node1.example.com"), usesTls);
+
+            Assert.Equal(expected is null ? [] : [(LogLevel.Warning, expected)],
+                logger.Entries.Select(e => (e.Level, e.Message)));
         }
 
         // RFC 0087: a couchbases:// scheme is not evidence.

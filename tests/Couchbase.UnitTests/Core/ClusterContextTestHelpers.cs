@@ -18,6 +18,7 @@ using Couchbase.Management.Buckets;
 using Couchbase.Management.Collections;
 using Couchbase.Management.Views;
 using Couchbase.UnitTests.Helpers;
+using Couchbase.UnitTests.Utils;
 using Couchbase.Views;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ObjectPool;
@@ -160,7 +161,24 @@ namespace Couchbase.UnitTests.Core
             };
         }
 
+        /// <summary>
+        /// A config as the parser gives it to a client outside the Docker network. With a node that has an external
+        /// address it is on the external network, and on the default network if not.
+        /// </summary>
         internal static BucketConfig DockerConfig(ulong rev, params NodesExt[] nodes)
+        {
+            var config = RawDockerConfig(rev, nodes);
+            if (nodes.Any(node => node.AlternateAddresses is not null))
+            {
+                config.ApplyNetwork(NetworkResolution.External);
+            }
+            return config;
+        }
+
+        /// <summary>
+        /// A config as the server sends it, with no network, for a seed that maps it with the selector of the context.
+        /// </summary>
+        internal static BucketConfig RawDockerConfig(ulong rev, params NodesExt[] nodes)
         {
             var config = new BucketConfig { Rev = rev, NodesExt = nodes.ToList() };
             config.OnDeserialized();
@@ -176,12 +194,32 @@ namespace Couchbase.UnitTests.Core
             return options;
         }
 
+        /// <summary>
+        /// A seed whose config fetch maps the config with the network selector of the context, as the parser of a real
+        /// node does, and gives null when the selector ignores it. The fetch of a DNS SRV rebootstrap picks the network
+        /// again. The context is read at fetch time, which means a test can build it after the seed.
+        /// </summary>
+        internal static Mock<IClusterNode> SeedNode(HostEndpointWithPort endPoint, BucketConfig config,
+            Func<ClusterContext> context)
+        {
+            var seed = new Mock<IClusterNode>();
+            seed.SetupAllProperties();
+            seed.Setup(node => node.EndPoint).Returns(endPoint);
+            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => context().NetworkSelector.Map(config));
+            seed.Setup(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => context().NetworkSelector.MapAgain(config));
+            return seed;
+        }
+
         internal static Mock<IClusterNode> SeedNode(HostEndpointWithPort endPoint, BucketConfig config)
         {
             var seed = new Mock<IClusterNode>();
             seed.SetupAllProperties();
             seed.Setup(node => node.EndPoint).Returns(endPoint);
             seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(config);
+            seed.Setup(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(config);
             return seed;
         }

@@ -149,7 +149,7 @@ namespace Couchbase.Core.IO.Connections
             Exception? error = null;
             try
             {
-                connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+                connection = await CreateConnectionAsync(NextConnectRound(), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e)
             {
