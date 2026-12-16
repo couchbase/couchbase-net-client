@@ -558,9 +558,8 @@ public class HttpConnectTimeoutTests
         };
         using var attempt = new CancellationTokenSource();
 
-        var ex = await Assert.ThrowsAsync<TaskCanceledException>(() => Send(client, attempt.Token));
-
-        Assert.IsType<System.TimeoutException>(ex.InnerException);
+        // HttpClient on .NET Framework replaces the cancel of the handler with its own, so only the type is checked.
+        await Assert.ThrowsAsync<TaskCanceledException>(() => Send(client, attempt.Token));
     }
 
 #endif

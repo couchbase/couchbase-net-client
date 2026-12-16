@@ -623,9 +623,24 @@ namespace Couchbase.UnitTests.Query
             Assert.True(await enumerator.MoveNextAsync());
             rows.Cancel();
 
-            var e = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => enumerator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            var e = Assert.IsAssignableFrom<OperationCanceledException>(
+                await Failure(enumerator.MoveNextAsync()).WaitAsync(TimeSpan.FromSeconds(10)));
             Assert.Equal(rows.Token, e.CancellationToken);
+        }
+
+        // The step is awaited as it is, as ValueTask.AsTask() on .NET Framework completes the task as cancelled
+        // without the token of the exception.
+        private static async Task<Exception> Failure(ValueTask<bool> step)
+        {
+            try
+            {
+                await step;
+                return null;
+            }
+            catch (Exception e)
+            {
+                return e;
+            }
         }
 
         [Fact]
