@@ -41,9 +41,9 @@ namespace Couchbase.Core.Logging
             {
                 if (logger.IsEnabled(LogLevel.Information))
                 {
-                    LogStarted(logger, SdkVersion, Fact(Platform), Fact(Memory), Environment.ProcessorCount, instanceId.Text,
+                    LogStarted(logger, SdkVersion, Fact(Platform, logger), Fact(Memory, logger), Environment.ProcessorCount, instanceId.Text,
                         redactor.SystemData(connectionString), open.ForKey, open.Total,
-                        Fact(() => Settings(options, redactor)));
+                        Fact(() => Settings(options, redactor), logger));
                 }
 
                 LogRiskySecurityConfig(logger, options);
@@ -111,7 +111,7 @@ namespace Couchbase.Core.Logging
 
         /// <summary>
         /// The garbage collector in use and, where the runtime gives it, the memory that it can use, for example
-        /// "server GC, memory limit 2048MB". In a container, that is the limit of the container.
+        /// "server GC, GC memory limit 2048MB". With no limit on the process, that is the physical memory.
         /// </summary>
         internal static string Memory()
         {
@@ -120,7 +120,7 @@ namespace Couchbase.Core.Logging
             var limit = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
             if (limit > 0)
             {
-                return string.Format(CultureInfo.InvariantCulture, "{0}, memory limit {1}MB", gc, limit / (1024 * 1024));
+                return string.Format(CultureInfo.InvariantCulture, "{0}, GC memory limit {1}MB", gc, limit / (1024 * 1024));
             }
 #endif
             return gc;
@@ -128,16 +128,17 @@ namespace Couchbase.Core.Logging
 
         /// <summary>
         /// A fact for the startup line, or "unknown" when it cannot be read, so that one fact never stops the line
-        /// (RFC 0087, "SDK startup").
+        /// (RFC 0087, "SDK startup"). The cause goes to <paramref name="logger"/> at DEBUG.
         /// </summary>
-        internal static string Fact(Func<string> read)
+        private static string Fact(Func<string> read, ILogger? logger = null)
         {
             try
             {
                 return read();
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                logger?.LogDebug(e, "The SDK could not read a fact for its startup line.");
                 return "unknown";
             }
         }

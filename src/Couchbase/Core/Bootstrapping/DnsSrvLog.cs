@@ -96,14 +96,18 @@ namespace Couchbase.Core.Bootstrapping
         /// Warns when the connection string gives the record name of the other service, so the records found have ports
         /// that do not fit the TLS setting. The SDK uses the records as they are.
         /// </summary>
-        public static void WarnIfOtherService(ILogger logger, IRedactor redactor, string host,
+        /// <returns>True when it logged the warning.</returns>
+        public static bool WarnIfOtherService(ILogger logger, IRedactor redactor, string host,
             DnsSrvLookupResult result, bool usesTls)
         {
-            if (result.Outcome == DnsSrvOutcome.Found && DnsSrvLookup.IsRecordNameOfOtherService(host, usesTls))
+            if (result.Outcome != DnsSrvOutcome.Found || !DnsSrvLookup.IsRecordNameOfOtherService(host, usesTls))
             {
-                LogOtherService(logger, usesTls ? "enabled" : "disabled", redactor.SystemData(host),
-                    usesTls ? "without TLS" : "with TLS");
+                return false;
             }
+
+            LogOtherService(logger, usesTls ? "enabled" : "disabled", redactor.SystemData(host),
+                usesTls ? "without TLS" : "with TLS");
+            return true;
         }
 
         internal static string OutcomeText(DnsSrvOutcome outcome) => outcome switch
