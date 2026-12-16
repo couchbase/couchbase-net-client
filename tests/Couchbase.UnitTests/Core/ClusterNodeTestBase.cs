@@ -46,7 +46,7 @@ namespace Couchbase.UnitTests.Core
             string networkResolution = NetworkResolution.Auto, ILoggerFactory loggerFactory = null)
         {
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
+            configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>())).Callback<BucketConfig>(published.Add);
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             options.EnableConfigPolling = false;
             options.NetworkResolution = networkResolution;
@@ -66,9 +66,12 @@ namespace Couchbase.UnitTests.Core
             node.SetupGet(x => x.HasKv).Returns(true);
             node.SetupGet(x => x.KeyEndPoints).Returns(new List<HostEndpointWithPort>());
             node.SetupProperty(x => x.Owner, owner);
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .Callback(onFetch)
                 .ReturnsAsync((BucketConfig)null);
+            node.Setup(x => x.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Callback(onFetch)
+                .ReturnsAsync((ClusterConfig)null);
             return node;
         }
 

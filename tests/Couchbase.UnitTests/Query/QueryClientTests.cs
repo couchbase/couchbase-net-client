@@ -500,7 +500,7 @@ namespace Couchbase.UnitTests.Query
         }
 
         [Fact]
-        public async Task UseReplicaEnabled_is_set_when_a_newer_config_adds_readFromReplica()
+        public void UseReplicaEnabled_is_set_when_a_newer_config_adds_readFromReplica()
         {
             var httpClientFactory = new MockHttpClientFactory(new HttpClient(new HttpClientHandler()));
             var client = new QueryClient(httpClientFactory, new Mock<IServiceUriProvider>().Object, new DefaultSerializer(),
@@ -518,7 +518,7 @@ namespace Couchbase.UnitTests.Query
             Assert.True(client.EnhancedPreparedStatementsEnabled);
             Assert.False(client.UseReplicaEnabled);
 
-            await cluster.Context.ConfigUpdatedAsync(CreateConfig(2, "enhancedPreparedStatements", "readFromReplica"));
+            cluster.Context.BucketConfigUpdated(CreateConfig(2, "enhancedPreparedStatements", "readFromReplica"));
             Assert.True(client.UseReplicaEnabled);
 
             static BucketConfig CreateConfig(ulong rev, params string[] queryCaps)

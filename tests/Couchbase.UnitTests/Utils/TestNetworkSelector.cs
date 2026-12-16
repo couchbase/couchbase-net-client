@@ -23,7 +23,7 @@ namespace Couchbase.UnitTests.Utils
         /// Maps <paramref name="config"/> as the parser does, for a test that builds its config with no parser.
         /// </summary>
         /// <returns>The config, or null when the selector ignores it.</returns>
-        public static BucketConfig? Map(this NetworkSelector selector, BucketConfig config)
+        public static TConfig? Map<TConfig>(this NetworkSelector selector, TConfig config) where TConfig : ConfigBase
         {
             var network = selector.Select(config);
             if (network is null)
@@ -39,7 +39,7 @@ namespace Couchbase.UnitTests.Utils
         /// Picks the network again on <paramref name="config"/> and maps it, as the parser does for the seed fetch of
         /// a rebootstrap from new DNS SRV records.
         /// </summary>
-        public static BucketConfig MapAgain(this NetworkSelector selector, BucketConfig config)
+        public static TConfig MapAgain<TConfig>(this NetworkSelector selector, TConfig config) where TConfig : ConfigBase
         {
             config.ApplyNetwork(selector.SelectAgain(config));
             return config;

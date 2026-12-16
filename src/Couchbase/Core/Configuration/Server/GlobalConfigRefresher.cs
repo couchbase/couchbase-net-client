@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -10,7 +12,7 @@ namespace Couchbase.Core.Configuration.Server;
 /// <summary>
 /// Keeps the cluster config up to date from the KV nodes of the cluster.
 /// </summary>
-internal sealed class GlobalConfigRefresher : ConfigRefresher
+internal sealed class GlobalConfigRefresher : ConfigRefresher<ClusterConfig>
 {
     public GlobalConfigRefresher(ClusterContext context, IConfigHandler configHandler, ILogger logger,
         Redactor redactor, TimeProvider timeProvider)
@@ -18,7 +20,7 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher
     {
     }
 
-    protected override string Name => BucketConfig.GlobalBucketName;
+    protected override string Name => "cluster";
 
     protected override IEnumerable<IClusterNode> Nodes => Context.Nodes;
 
@@ -27,12 +29,11 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher
     // A pass then finds the failed first connects, and its signal can start a rebootstrap. It stops at the first connection.
     protected override bool PollsWithPollingOff => Context.IsAwaitingEveryClusterConnection();
 
-    protected override void Publish(BucketConfig config)
-    {
-        // A node with no bucket selected returns the cluster config with no name.
-        config.Name ??= BucketConfig.GlobalBucketName;
-        base.Publish(config);
-    }
+    protected override Task<ClusterConfig?> FetchFromNodeAsync(IClusterNode node, ConfigVersion? knownVersion,
+        TimeSpan timeout, CancellationToken token) =>
+        node.GetClusterConfig(knownVersion, timeout, token);
+
+    protected override void Publish(ClusterConfig config) => ConfigHandler.PublishClusterConfig(config);
 
     // With a bucket open only the bucket refreshers start the rebootstrap, as it also reloads the config of every
     // open bucket.
@@ -44,7 +45,7 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher
         }
     }
 
-    // With no config over KV, the cluster and every bucket switch to HTTP streaming.
+    // With no config over KV, every bucket switches to HTTP streaming. The cluster config has no stream of its own.
     protected override void StartHttpStreaming() => ConfigHandler.StartHttpStreaming();
 }
 

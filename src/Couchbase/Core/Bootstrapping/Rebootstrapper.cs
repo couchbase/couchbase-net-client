@@ -151,7 +151,7 @@ namespace Couchbase.Core.Bootstrapping
         /// network that the rebootstrap picked, meaning the hosts are the addresses of the nodes on that network. A DNS
         /// SRV record that the config does not list can name a host that left the cluster, and this step does not try it.
         /// </remarks>
-        internal Task ReloadAsync(IEnumerable<BucketBase> buckets, BucketConfig clusterConfig,
+        internal Task ReloadAsync(IEnumerable<BucketBase> buckets, ClusterConfig clusterConfig,
             HostEndpointWithPort answered)
         {
             var hosts = clusterConfig.GetBootstrapEndpoints(_clusterOptions.EnableTls).ToList();
@@ -230,7 +230,7 @@ namespace Couchbase.Core.Bootstrapping
             {
                 node = await _clusterNodeFactory.CreateAndConnectAsync(host, null, bucket.Name, token)
                     .ConfigureAwait(false);
-                var config = await node.GetClusterMap(cancellationToken: token).ConfigureAwait(false);
+                var config = await node.GetBucketConfig(cancellationToken: token).ConfigureAwait(false);
                 if (config is null)
                 {
                     _logger.LogInformation("Bootstrapping: host {host} returned no config of bucket {name}.",

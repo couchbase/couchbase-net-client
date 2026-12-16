@@ -3,11 +3,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Logging;
+using Couchbase.Core;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging;
@@ -203,6 +205,20 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             Receive(log, BucketJson(rev: 11, name: "other"), Poll);
 
             Assert.Equal(3, _logger.Entries.Count(e => e.Message.StartsWith("Saw ")));
+        }
+
+        // The type of the config tells the cluster from a bucket, so a bucket can have the old name of the cluster.
+        [Fact]
+        public void BucketNamedCluster_IsLoggedAsABucketApartFromTheClusterConfig()
+        {
+            var log = Log();
+
+            Receive(log, ClusterJson(4600), Poll);
+            Receive(log, BucketJson(rev: 4513, name: "CLUSTER"), Poll);
+
+            Assert.Collection(_logger.Entries,
+                e => Assert.StartsWith("Saw cluster-level config for the first time, at revision 1.4600", e.Message),
+                e => Assert.StartsWith("Saw config for bucket [CLUSTER] for the first time, at revision 1.4513", e.Message));
         }
 
         [Fact]
@@ -521,8 +537,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             ConfigFacts.Read(Bytes(next.ToJsonString()))
                 .ChangesFrom(ConfigFacts.Read(Bytes(previous.ToJsonString())), isClusterLevel);
 
-        private static BucketConfig Parse(string json) =>
-            ConfigParser.Parse(json, "10.0.0.12", TestNetworkSelector.Create(), TestConfigReceiptLog.Create(), Poll)!;
+        // A config with a bucket name is a bucket config, as each source knows which kind it asked for.
+        private static ConfigBase Parse(string json) =>
+            JsonNode.Parse(json)!["name"] is null
+                ? JsonSerializer.Deserialize(json, InternalSerializationContext.Default.ClusterConfig)!
+                : JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig)!;
 
         private static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
 

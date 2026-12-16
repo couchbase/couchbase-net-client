@@ -227,7 +227,7 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, await clusterNode.SendAsync(op));
 
             pool.Verify(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()), Times.Never);
-            bucketNode.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            bucketNode.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
                 Times.Never);
         }
 
@@ -367,14 +367,14 @@ namespace Couchbase.UnitTests.Core
 
         // NCBC-4459 (RFC 0087): each config is logged when it is parsed, with the node that sent it and how.
         [Fact]
-        public async Task GetClusterMap_LogsTheConfigWithTheNode()
+        public async Task GetBucketConfig_LogsTheConfigWithTheNode()
         {
             var loggerFactory = new ListLoggerFactory();
             using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
             using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
 
-            await clusterNode.GetClusterMap().WaitAsync(Deadline);
+            await clusterNode.GetBucketConfig().WaitAsync(Deadline);
 
             Assert.StartsWith($"Saw config for bucket [default] for the first time, at revision ",
                 Assert.Single(loggerFactory.MessagesOf(nameof(ConfigReceiptLog))));
@@ -398,25 +398,25 @@ namespace Couchbase.UnitTests.Core
 
         // A DNS SRV rebootstrap can lead to another cluster with lower revisions, so its configs are logged as new.
         [Fact]
-        public async Task GetClusterMapAndPickNetwork_LogsTheConfigAsTheFirst()
+        public async Task GetClusterConfigAndPickNetwork_LogsTheConfigAsTheFirst()
         {
             var loggerFactory = new ListLoggerFactory();
             using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
             using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
-            await clusterNode.GetClusterMap().WaitAsync(Deadline);
+            await clusterNode.GetClusterConfig().WaitAsync(Deadline);
 
-            await clusterNode.GetClusterMapAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
+            await clusterNode.GetClusterConfigAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
 
             Assert.Equal(2, loggerFactory.MessagesOf(nameof(ConfigReceiptLog))
-                .Count(m => m.StartsWith("Saw config for bucket [default] for the first time")));
+                .Count(m => m.StartsWith("Saw cluster-level config for the first time")));
         }
 
         // The log forgets the old cluster when the new config is parsed, and not when the fetch is sent. A late config
         // of the old cluster with a higher revision, received while the fetch is out, must not make the new cluster's
         // config look older.
         [Fact]
-        public async Task GetClusterMapAndPickNetwork_LateConfigOfTheOldCluster_NewConfigIsStillTheFirst()
+        public async Task GetClusterConfigAndPickNetwork_LateConfigOfTheOldCluster_NewConfigIsStillTheFirst()
         {
             var loggerFactory = new ListLoggerFactory();
             using var context = CreateContextThatRecordsConfigs(new List<BucketConfig>(), loggerFactory: loggerFactory);
@@ -424,30 +424,30 @@ namespace Couchbase.UnitTests.Core
             var late = System.Text.Json.Nodes.JsonNode.Parse(body)!;
             late["rev"] = late["rev"]!.GetValue<ulong>() + 1000;
             var lateJson = late.ToJsonString();
-            var lateConfig = ConfigParser.Parse(lateJson, OriginHost, TestNetworkSelector.Create(),
-                TestConfigReceiptLog.Create(), default)!;
+            var lateConfig = System.Text.Json.JsonSerializer.Deserialize(lateJson,
+                InternalSerializationContext.Default.ClusterConfig)!;
 
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
                 .Returns((IOperation op, CancellationToken _) =>
                 {
                     context.ConfigReceiptLog.Received(lateConfig, Encoding.UTF8.GetBytes(lateJson),
-                        new ConfigSource(new HostEndpointWithPort("10.0.0.99", 11210), ConfigSourceKind.NotMyVBucket));
+                        new ConfigSource(new HostEndpointWithPort("10.0.0.99", 11210), ConfigSourceKind.KvFetch));
                     op.HandleOperationCompleted(ResponseFrame(op.Opaque, ResponseStatus.Success, DataType.Json, body));
                     return Task.FromResult(true);
                 });
             using var clusterNode = CreateClusterNode(context, pool.Object, host: OriginHost);
 
-            await clusterNode.GetClusterMapAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
+            await clusterNode.GetClusterConfigAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
 
             var messages = loggerFactory.MessagesOf(nameof(ConfigReceiptLog));
             Assert.Equal(2, messages.Count);
-            Assert.StartsWith("Saw config for bucket [default] for the first time", messages[1]);
+            Assert.StartsWith("Saw cluster-level config for the first time", messages[1]);
             Assert.Contains("(KV fetch)", messages[1]);
         }
 
         [Fact]
-        public async Task GetClusterMap_GivesTheConfigOnTheNetworkOfTheSelector()
+        public async Task GetBucketConfig_GivesTheConfigOnTheNetworkOfTheSelector()
         {
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(PrivateLinkPath));
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
@@ -455,14 +455,14 @@ namespace Couchbase.UnitTests.Core
             using var context = new ClusterContext(null, options);
             using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
 
-            var config = await clusterNode.GetClusterMap().WaitAsync(Deadline);
+            var config = await clusterNode.GetBucketConfig().WaitAsync(Deadline);
 
             AssertOnPrivateLinkExternal(config);
             Assert.Equal(NetworkResolution.External, context.NetworkSelector.Selected);
         }
 
         [Fact]
-        public async Task GetClusterMap_WithAnIgnoredConfig_GivesNull()
+        public async Task GetClusterConfig_WithAnIgnoredConfig_GivesNull()
         {
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
@@ -471,13 +471,13 @@ namespace Couchbase.UnitTests.Core
             PickExternal(context);
             using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
 
-            Assert.Null(await clusterNode.GetClusterMap().WaitAsync(Deadline));
+            Assert.Null(await clusterNode.GetClusterConfig().WaitAsync(Deadline));
         }
 
         // The same config that a normal fetch ignores. The fetch of a DNS SRV rebootstrap picks the network again on it,
         // and as no node has the asked network, it maps the config on the default addresses and stores no pick.
         [Fact]
-        public async Task GetClusterMapAndPickNetwork_PicksTheNetworkAgainOnTheFetchedConfig()
+        public async Task GetClusterConfigAndPickNetwork_PicksTheNetworkAgainOnTheFetchedConfig()
         {
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigWithFfMapsPath));
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
@@ -486,7 +486,7 @@ namespace Couchbase.UnitTests.Core
             PickExternal(context);
             using var clusterNode = CreateClusterNode(context, PoolThatServesConfig(body), host: OriginHost);
 
-            var config = await clusterNode.GetClusterMapAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
+            var config = await clusterNode.GetClusterConfigAndPickNetwork(CancellationToken.None).WaitAsync(Deadline);
 
             Assert.NotNull(config);
             Assert.Equal(NetworkResolution.Default, config.NetworkResolution);
@@ -494,7 +494,7 @@ namespace Couchbase.UnitTests.Core
         }
 
         [Fact]
-        public async Task GetClusterMap_WithAHostPlaceholderInTheBody_GivesTheConfigWithTheNodeHost()
+        public async Task GetBucketConfig_WithAHostPlaceholderInTheBody_GivesTheConfigWithTheNodeHost()
         {
             var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigLocalhostPath));
             var pool = new Mock<IConnectionPool>();
@@ -507,7 +507,7 @@ namespace Couchbase.UnitTests.Core
             using var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
             using var clusterNode = CreateClusterNode(context, pool.Object, host: OriginHost);
 
-            var config = await clusterNode.GetClusterMap().WaitAsync(Deadline);
+            var config = await clusterNode.GetBucketConfig().WaitAsync(Deadline);
 
             Assert.Equal(OriginHost, config.NodesExt.Single().Hostname);
             Assert.Equal($"{OriginHost}:8091", config.Nodes.Single().Hostname);
@@ -515,14 +515,14 @@ namespace Couchbase.UnitTests.Core
         }
 
         [Fact]
-        public async Task GetClusterMap_PushConfigOffAndKnownVersionGranted_SendsTheVersionTheClientHas()
+        public async Task GetBucketConfig_PushConfigOffAndKnownVersionGranted_SendsTheVersionTheClientHas()
         {
             byte[] request = null;
             var pool = new Mock<IConnectionPool>();
             pool.Setup(p => p.TrySendImmediatelyAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
                 .Returns((IOperation op, CancellationToken _) =>
                 {
-                    var configOp = Assert.IsType<Config>(op);
+                    var configOp = Assert.IsType<BucketConfigOperation>(op);
                     using var builder = new OperationBuilder();
                     builder.AdvanceToSegment(OperationSegment.Extras);
                     configOp.WriteExtras(builder);
@@ -542,7 +542,7 @@ namespace Couchbase.UnitTests.Core
             ((IKvHandshakeNode)clusterNode).SetServerFeatures(
                 new ServerFeatureSet([ServerFeatures.GetClusterConfigWithKnownVersion]));
 
-            var config = await clusterNode.GetClusterMap(new ConfigVersion(0x42, 0x0102030405060708)).WaitAsync(Deadline);
+            var config = await clusterNode.GetBucketConfig(new ConfigVersion(0x42, 0x0102030405060708)).WaitAsync(Deadline);
 
             Assert.Null(config);
             Assert.NotNull(request);
@@ -552,7 +552,7 @@ namespace Couchbase.UnitTests.Core
         }
 
         [Fact]
-        public async Task GetClusterMap_WithAFailedStatus_Throws()
+        public async Task GetClusterConfig_WithAFailedStatus_Throws()
         {
             // A null config means the server has nothing newer, so a failure must not return one.
             var pool = new Mock<IConnectionPool>();
@@ -565,11 +565,11 @@ namespace Couchbase.UnitTests.Core
             using var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
             using var clusterNode = CreateClusterNode(context, pool.Object);
 
-            await Assert.ThrowsAsync<TemporaryFailureException>(() => clusterNode.GetClusterMap());
+            await Assert.ThrowsAsync<TemporaryFailureException>(() => clusterNode.GetClusterConfig());
         }
 
         [Fact]
-        public async Task GetClusterMap_WithATimeout_TimesOutAfterItAndNotAfterKvTimeout()
+        public async Task GetBucketConfig_WithATimeout_TimesOutAfterItAndNotAfterKvTimeout()
         {
             // The node never replies.
             var pool = new Mock<IConnectionPool>();
@@ -581,7 +581,7 @@ namespace Couchbase.UnitTests.Core
             using var clusterNode = CreateClusterNode(context, pool.Object);
 
             await Assert.ThrowsAsync<UnambiguousTimeoutException>(() =>
-                clusterNode.GetClusterMap(timeout: TimeSpan.FromMilliseconds(50)).WaitAsync(Deadline));
+                clusterNode.GetBucketConfig(timeout: TimeSpan.FromMilliseconds(50)).WaitAsync(Deadline));
         }
 
         [Fact]
@@ -668,6 +668,18 @@ namespace Couchbase.UnitTests.Core
             using var node = CreateClusterNode(context, connectionPoolFactory.Object);
 
             Assert.Null(nameAtPoolCreation);
+        }
+
+        [Fact]
+        public void ToString_NodeWithNoBucket_IsTheEndPoint_AndANodeOfBucketClusterCarriesTheName()
+        {
+            using var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
+            using var clusterNode = CreateClusterNode(context, new Mock<IConnectionPool>().Object);
+            using var bucketNode = CreateClusterNode(context, new Mock<IConnectionPool>().Object, "CLUSTER");
+
+            Assert.Null(clusterNode.BucketName);
+            Assert.Equal(clusterNode.EndPoint.ToString(), clusterNode.ToString());
+            Assert.Equal($"{bucketNode.EndPoint}-CLUSTER", bucketNode.ToString());
         }
 
         [Fact]

@@ -459,7 +459,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         public void Test_NetworkResolution(string networkResolution, int n1qlPort, int n1qlSslPort)
         {
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-query.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
             config.ApplyNetwork(networkResolution);
 
             var nodes = config.GetNodes();
@@ -475,15 +475,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         {
             var clusterOptions = new ClusterOptions().WithConnectionString("couchbase://UNIT_TEST_NO_SUCH_HOST").WithPasswordAuthentication("username", "password");
             var config = ResourceHelper.ReadResource(@"Documents\Configs\missing-management.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
             var clusterContext = new ClusterContext(new CancellationTokenSource(), new ClusterOptions().WithPasswordAuthentication("username", "password"));
             clusterContext.Topology.GlobalConfig = config;
             Assert.Contains(config.NodesExt, n => n.Services.Mgmt == 0
                                                   && n.Services.MgmtSsl == 0);
 
-            foreach (var nodeExt in config.NodesExt)
+            foreach (var nodeAdapter in config.GetNodes())
             {
-                var nodeAdapter = new NodeAdapter(null, nodeExt, config);
                 var mockClusterNode = new Mock<IClusterNode>(MockBehavior.Strict);
                 mockClusterNode.SetupGet(x => x.NodesAdapter).Returns(nodeAdapter);
                 mockClusterNode.SetupGet(x => x.ManagementUri).Returns(nodeAdapter.GetManagementUri(clusterOptions));

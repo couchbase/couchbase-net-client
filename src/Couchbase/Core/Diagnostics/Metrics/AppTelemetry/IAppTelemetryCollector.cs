@@ -30,12 +30,17 @@ internal interface IAppTelemetryCollector : IDisposable
     void Initialize();
 
     /// <summary>
-    /// Updates the App Telemetry endpoints from a global or bucket config.
+    /// Updates the App Telemetry endpoints from a cluster config.
     /// </summary>
-    void OnConfigUpdated(BucketConfig config);
+    void OnClusterConfigUpdated(ClusterConfig config);
 
     /// <summary>
-    /// Drops the App Telemetry endpoints of a config that is no longer tracked, such as a closed bucket.
+    /// Updates the App Telemetry endpoints from a bucket config.
+    /// </summary>
+    void OnBucketConfigUpdated(BucketConfig config);
+
+    /// <summary>
+    /// Drops the App Telemetry endpoints of a bucket that is no longer tracked, such as a closed bucket.
     /// </summary>
     void OnConfigRemoved(string configName);
 

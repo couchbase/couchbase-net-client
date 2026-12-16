@@ -202,7 +202,7 @@ namespace Couchbase.Core
         public async Task<IPingReport> PingAsync(PingOptions? options = null)
         {
             options ??= new PingOptions();
-            return await DiagnosticsReportProvider.CreatePingReportAsync(Context, CurrentConfig, options)
+            return await DiagnosticsReportProvider.CreatePingReportAsync(Context, CurrentConfig, Name, options)
                 .ConfigureAwait(false);
         }
 
@@ -229,8 +229,12 @@ namespace Couchbase.Core
 
             try
             {
-                await WaitUntilReadyEvaluator.PollAsync(Context, options, bucketLevel: true,
-                    () => CurrentConfig,
+                await WaitUntilReadyEvaluator.PollAsync(Context, options, Name,
+                    () =>
+                    {
+                        var config = CurrentConfig;
+                        return (config, WaitUntilReadyEvaluator.HasCouchApi(config));
+                    },
                     _ => new ValueTask<bool>(WaitUntilReadyEvaluator.HasTopology(CurrentConfig, Nodes)),
                     state => _clusterState = state,
                     _logger, token).ConfigureAwait(false);

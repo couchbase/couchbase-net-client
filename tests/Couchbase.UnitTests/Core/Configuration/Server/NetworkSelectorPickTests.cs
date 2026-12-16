@@ -358,7 +358,7 @@ public class NetworkSelectorPickTests
         Assert.False(seedMatched);
     }
 
-    private static BucketConfig CreatePrivateLinkConfig(bool withManagerPorts)
+    private static ClusterConfig CreatePrivateLinkConfig(bool withManagerPorts)
     {
         var kvPorts = new[] { 11210, 11209, 11208 };
         return CreateConfig(kvPorts.Select((kvPort, i) => Node($"node-{i}.example.com",
@@ -542,7 +542,7 @@ public class NetworkSelectorPickTests
             // The seed matches the external address of one config and nothing in the other, which has no
             // external address, so the first picks external and the second picks default.
             var selector = CreateSelector(NetworkResolution.Auto, "couchbase://203.0.113.10");
-            var configs = new BucketConfig[threadCount];
+            var configs = new ClusterConfig[threadCount];
             var results = new string?[threadCount];
             using var gate = new ManualResetEventSlim(false);
             var released = 0;
@@ -927,17 +927,17 @@ public class NetworkSelectorPickTests
 
     // NCBC-4459: revisions of the cluster config and of a bucket config cannot be compared, so a higher revision
     // logged for one config must not hide the error of another.
-    [Fact]
-    public void Select_IgnoredConfig_IsLoggedForEachConfigName()
+    [Theory]
+    [InlineData("travel-sample")]
+    [InlineData("CLUSTER")]
+    public void Select_IgnoredConfig_IsLoggedForTheClusterAndForTheBucket(string bucketName)
     {
         var logger = new CountingLogger();
         var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
         selector.Select(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
 
         Assert.Null(selector.Select(CreateConfig(100, Node("node-0.example.com"))));
-        var bucketConfig = CreateConfig(80, Node("node-0.example.com"));
-        bucketConfig.Name = "travel-sample";
-        Assert.Null(selector.Select(bucketConfig));
+        Assert.Null(selector.Select(CreateBucketConfig(bucketName, 80, Node("node-0.example.com"))));
 
         Assert.Equal(2, logger.Count(LogLevel.Error));
     }
@@ -951,12 +951,9 @@ public class NetworkSelectorPickTests
             logger, new Redactor(RedactionLevel.Full));
         selector.Select(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
 
-        var missing = CreateConfig(5, Node("node-0.example.com", External("203.0.113.10")), Node("node-1.example.com"));
-        missing.Name = "travel-sample";
-        selector.Select(missing);
-        var ignored = CreateConfig(6, Node("node-0.example.com"));
-        ignored.Name = "travel-sample";
-        selector.Select(ignored);
+        selector.Select(CreateBucketConfig("travel-sample", 5,
+            Node("node-0.example.com", External("203.0.113.10")), Node("node-1.example.com")));
+        selector.Select(CreateBucketConfig("travel-sample", 6, Node("node-0.example.com")));
         selector.Select(CreateConfig(7, Node("node-0.example.com")));
 
         Assert.Collection(logger.Messages(LogLevel.Error),
@@ -990,11 +987,18 @@ public class NetworkSelectorPickTests
     private static IReadOnlyList<NetworkSeed> Seeds(string connectionString, bool tls = false) =>
         NetworkSeed.FromConnectionString(ConnectionString.Parse(connectionString), tls);
 
-    private static BucketConfig CreateConfig(params NodesExt[] nodes) => CreateConfig(1, nodes);
+    private static ClusterConfig CreateConfig(params NodesExt[] nodes) => CreateConfig(1, nodes);
 
-    private static BucketConfig CreateConfig(ulong rev, params NodesExt[] nodes)
+    private static ClusterConfig CreateConfig(ulong rev, params NodesExt[] nodes)
     {
-        var config = new BucketConfig { Rev = rev, NodesExt = nodes.ToList() };
+        var config = new ClusterConfig { Rev = rev, NodesExt = nodes.ToList() };
+        config.OnDeserialized();
+        return config;
+    }
+
+    private static BucketConfig CreateBucketConfig(string name, ulong rev, params NodesExt[] nodes)
+    {
+        var config = new BucketConfig { Name = name, Rev = rev, NodesExt = nodes.ToList() };
         config.OnDeserialized();
         return config;
     }

@@ -10,7 +10,7 @@ namespace Couchbase.Core.Configuration.Server
 {
     /// <summary>
     /// Logs each config when it arrives, as RFC 0087 "Topology changes" asks. It keeps the latest config received
-    /// for each config name, which can be newer than the config the SDK has applied.
+    /// for the cluster and for each bucket, which can be newer than the config the SDK has applied.
     /// </summary>
     /// <remarks>
     /// The SDK calls it right after it parses a config, with the JSON as the server sent it, before it changes the
@@ -26,9 +26,9 @@ namespace Couchbase.Core.Configuration.Server
         private readonly ILogger<ConfigReceiptLog> _logger;
         private readonly Redactor _redactor;
 
-        // The latest config of each name. A not-my-vbucket reply carries a config, so this is read on the op path:
+        // The latest config of the cluster and of each bucket. A not-my-vbucket reply carries a config, so this is read on the op path:
         // the swap is lock-free, and only one thread can store, and so log, a given newer config.
-        private readonly ConcurrentDictionary<string, Latest> _latest = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<ConfigScope, Latest> _latest = new();
 
         // 1 after the first failure is logged, so that a broken log gives one line and not one per config.
         private int _failureLogged;
@@ -40,16 +40,16 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Records a config that the SDK parsed, and logs it if it is the first or a newer config of its name, or
+        /// Records a config that the SDK parsed, and logs it if it is the first or a newer config of its scope, or
         /// older than the latest. A config at the same revision as the latest is not logged.
         /// </summary>
         /// <remarks>
         /// With INFO and DEBUG both off this does nothing, as no line could be logged.
         /// </remarks>
-        /// <param name="config">The parsed config. Only its name and revision are read.</param>
+        /// <param name="config">The parsed config. Only its type, bucket name and revision are read.</param>
         /// <param name="json">The config as the server sent it, after decompression.</param>
         /// <param name="source">The node that sent the config, and how.</param>
-        public void Received(BucketConfig config, ReadOnlySpan<byte> json, ConfigSource source)
+        public void Received(ConfigBase config, ReadOnlySpan<byte> json, ConfigSource source)
         {
             try
             {
@@ -58,14 +58,13 @@ namespace Couchbase.Core.Configuration.Server
                     return;
                 }
 
-                var name = config.Name ?? BucketConfig.GlobalBucketName;
-                var isClusterLevel = name == BucketConfig.GlobalBucketName;
+                var scope = ConfigScope.Of(config);
                 var version = config.ConfigVersion;
 
                 // Most configs are at the latest revision, as every node pushes the same config. They return here
                 // with no JSON read.
-                _latest.TryGetValue(name, out var previous);
-                if (IsNotNewer(previous, name, isClusterLevel, version, source))
+                _latest.TryGetValue(scope, out var previous);
+                if (IsNotNewer(previous, scope, version, source))
                 {
                     return;
                 }
@@ -74,16 +73,16 @@ namespace Couchbase.Core.Configuration.Server
                 while (true)
                 {
                     var stored = previous is null
-                        ? _latest.TryAdd(name, next)
-                        : _latest.TryUpdate(name, next, previous);
+                        ? _latest.TryAdd(scope, next)
+                        : _latest.TryUpdate(scope, next, previous);
                     if (stored)
                     {
                         break;
                     }
 
                     // Another thread stored a config first. Only the thread that stores a revision logs it.
-                    _latest.TryGetValue(name, out previous);
-                    if (IsNotNewer(previous, name, isClusterLevel, version, source))
+                    _latest.TryGetValue(scope, out previous);
+                    if (IsNotNewer(previous, scope, version, source))
                     {
                         return;
                     }
@@ -91,11 +90,11 @@ namespace Couchbase.Core.Configuration.Server
 
                 if (previous is null)
                 {
-                    LogFirst(name, isClusterLevel, version, source, json);
+                    LogFirst(scope, version, source, json);
                     return;
                 }
 
-                var changes = next.Facts.ChangesFrom(previous.Facts, isClusterLevel);
+                var changes = next.Facts.ChangesFrom(previous.Facts, scope.IsCluster);
                 var level = changes.IsMeaningful() ? LogLevel.Information : LogLevel.Debug;
                 if (!_logger.IsEnabled(level))
                 {
@@ -103,14 +102,14 @@ namespace Couchbase.Core.Configuration.Server
                 }
 
                 var text = Redacted(json);
-                if (isClusterLevel)
+                if (scope.IsCluster)
                 {
                     LogClusterChange(level, Revision(previous.Version), Revision(version), changes.ToCategoryList(),
                         _redactor.SystemData(source.Node), source.KindText, text);
                 }
                 else
                 {
-                    LogBucketChange(level, _redactor.MetaData(name), Revision(previous.Version), Revision(version),
+                    LogBucketChange(level, _redactor.MetaData(scope.BucketName!), Revision(previous.Version), Revision(version),
                         changes.ToCategoryList(), _redactor.SystemData(source.Node), source.KindText, text);
                 }
             }
@@ -122,7 +121,7 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Forgets the latest config of every name, so the next config of each is logged as the first.
+        /// Forgets the latest config of the cluster and of every bucket, so the next config of each is logged as the first.
         /// </summary>
         /// <remarks>
         /// The parse of the config on which a rebootstrap from new DNS SRV records picks the network again calls
@@ -183,8 +182,8 @@ namespace Couchbase.Core.Configuration.Server
             Unparseable(bucketName, Encoding.UTF8.GetBytes(text), source, error);
         }
 
-        // True when the config is at or below the latest of its name, which it logs if older.
-        private bool IsNotNewer(Latest? previous, string name, bool isClusterLevel, ConfigVersion version,
+        // True when the config is at or below the latest of its scope, which it logs if older.
+        private bool IsNotNewer(Latest? previous, ConfigScope scope, ConfigVersion version,
             ConfigSource source)
         {
             if (previous is null || version > previous.Version)
@@ -194,7 +193,7 @@ namespace Couchbase.Core.Configuration.Server
 
             if (version < previous.Version)
             {
-                LogOlder(name, isClusterLevel, version, previous.Version, source);
+                LogOlder(scope, version, previous.Version, source);
             }
 
             return true;
@@ -217,7 +216,7 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        private void LogFirst(string name, bool isClusterLevel, ConfigVersion version, ConfigSource source,
+        private void LogFirst(ConfigScope scope, ConfigVersion version, ConfigSource source,
             ReadOnlySpan<byte> json)
         {
             if (!_logger.IsEnabled(LogLevel.Information))
@@ -226,18 +225,18 @@ namespace Couchbase.Core.Configuration.Server
             }
 
             var text = Redacted(json);
-            if (isClusterLevel)
+            if (scope.IsCluster)
             {
                 LogClusterFirst(Revision(version), _redactor.SystemData(source.Node), source.KindText, text);
             }
             else
             {
-                LogBucketFirst(_redactor.MetaData(name), Revision(version), _redactor.SystemData(source.Node),
+                LogBucketFirst(_redactor.MetaData(scope.BucketName!), Revision(version), _redactor.SystemData(source.Node),
                     source.KindText, text);
             }
         }
 
-        private void LogOlder(string name, bool isClusterLevel, ConfigVersion version, ConfigVersion current,
+        private void LogOlder(ConfigScope scope, ConfigVersion version, ConfigVersion current,
             ConfigSource source)
         {
             if (!_logger.IsEnabled(LogLevel.Debug))
@@ -245,13 +244,13 @@ namespace Couchbase.Core.Configuration.Server
                 return;
             }
 
-            if (isClusterLevel)
+            if (scope.IsCluster)
             {
                 LogClusterOlder(_redactor.SystemData(source.Node), source.KindText, Revision(version), Revision(current));
             }
             else
             {
-                LogBucketOlder(_redactor.MetaData(name), _redactor.SystemData(source.Node), source.KindText,
+                LogBucketOlder(_redactor.MetaData(scope.BucketName!), _redactor.SystemData(source.Node), source.KindText,
                     Revision(version), Revision(current));
             }
         }

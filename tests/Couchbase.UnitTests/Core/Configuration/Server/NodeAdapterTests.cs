@@ -46,7 +46,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
         public void Test_GlobalConfigWithAltAddresses()
         {
             var config = ResourceHelper.ReadResource("global-config-with-alt-addresses.json",
-                InternalSerializationContext.Default.BucketConfig);
+                InternalSerializationContext.Default.ClusterConfig);
             config.ApplyNetwork(NetworkResolution.External);
 
             var nodeAdapters = config.GetNodes();
@@ -63,8 +63,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 Services = {Cbas = 8095}
             };
 
-            var mockBucketConfig = new Mock<BucketConfig>();
-            var adapter = new NodeAdapter(node, nodeExt, mockBucketConfig.Object);
+            var bucketConfig = new BucketConfig();
+            var adapter = new NodeAdapter(node, nodeExt, bucketConfig, NodeAdapterKv.Default);
 
             Assert.Equal(8095, adapter.Analytics);
             Assert.True(adapter.IsAnalyticsNode);
@@ -80,8 +80,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 Services = {CbasSsl = 18095}
             };
 
-            var mockBucketConfig = new Mock<BucketConfig>();
-            var adapter = new NodeAdapter(node, nodeExt, mockBucketConfig.Object);
+            var bucketConfig = new BucketConfig();
+            var adapter = new NodeAdapter(node, nodeExt, bucketConfig, NodeAdapterKv.Default);
 
             Assert.Equal(18095, adapter.AnalyticsSsl);
             Assert.True(adapter.IsAnalyticsNode);
@@ -93,10 +93,10 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             //arrange
             var serverConfig = ResourceHelper.ReadResource("config-with-ipv6.json",
                 InternalSerializationContext.Default.BucketConfig);
-            var mockBucketConfig = new Mock<BucketConfig>();
+            var bucketConfig = new BucketConfig();
 
             //act
-            var adapter = new NodeAdapter(serverConfig.Nodes[0], serverConfig.NodesExt[0], mockBucketConfig.Object);
+            var adapter = new NodeAdapter(serverConfig.Nodes[0], serverConfig.NodesExt[0], bucketConfig, NodeAdapterKv.Default);
 
             //assert
             Assert.NotNull(adapter);
@@ -126,9 +126,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 Hostname = hostname
             };
             var nodeExt = new NodesExt();
-            var mockBucketConfig = new Mock<BucketConfig>();
+            var bucketConfig = new BucketConfig();
 
-            var adapter = new NodeAdapter(node, nodeExt, mockBucketConfig.Object);
+            var adapter = new NodeAdapter(node, nodeExt, bucketConfig, NodeAdapterKv.Default);
             Assert.Equal(expectedHostname, adapter.Hostname);
         }
 
@@ -145,7 +145,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
                 }
             };
 
-            var adapter = new NodeAdapter(null, nodeExt, new BucketConfig());
+            var adapter = new NodeAdapter(null, nodeExt, new BucketConfig(), NodeAdapterKv.Keep);
             Assert.Equal(expected, adapter.Hostname);
 
             Assert.True(adapter.IsKvNode);
@@ -168,7 +168,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             };
             var bucketConfig = new BucketConfig { Name = "default", NodesExt = [nodeExt] };
             bucketConfig.ApplyNetwork(networkResolution);
-            var adapter = new NodeAdapter(new Node { Hostname = "internal:8091" }, nodeExt, bucketConfig);
+            var adapter = new NodeAdapter(new Node { Hostname = "internal:8091" }, nodeExt, bucketConfig, NodeAdapterKv.Default);
             var logger = new ListLogger();
 
             adapter.LogNetworkMapping(logger, new Redactor(RedactionLevel.Full));
@@ -204,7 +204,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var nodeExt = new NodesExt { Hostname = "localhost", Services = services };
             var bucketConfig = new BucketConfig { Name = "default", NodesExt = [nodeExt] };
 
-            var adapter = new NodeAdapter(null, nodeExt, bucketConfig);
+            var adapter = new NodeAdapter(null, nodeExt, bucketConfig, NodeAdapterKv.Default);
 
             Assert.False(adapter.IsKvNode);
             Assert.Equal(0, adapter.KeyValue);
@@ -254,7 +254,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var bucketConfig = new BucketConfig();
             bucketConfig.ApplyNetwork(networkType);
 
-            var adapter = new NodeAdapter(node, nodeExt, bucketConfig);
+            var adapter = new NodeAdapter(node, nodeExt, bucketConfig, NodeAdapterKv.Default);
 
             Assert.Equal(expected, adapter.Hostname);
         }
@@ -311,7 +311,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var bucketConfig = new BucketConfig();
             bucketConfig.ApplyNetwork(networkType);
 
-            var adapter = new NodeAdapter(node, nodeExt, bucketConfig);
+            var adapter = new NodeAdapter(node, nodeExt, bucketConfig, NodeAdapterKv.Default);
             VerifyServices(expected == "external" ? externalServices : defaultServices, adapter);
         }
 
@@ -342,7 +342,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var bucketConfig = new BucketConfig();
             bucketConfig.ApplyNetwork(NetworkResolution.External);
 
-            Assert.Throws<ArgumentException>(() => new NodeAdapter(new Node(), nodeExt, bucketConfig));
+            Assert.Throws<ArgumentException>(() => new NodeAdapter(new Node(), nodeExt, bucketConfig, NodeAdapterKv.Default));
         }
 
         [Fact]
@@ -360,7 +360,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var bucketConfig = new BucketConfig();
             bucketConfig.ApplyNetwork(NetworkResolution.External);
 
-            var adapter = new NodeAdapter(new Node(), nodeExt, bucketConfig);
+            var adapter = new NodeAdapter(new Node(), nodeExt, bucketConfig, NodeAdapterKv.Default);
 
             Assert.Equal("203.0.113.10", adapter.Hostname);
             Assert.Equal("203.0.113.10", adapter.AlternateHostname);
@@ -385,7 +385,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Server
             var bucketConfig = new BucketConfig();
             bucketConfig.ApplyNetwork("dmz");
 
-            var adapter = new NodeAdapter(new Node(), nodeExt, bucketConfig);
+            var adapter = new NodeAdapter(new Node(), nodeExt, bucketConfig, NodeAdapterKv.Default);
 
             Assert.Equal("198.51.100.10", adapter.Hostname);
             Assert.Equal(32210, adapter.KeyValue);

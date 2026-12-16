@@ -149,7 +149,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                 {
                                     if (config != string.Empty)
                                     {
-                                        var bucketConfig = ConfigParser.Parse(config, node.EndPoint.Host,
+                                        var bucketConfig = ConfigParser.ParseBucketConfig(config, node.EndPoint.Host,
                                             _networkSelector, _receiptLog,
                                             new ConfigSource(
                                                 new HostEndpointWithPort(streamingUri.Host, streamingUri.Port),
@@ -157,7 +157,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                             _bucketName);
                                         if (bucketConfig is not null)
                                         {
-                                            _configHandler.Publish(bucketConfig);
+                                            _configHandler.PublishBucketConfig(bucketConfig);
                                         }
                                     }
 

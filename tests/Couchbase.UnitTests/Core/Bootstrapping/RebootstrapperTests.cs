@@ -231,7 +231,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var seed = new HostEndpointWithPort(PlainHost(0), 11210);
             var node = new Mock<IClusterNode>();
             node.SetupGet(x => x.EndPoint).Returns(seed);
-            node.Setup(x => x.GetClusterMap(null, null, It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(null, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => PlainBucketConfig(5, "default", PlainNode(0, kv: true)));
             factory.Setup(f => f.CreateAndConnectAsync(seed, null, "default", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(node.Object);
@@ -473,9 +473,9 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             var seed = new Mock<IClusterNode>();
             seed.SetupAllProperties();
             seed.Setup(node => node.EndPoint).Returns(new HostEndpointWithPort(DnsOnlyHost, 11210));
-            seed.Setup(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            seed.Setup(node => node.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new CouchbaseException(new KeyValueErrorContext { Status = ResponseStatus.BucketNotConnected }));
-            seed.Setup(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()))
+            seed.Setup(node => node.GetClusterConfigAndPickNetwork(It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new CouchbaseException(new KeyValueErrorContext { Status = ResponseStatus.BucketNotConnected }));
             var fetchNodes = new List<Mock<IClusterNode>>();
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
@@ -652,16 +652,16 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
         private static void AssertFetchedWithoutPickingAgain(Mock<IClusterNode> seed)
         {
-            seed.Verify(node => node.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+            seed.Verify(node => node.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
                 It.IsAny<CancellationToken>()), Times.Once);
-            seed.Verify(node => node.GetClusterMapAndPickNetwork(It.IsAny<CancellationToken>()), Times.Never);
+            seed.Verify(node => node.GetClusterConfigAndPickNetwork(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         /// <summary>
         /// Two KV nodes with a default address on the Docker network and an external address on localhost. Each call
         /// gives a new instance, as a fetch does.
         /// </summary>
-        private static BucketConfig DockerClusterConfig(ulong rev) =>
+        private static ClusterConfig DockerClusterConfig(ulong rev) =>
             RawDockerConfig(rev, DockerNode(0, kv: true), DockerNode(1, kv: true));
 
         private const int SharedHostExternalTlsPort = 21207;
@@ -670,7 +670,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// Two KV nodes whose external address has the host and the non TLS KV port of the default address, and
         /// another TLS KV port.
         /// </summary>
-        private static BucketConfig SharedHostClusterConfig(ulong rev) =>
+        private static ClusterConfig SharedHostClusterConfig(ulong rev) =>
             RawDockerConfig(rev, Enumerable.Range(0, 2).Select(index => new NodesExt
             {
                 Hostname = PlainHost(index),
@@ -688,16 +688,16 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// <summary>
         /// Two KV nodes with a default address only.
         /// </summary>
-        private static BucketConfig PlainClusterConfig(ulong rev) =>
+        private static ClusterConfig PlainClusterConfig(ulong rev) =>
             RawDockerConfig(rev, PlainNode(0, kv: true), PlainNode(1, kv: true));
 
         /// <summary>
         /// A bucket config as the server sends it for the cluster of <paramref name="cluster"/>.
         /// </summary>
-        private static BucketConfig BucketConfigOf(BucketConfig cluster)
+        private static BucketConfig BucketConfigOf(ClusterConfig cluster)
         {
-            var config = RawDockerConfig(cluster.Rev, cluster.NodesExt.ToArray());
-            config.Name = "default";
+            var config = new BucketConfig { Rev = cluster.Rev, NodesExt = cluster.NodesExt.ToList(), Name = "default" };
+            config.OnDeserialized();
             config.Nodes = cluster.NodesExt.Where(node => node.Services.Kv > 0)
                 .Select(node => new Node { Hostname = $"{node.Hostname}:8091" })
                 .ToList();
@@ -719,7 +719,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// </summary>
         private sealed class PickAgainCluster : IDisposable
         {
-            public PickAgainCluster(string network, HostEndpoint? record, Func<BucketConfig> clusterConfig,
+            public PickAgainCluster(string network, HostEndpoint? record, Func<ClusterConfig> clusterConfig,
                 ILogger<NetworkSelector> logger = null, string connectionString = null, bool dnsSrv = false)
             {
                 Records = record is { } value ? [value] : [];
@@ -743,7 +743,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                     {
                         var node = new Mock<IClusterNode>();
                         node.SetupGet(x => x.EndPoint).Returns(endPoint);
-                        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+                        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
                                 It.IsAny<CancellationToken>()))
                             .ReturnsAsync(() => Context.NetworkSelector.Map(BucketConfigOf(ClusterConfig())));
                         return Task.FromResult(node.Object);
@@ -770,7 +770,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
             public HostEndpoint[] Records { get; set; }
 
-            public Func<BucketConfig> ClusterConfig { get; set; }
+            public Func<ClusterConfig> ClusterConfig { get; set; }
 
             public ClusterContext Context { get; }
 
@@ -842,7 +842,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                 }
             }
 
-            private static List<string> KvAddresses(BucketConfig config, string network, bool tls) =>
+            private static List<string> KvAddresses(ClusterConfig config, string network, bool tls) =>
                 config.NodesExt
                     .Where(node => node.Services.Kv > 0)
                     .Select(node =>
@@ -881,7 +881,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// <summary>
         /// The cluster config of a rebootstrap, with two KV nodes on the default network.
         /// </summary>
-        private static BucketConfig RebootstrapClusterConfig() => DockerConfig(7, PlainNode(0, kv: true), PlainNode(1, kv: true));
+        private static ClusterConfig RebootstrapClusterConfig() => DockerConfig(7, PlainNode(0, kv: true), PlainNode(1, kv: true));
 
         /// <summary>
         /// A context with a DNS SRV connection string, on a clock that does not move. Each DNS SRV lookup returns the
@@ -921,7 +921,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// node connect runs <paramref name="connectBucketNode"/> with the endpoint and the bucket name. With
         /// <paramref name="context"/> the seed maps its config with the network selector of that context.
         /// </summary>
-        private static Mock<IClusterNodeFactory> RebootstrapFactory(Func<BucketConfig> clusterConfig,
+        private static Mock<IClusterNodeFactory> RebootstrapFactory(Func<ClusterConfig> clusterConfig,
             Func<HostEndpointWithPort, string, Task<IClusterNode>> connectBucketNode, Func<ClusterContext> context = null)
         {
             var factory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
@@ -947,7 +947,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         {
             var node = new Mock<IClusterNode>();
             node.SetupGet(x => x.EndPoint).Returns(endPoint);
-            var setup = node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+            var setup = node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
                 It.IsAny<CancellationToken>()));
             if (fetch is Exception exception)
             {

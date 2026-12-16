@@ -29,7 +29,7 @@ namespace Couchbase.UnitTests.Core.Configuration
                 .Replace("\r", string.Empty).Replace("\n", string.Empty);
             var published = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>()))
+            configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback<BucketConfig>(config => published.TrySetResult(config));
             const string testName = nameof(StreamedConfig_WithAHostPlaceholder_IsPublishedWithTheNodeHost);
             await using var configListener = CreateListener(testName, new StreamsOneLineMessageHandler(json),
@@ -63,7 +63,7 @@ namespace Couchbase.UnitTests.Core.Configuration
 
             var published = new List<BucketConfig>();
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>()))
+            configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback<BucketConfig>(config =>
                 {
                     lock (published)

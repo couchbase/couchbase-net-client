@@ -15,7 +15,8 @@ using Couchbase.Utils;
 namespace Couchbase.Core.Configuration.Server
 {
     /// <summary>
-    /// Turns a config from the network into a <see cref="BucketConfig"/> and maps it on the network of the cluster.
+    /// Turns a config from the network into a <see cref="ClusterConfig"/> or a <see cref="BucketConfig"/> and maps
+    /// it on the network of the cluster. The caller knows which kind it asked for and picks the entry.
     /// </summary>
     /// <remarks>
     /// The parser keeps two results apart. A config that the SDK cannot read throws a parse error, as for a config
@@ -39,8 +40,8 @@ namespace Couchbase.Core.Configuration.Server
         };
 
         /// <summary>
-        /// Parses the body of a KV reply. It decompresses the body when the Snappy bit is set, deserializes it
-        /// and fixes the host names.
+        /// Parses the cluster config in the body of a KV reply from a connection with no bucket. It decompresses the
+        /// body when the Snappy bit is set, deserializes it and fixes the host names.
         /// </summary>
         /// <param name="body">The body of the reply.</param>
         /// <param name="dataType">The data type of the reply.</param>
@@ -51,50 +52,20 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="selector">The network selector of the cluster.</param>
         /// <param name="receiptLog">The config log of the cluster.</param>
         /// <param name="source">The node that sent the config, and how.</param>
-        /// <param name="bucketName">The bucket whose config was asked for, if known, for the log of a config that the SDK
-        /// cannot read.</param>
         /// <param name="pickNetworkAgain">True to pick the network again on this config with
         /// <see cref="NetworkSelector.SelectAgain"/>, for the seed fetch of a rebootstrap from new DNS SRV records. The
         /// config log then forgets the configs of the old cluster before it logs this one.</param>
         /// <returns>The config, or null when the body is empty or the config is ignored.</returns>
-        public static BucketConfig? Parse(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
+        public static ClusterConfig? ParseClusterConfig(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
             ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span, NetworkSelector selector,
-            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName = null, bool pickNetworkAgain = false)
+            ConfigReceiptLog receiptLog, ConfigSource source, bool pickNetworkAgain = false)
         {
             ThrowIfNoOriginHost(originHost);
             ThrowIfNoSelector(selector);
             ThrowIfNoReceiptLog(receiptLog);
 
-            BucketConfig? config;
-            if ((dataType & DataType.Snappy) != DataType.None)
-            {
-                if (compressor is null)
-                {
-                    ThrowHelper.ThrowInvalidOperationException(
-                        "The config body is compressed and no compressor is set.");
-                }
-
-                IMemoryOwner<byte> decompressed;
-                try
-                {
-                    decompressed = compressor.Decompress(body, span);
-                }
-                catch (Exception e)
-                {
-                    receiptLog.CannotDecompress(bucketName, body.Span, source, e);
-                    throw;
-                }
-
-                // The log needs the JSON, so it runs before the decompressed buffer goes back to the pool.
-                using var _ = decompressed;
-                config = Decode(transcoder, decompressed.Memory, originHost, receiptLog, source, bucketName,
-                    pickNetworkAgain);
-            }
-            else
-            {
-                config = Decode(transcoder, body, originHost, receiptLog, source, bucketName, pickNetworkAgain);
-            }
-
+            var config = Decode<ClusterConfig>(body, dataType, originHost, transcoder, compressor, span, receiptLog,
+                source, bucketName: null, pickNetworkAgain);
             if (config is null)
             {
                 return null;
@@ -110,16 +81,47 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Parses one line of the HTTP config stream and fixes the host names.
+        /// Parses the bucket config in the body of a KV reply from a bucket connection, as a config fetch or a
+        /// not-my-vbucket reply. It decompresses the body when the Snappy bit is set, deserializes it and fixes the
+        /// host names.
+        /// </summary>
+        /// <param name="body">The body of the reply.</param>
+        /// <param name="dataType">The data type of the reply.</param>
+        /// <param name="originHost">The host of the node that sent the reply.</param>
+        /// <param name="transcoder">The transcoder that deserializes the config.</param>
+        /// <param name="compressor">The compressor for a Snappy body.</param>
+        /// <param name="span">The parent span of the decompression.</param>
+        /// <param name="selector">The network selector of the cluster.</param>
+        /// <param name="receiptLog">The config log of the cluster.</param>
+        /// <param name="source">The node that sent the config, and how.</param>
+        /// <param name="bucketName">The bucket that was asked for, if known, for the log of a config that the SDK cannot
+        /// read.</param>
+        /// <returns>The config, or null when the body is empty or the config is ignored.</returns>
+        public static BucketConfig? ParseBucketConfig(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
+            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span, NetworkSelector selector,
+            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName = null)
+        {
+            ThrowIfNoOriginHost(originHost);
+            ThrowIfNoSelector(selector);
+            ThrowIfNoReceiptLog(receiptLog);
+
+            var config = Decode<BucketConfig>(body, dataType, originHost, transcoder, compressor, span, receiptLog,
+                source, bucketName, forgetOldCluster: false);
+            return config is null ? null : ApplyNetwork(config, selector);
+        }
+
+        /// <summary>
+        /// Parses one line of the HTTP config stream of a bucket and fixes the host names.
         /// </summary>
         /// <param name="json">The config as JSON text.</param>
         /// <param name="originHost">The host of the node that sent the config.</param>
         /// <param name="selector">The network selector of the cluster.</param>
         /// <param name="receiptLog">The config log of the cluster.</param>
         /// <param name="source">The node that sent the config, and how.</param>
-        /// <param name="bucketName">The bucket of the stream, for the log of a config that the SDK cannot read.</param>
+        /// <param name="bucketName">The bucket that was asked for, if known, for the log of a config that the SDK cannot
+        /// read.</param>
         /// <returns>The config, or null when the config is ignored.</returns>
-        public static BucketConfig? Parse(string json, string originHost, NetworkSelector selector,
+        public static BucketConfig? ParseBucketConfig(string json, string originHost, NetworkSelector selector,
             ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName = null)
         {
             ThrowIfNoOriginHost(originHost);
@@ -130,18 +132,19 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Parses the config in an HTTP reply and fixes the host names.
+        /// Parses the bucket config in an HTTP reply and fixes the host names.
         /// </summary>
         /// <param name="stream">The body of the reply.</param>
         /// <param name="originHost">The host of the node that sent the config.</param>
         /// <param name="selector">The network selector of the cluster.</param>
         /// <param name="receiptLog">The config log of the cluster.</param>
         /// <param name="source">The node that sent the config, and how.</param>
-        /// <param name="bucketName">The bucket that was asked for, for the log of a config that the SDK cannot read.</param>
+        /// <param name="bucketName">The bucket that was asked for, if known, for the log of a config that the SDK cannot
+        /// read.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
         /// <returns>The config, or null when the config is ignored.</returns>
-        public static async Task<BucketConfig?> ParseAsync(Stream stream, string originHost, NetworkSelector selector,
-            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName,
+        public static async Task<BucketConfig?> ParseBucketConfigAsync(Stream stream, string originHost,
+            NetworkSelector selector, ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName,
             CancellationToken cancellationToken)
         {
             ThrowIfNoOriginHost(originHost);
@@ -161,7 +164,7 @@ namespace Couchbase.Core.Configuration.Server
             BucketConfig config;
             try
             {
-                config = FixHostNames(
+                config = CheckAndFixHostNames(
                     JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig), originHost);
             }
             catch (Exception e)
@@ -175,22 +178,56 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Decodes a KV config body, fixes its host names and logs it.
+        /// Decompresses the body of a KV reply when the Snappy bit is set, then decodes, checks and logs the config.
         /// </summary>
         /// <returns>The config, or null when the transcoder gives none.</returns>
-        private static BucketConfig? Decode(ITypeTranscoder transcoder, ReadOnlyMemory<byte> json, string originHost,
-            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName, bool pickNetworkAgain)
+        private static TConfig? Decode<TConfig>(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
+            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span,
+            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName, bool forgetOldCluster)
+            where TConfig : ConfigBase
         {
-            BucketConfig? config;
+            if ((dataType & DataType.Snappy) == DataType.None)
+            {
+                return DecodeJson<TConfig>(transcoder, body, originHost, receiptLog, source, bucketName,
+                    forgetOldCluster);
+            }
+
+            if (compressor is null)
+            {
+                ThrowHelper.ThrowInvalidOperationException("The config body is compressed and no compressor is set.");
+            }
+
+            IMemoryOwner<byte> decompressed;
             try
             {
-                config = transcoder.Decode<BucketConfig>(json, JsonFlags, OpCode.GetClusterConfig);
+                decompressed = compressor.Decompress(body, span);
+            }
+            catch (Exception e)
+            {
+                receiptLog.CannotDecompress(bucketName, body.Span, source, e);
+                throw;
+            }
+
+            // The log needs the JSON, so it runs before the decompressed buffer goes back to the pool.
+            using var _ = decompressed;
+            return DecodeJson<TConfig>(transcoder, decompressed.Memory, originHost, receiptLog, source, bucketName,
+                forgetOldCluster);
+        }
+
+        private static TConfig? DecodeJson<TConfig>(ITypeTranscoder transcoder, ReadOnlyMemory<byte> json,
+            string originHost, ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName,
+            bool forgetOldCluster) where TConfig : ConfigBase
+        {
+            TConfig? config;
+            try
+            {
+                config = transcoder.Decode<TConfig>(json, JsonFlags, OpCode.GetClusterConfig);
                 if (config is null)
                 {
                     return null;
                 }
 
-                config = FixHostNames(config, originHost);
+                config = CheckAndFixHostNames(config, originHost);
             }
             catch (Exception e)
             {
@@ -198,7 +235,7 @@ namespace Couchbase.Core.Configuration.Server
                 throw;
             }
 
-            if (pickNetworkAgain)
+            if (forgetOldCluster)
             {
                 // The selector picks again on this config, as the DNS SRV records can lead to another cluster with
                 // lower revisions. The log forgets the old cluster here and not when the fetch is sent, so that a late
@@ -210,7 +247,8 @@ namespace Couchbase.Core.Configuration.Server
             return config;
         }
 
-        private static BucketConfig? ApplyNetwork(BucketConfig config, NetworkSelector selector)
+        private static TConfig? ApplyNetwork<TConfig>(TConfig config, NetworkSelector selector)
+            where TConfig : ConfigBase
         {
             var network = selector.Select(config);
             if (network is null)
@@ -248,11 +286,13 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Replaces the $HOST placeholder with the origin host, and gives the origin host to a node entry with no
-        /// host name. A server node with no host name set names itself $HOST in its config.
+        /// Checks that the SDK can use the config, replaces the $HOST placeholder with the origin host, and gives the
+        /// origin host to a nodesExt entry with no host name. A server node with no host name set names itself $HOST in
+        /// its config.
         /// </summary>
-        /// <exception cref="JsonException">The config is null or has no nodesExt list.</exception>
-        private static BucketConfig FixHostNames(BucketConfig? config, string originHost)
+        /// <exception cref="JsonException">The config is null, has no nodesExt list, or is a bucket config with no
+        /// bucket name.</exception>
+        private static TConfig CheckAndFixHostNames<TConfig>(TConfig? config, string originHost) where TConfig : ConfigBase
         {
             if (config is null)
             {
@@ -269,6 +309,25 @@ namespace Couchbase.Core.Configuration.Server
                 nodesExt.Hostname = ReplacePlaceholder(nodesExt.Hostname, originHost);
             }
 
+            if (config is BucketConfig bucketConfig)
+            {
+                if (string.IsNullOrEmpty(bucketConfig.Name))
+                {
+                    ThrowHelper.ThrowJsonException(
+                        "The config has no bucket name, and the SDK cannot use it as a bucket config.");
+                }
+
+                FixBucketHostNames(bucketConfig, originHost);
+            }
+
+            return config;
+        }
+
+        /// <summary>
+        /// Replaces the $HOST placeholder in the nodes list and in the vBucket server list of a bucket config.
+        /// </summary>
+        private static void FixBucketHostNames(BucketConfig config, string originHost)
+        {
             if (config.Nodes != null)
             {
                 foreach (var node in config.Nodes)
@@ -285,8 +344,6 @@ namespace Couchbase.Core.Configuration.Server
                     servers[i] = ReplacePlaceholder(servers[i], originHost);
                 }
             }
-
-            return config;
         }
 
         private static string ReplacePlaceholder(string? hostname, string originHost) =>

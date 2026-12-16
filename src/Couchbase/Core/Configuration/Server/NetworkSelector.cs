@@ -35,11 +35,11 @@ namespace Couchbase.Core.Configuration.Server
         // 1 once the missing requested network is logged, so that it is logged once for each selection (RFC 0087).
         private int _missingLogged;
 
-        // The newest config of each name that the selector has seen, as the parse runs on every not-my-vbucket reply
-        // and every poll, and before the SDK drops an older config. It is kept per name: revisions of the cluster
+        // The newest config of each scope that the selector has seen, as the parse runs on every not-my-vbucket reply
+        // and every poll, and before the SDK drops an older config. It is kept per scope: revisions of the cluster
         // config and of each bucket config cannot be compared. A config at or below the newest logs nothing, and
         // that check is lock-free, as most configs repeat the newest.
-        private readonly ConcurrentDictionary<string, Seen> _seen = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<ConfigScope, Seen> _seen = new();
 
         /// <summary>
         /// Creates the selector of one cluster.
@@ -64,7 +64,7 @@ namespace Couchbase.Core.Configuration.Server
         /// Returns the network that <paramref name="config"/> must be mapped on, or null when the SDK must ignore
         /// the config as no node has an address on the picked network.
         /// </summary>
-        public string? Select(BucketConfig config)
+        public string? Select(ConfigBase config)
         {
             var selected = Volatile.Read(ref _selected);
             if (selected is null)
@@ -113,7 +113,7 @@ namespace Couchbase.Core.Configuration.Server
         /// network that no node has, no pick is stored and the config is mapped on the default addresses, as on a
         /// first config, and the next config in which a node has the network picks it. This never returns null.
         /// </remarks>
-        public string SelectAgain(BucketConfig config)
+        public string SelectAgain(ConfigBase config)
         {
             // The new cluster can have lower config versions, so the repeated logs start again.
             _seen.Clear();
@@ -143,7 +143,7 @@ namespace Couchbase.Core.Configuration.Server
             return CheckPickedNetwork(config, picked) ?? picked;
         }
 
-        private string? PickFromConnectionString(BucketConfig config, string requested, out bool seedMatched)
+        private string? PickFromConnectionString(ConfigBase config, string requested, out bool seedMatched)
         {
             var tls = _options.EffectiveEnableTls;
             var seeds = requested == NetworkResolution.Auto
@@ -155,7 +155,7 @@ namespace Couchbase.Core.Configuration.Server
 
         // Until a config has the requested network, the SDK maps each config on the default addresses. That is
         // logged once, and not for each config, until the SDK selects again.
-        private string MissingRequestedNetwork(BucketConfig config, string requested, string? previous)
+        private string MissingRequestedNetwork(ConfigBase config, string requested, string? previous)
         {
             if (Interlocked.Exchange(ref _missingLogged, 1) == 0 && _logger.IsEnabled(LogLevel.Warning))
             {
@@ -195,7 +195,7 @@ namespace Couchbase.Core.Configuration.Server
         /// The networks of <paramref name="config"/>, as the selection line lists them: "default", then each
         /// alternate network in the order of the first node that has it.
         /// </summary>
-        internal static string Available(BucketConfig config)
+        internal static string Available(ConfigBase config)
         {
             var names = new List<string> { NetworkResolution.Default };
             if (config.NodesExt is { } nodes)
@@ -237,7 +237,7 @@ namespace Couchbase.Core.Configuration.Server
             new($"The config from {_redactor.SystemData(host)} has no node with an address on network {Selected}, " +
                 "which the SDK picked. The SDK ignores it.");
 
-        private string? CheckPickedNetwork(BucketConfig config, string network)
+        private string? CheckPickedNetwork(ConfigBase config, string network)
         {
             var nodes = config.NodesExt;
             var found = 0;
@@ -280,7 +280,7 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
-        /// Records <paramref name="config"/> as the newest config of its name. It returns false and records nothing
+        /// Records <paramref name="config"/> as the newest config of its scope. It returns false and records nothing
         /// when the config is not newer than the newest, so that a config at the same revision, or an older one that
         /// arrives late, logs nothing. Only one thread records a given newer config.
         /// </summary>
@@ -291,12 +291,12 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="withoutAddress">The host names of the nodes that have no address on the network, or null for
         /// none.</param>
         /// <param name="changed">True when that set of nodes is not the set of the previous newest config.</param>
-        private bool TryRecordNewest(BucketConfig config, List<NodesExt>? nodes, string? network, int missing,
+        private bool TryRecordNewest(ConfigBase config, List<NodesExt>? nodes, string? network, int missing,
             out string[]? withoutAddress, out bool changed)
         {
-            var name = config.Name ?? BucketConfig.GlobalBucketName;
+            var scope = ConfigScope.Of(config);
             var version = config.ConfigVersion;
-            _seen.TryGetValue(name, out var previous);
+            _seen.TryGetValue(scope, out var previous);
             while (true)
             {
                 if (previous is not null && version <= previous.Version)
@@ -319,13 +319,13 @@ namespace Couchbase.Core.Configuration.Server
                 }
 
                 var next = new Seen(version, withoutAddress);
-                var stored = previous is null ? _seen.TryAdd(name, next) : _seen.TryUpdate(name, next, previous);
+                var stored = previous is null ? _seen.TryAdd(scope, next) : _seen.TryUpdate(scope, next, previous);
                 if (stored)
                 {
                     return true;
                 }
 
-                _seen.TryGetValue(name, out previous);
+                _seen.TryGetValue(scope, out previous);
             }
         }
 
@@ -378,10 +378,10 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         // The config as the log lines name it, with the bucket name redacted as metadata.
-        private string Describe(BucketConfig config) =>
-            config.Name is null || config.Name == BucketConfig.GlobalBucketName
-                ? "the cluster-level config"
-                : $"the config for bucket [{_redactor.MetaData(config.Name)}]";
+        private string Describe(ConfigBase config) =>
+            config is BucketConfig bucketConfig
+                ? $"the config for bucket [{_redactor.MetaData(bucketConfig.Name)}]"
+                : "the cluster-level config";
 
         /// <summary>
         /// The pick rule. It returns null for an explicit network that no node has an address on.
@@ -390,10 +390,10 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="requested">The network the user asked for.</param>
         /// <param name="seeds">The seed hosts of the connection string, used only for <see cref="NetworkResolution.Auto"/>.</param>
         /// <param name="tls">True when the SDK connects with TLS, which selects the ports to compare.</param>
-        internal static string? Pick(BucketConfig config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls) =>
+        internal static string? Pick(ConfigBase config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls) =>
             Pick(config, requested, seeds, tls, out _);
 
-        internal static string? Pick(BucketConfig config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls,
+        internal static string? Pick(ConfigBase config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls,
             out bool seedMatched)
         {
             seedMatched = false;
