@@ -60,7 +60,8 @@ namespace Couchbase.Core.IO.Connections
         }
 
         /// <summary>
-        /// The number of the attempt: the attempts that the pool started since it last connected, this one included.
+        /// The number of the attempt: the round of connects that it belongs to, from 1. See
+        /// <see cref="ConnectionPoolBase.NextConnectRound"/>.
         /// </summary>
         public int Number { get; }
 

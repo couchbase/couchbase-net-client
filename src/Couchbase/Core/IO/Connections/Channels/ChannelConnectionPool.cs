@@ -430,10 +430,11 @@ namespace Couchbase.Core.IO.Connections.Channels
                 return 0;
             }
 
+            var round = NextConnectRound();
             var tasks = new Task<bool>[count];
             for (var i = 0; i < count; i++)
             {
-                tasks[i] = AddConnectionAsync(cancellationToken, firstConnection);
+                tasks[i] = AddConnectionAsync(round, cancellationToken, firstConnection);
             }
 
             var results = await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -450,10 +451,10 @@ namespace Couchbase.Core.IO.Connections.Channels
             return added;
         }
 
-        private async Task<bool> AddConnectionAsync(CancellationToken cancellationToken,
+        private async Task<bool> AddConnectionAsync(int round, CancellationToken cancellationToken,
             TaskCompletionSource<ExceptionDispatchInfo?>? firstConnection)
         {
-            var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+            var connection = await CreateConnectionAsync(round, cancellationToken).ConfigureAwait(false);
 
             if (connection.IsDead)
             {

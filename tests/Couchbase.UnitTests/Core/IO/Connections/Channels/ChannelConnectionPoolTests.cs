@@ -1882,15 +1882,16 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
             pool.Dispose();
         }
 
-        // NCBC-4454. Connect attempts that run at the same time get different numbers. Each takes its number when it
-        // starts, not from the failures so far.
+        // NCBC-4454. The attempt number is the round, so connects that the pool starts together share one number, and
+        // the next round of the refill loop gets the next number.
         [Fact]
-        public async Task ConcurrentAttempts_GetDifferentNumbers()
+        public async Task ConcurrentAttempts_ShareTheNumberOfTheirRound()
         {
             using var deadline = new CancellationTokenSource(Deadline);
             var clock = new TimerRecordingTimeProvider();
             var numbers = new ConcurrentQueue<int>();
             var bothStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondRoundStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var fail = new TaskCompletionSource<IConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
             var connectionFactory = new Mock<IConnectionFactory>();
             connectionFactory
@@ -1903,7 +1904,12 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
                         bothStarted.TrySetResult(true);
                     }
 
-                    // Both attempts are in flight before either fails.
+                    if (numbers.Count == 4)
+                    {
+                        secondRoundStarted.TrySetResult(true);
+                    }
+
+                    // Both attempts of the first round are in flight before either fails.
                     return fail.Task;
                 });
             var pool = CreatePool(connectionFactory: connectionFactory.Object, timeProvider: clock);
@@ -1915,7 +1921,11 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
             fail.TrySetException(new SocketException((int)SocketError.ConnectionRefused));
             await Assert.ThrowsAsync<SocketException>(() => initialize.WaitAsync(deadline.Token));
 
-            Assert.Equal(new[] { 1, 2 }, numbers.OrderBy(n => n).ToArray());
+            Assert.Equal(new[] { 1, 1 }, numbers.ToArray());
+
+            clock.Advance(await clock.NextTimerAsync(deadline.Token));
+            await secondRoundStarted.Task.WaitAsync(deadline.Token);
+            Assert.Equal(new[] { 1, 1, 2, 2 }, numbers.ToArray());
             pool.Dispose();
         }
 

@@ -10,6 +10,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Connections;
+using Couchbase.Core.IO.Connections.Channels;
+using Couchbase.Core.IO.Connections.DataFlow;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -208,7 +210,60 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Information);
         }
 
-        // The attempt number counts the failed attempts since the pool last connected.
+        // A pool opens its first connections together, so they are one round and each is attempt 1.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task ParallelConnects_ShareTheAttemptNumber(bool channel)
+        {
+            var initializer = new Mock<IConnectionInitializer>();
+            initializer.SetupGet(m => m.EndPoint).Returns(_endPoint);
+            initializer
+                .Setup(m => m.InitializeConnectionAsync(It.IsAny<IConnection>(), It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            var factory = new Mock<IConnectionFactory>();
+            var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var starts = 0;
+            factory
+                .Setup(m => m.CreateAndConnectAsync(_endPoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    // No connect ends before both have started.
+                    if (Interlocked.Increment(ref starts) == 2)
+                    {
+                        release.TrySetResult(true);
+                    }
+
+                    await release.Task.ConfigureAwait(false);
+                    return new Mock<IConnection>().Object;
+                });
+            var scaleController = new Mock<IConnectionPoolScaleController>();
+            var redactor = new Redactor(RedactionLevel.None);
+            var bothConnected = new CountdownEvent(2);
+            var lines = new ConcurrentQueue<string>();
+            void OnLine(string message)
+            {
+                if (message.StartsWith("Connected to KV"))
+                {
+                    lines.Enqueue(message);
+                    bothConnected.Signal();
+                }
+            }
+
+            using IConnectionPool pool = channel
+                ? new ChannelConnectionPool(initializer.Object, factory.Object, scaleController.Object, redactor,
+                    new CallbackLogger<ChannelConnectionPool>(OnLine), _clock, 1024, Bucket) { MinimumSize = 2, MaximumSize = 2 }
+                : new DataFlowConnectionPool(initializer.Object, factory.Object, scaleController.Object, redactor,
+                    new CallbackLogger<DataFlowConnectionPool>(OnLine), 1024, Bucket) { MinimumSize = 2, MaximumSize = 2 };
+
+            await pool.InitializeAsync().WaitAsync(Deadline);
+            // The channel pool is ready at its first connection, so the second can still be on its way.
+            Assert.True(bothConnected.Wait(Deadline));
+
+            Assert.All(lines, line => Assert.Contains("attempt 1 in", line));
+        }
+
+        // The attempt number counts the failed rounds since the pool last connected.
         [Fact]
         public async Task AttemptNumber_CountsTheFailuresSinceTheLastConnect()
         {
@@ -403,6 +458,16 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 ConnectClock = _clock,
                 ConnectRedactor = redactor
             };
+        }
+
+        private sealed class CallbackLogger<T>(Action<string> onLine) : ILogger<T>
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter) => onLine(formatter(state, exception));
         }
 
         private sealed class CapturingLogger : ILogger<IConnectionPool>
