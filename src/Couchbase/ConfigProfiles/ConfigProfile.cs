@@ -15,7 +15,13 @@ namespace Couchbase.ConfigProfiles
         TimeSpan? AnalyticsTimeout,
         TimeSpan? SearchTimeout,
         TimeSpan? ManagementTimeout
-        );
+        )
+    {
+        /// <summary>
+        /// The value for <see cref="ClusterOptions.HttpConnectTimeout"/>, or null to keep the current value.
+        /// </summary>
+        public TimeSpan? HttpConnectTimeout { get; init; }
+    }
 
     [InterfaceStability(Level.Volatile)]
     public static class PreDefined
@@ -32,7 +38,10 @@ namespace Couchbase.ConfigProfiles
             AnalyticsTimeout: TimeSpan.FromSeconds(75),
             SearchTimeout: TimeSpan.FromSeconds(75),
             ManagementTimeout: TimeSpan.FromSeconds(75)
-            );
+            )
+        {
+            HttpConnectTimeout = TimeSpan.FromSeconds(10)
+        };
 
         /// <summary>
         /// An empty profile used as a basis for profiles that only set a few values.
@@ -60,7 +69,8 @@ namespace Couchbase.ConfigProfiles
             QueryTimeout = TimeSpan.FromSeconds(120),
             AnalyticsTimeout = TimeSpan.FromSeconds(120),
             SearchTimeout = TimeSpan.FromSeconds(120),
-            ManagementTimeout = TimeSpan.FromSeconds(120)
+            ManagementTimeout = TimeSpan.FromSeconds(120),
+            HttpConnectTimeout = TimeSpan.FromSeconds(20)
         };
     }
 }

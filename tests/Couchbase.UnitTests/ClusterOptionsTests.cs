@@ -144,6 +144,12 @@ namespace Couchbase.UnitTests
 
         #endregion
 
+        [Fact]
+        public void HttpConnectTimeout_Is_10s_By_Default()
+        {
+            Assert.Equal(TimeSpan.FromSeconds(10), new ClusterOptions().HttpConnectTimeout);
+        }
+
         #region x509
 
         [Fact]

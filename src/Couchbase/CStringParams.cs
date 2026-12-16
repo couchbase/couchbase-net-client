@@ -59,6 +59,9 @@ namespace Couchbase
 
         [InterfaceStability(Level.Uncommitted)]
         public const string RandomSeedNodes = "random_seed_nodes";
+
+        [InterfaceStability(Level.Volatile)]
+        public const string HttpConnectTimeout = "http_connect_timeout";
     }
 }
 
