@@ -255,6 +255,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -387,6 +388,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -487,6 +489,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -547,6 +550,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 _logger.LogError(exception, "Failed to drop collection {ScopeName}/{Name} - {Uri}",
                     spec.ScopeName,
                     spec.Name, _redactor.SystemData(uri));
@@ -635,6 +639,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -736,6 +741,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -854,6 +860,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,

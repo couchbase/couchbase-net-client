@@ -88,6 +88,10 @@ namespace Couchbase.Core.IO.HTTP
         /// <inheritdoc />
         public HttpClient Create(StatsService service) => CreateClient(service);
 
+        /// <inheritdoc />
+        public void RecordError(StatsService service, Type errorType) =>
+            _context.PeriodicStats?.RecordError(service, errorType);
+
         private HttpClient CreateClient(StatsService? service)
         {
             var authenticator = _context.ClusterOptions.GetEffectiveAuthenticator();

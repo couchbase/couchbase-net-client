@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Query;
@@ -53,9 +54,15 @@ namespace Couchbase.Analytics
         }
 
         /// <inheritdoc />
-#pragma warning disable 8425
-        public override async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
-#pragma warning restore 8425
+        public override IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            var rows = ReadRowsAsync(cancellationToken);
+            return Stats is null
+                ? rows
+                : new ErrorCountingEnumerator<T>(rows, Stats, StatsService.Analytics, ErrorType);
+        }
+
+        private async IAsyncEnumerator<T> ReadRowsAsync(CancellationToken cancellationToken)
         {
             if (_hasReadResult)
             {

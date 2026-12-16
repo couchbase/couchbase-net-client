@@ -545,6 +545,7 @@ namespace Couchbase.Management.Analytics
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to retrieve pending mutations.");
 
@@ -580,6 +581,7 @@ namespace Couchbase.Management.Analytics
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Analytics, exception.GetType());
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to create link.");
 
@@ -617,6 +619,7 @@ namespace Couchbase.Management.Analytics
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Analytics, exception.GetType());
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to replace link.");
 
@@ -654,6 +657,7 @@ namespace Couchbase.Management.Analytics
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Analytics, exception.GetType());
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to delete link.");
 
@@ -713,6 +717,7 @@ namespace Couchbase.Management.Analytics
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Analytics, exception.GetType());
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to delete link.");
 

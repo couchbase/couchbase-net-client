@@ -62,6 +62,7 @@ namespace Couchbase.UnitTests.Core
         {
             public HttpClient Create() => new();
             public HttpClient Create(StatsService service) => new();
+            public void RecordError(StatsService service, Type errorType) { }
             public SdkInstanceId InstanceId => instance;
             public HttpCompletionOption DefaultCompletionOption => HttpCompletionOption.ResponseContentRead;
             public HttpMessageHandler Handler => throw new NotSupportedException();

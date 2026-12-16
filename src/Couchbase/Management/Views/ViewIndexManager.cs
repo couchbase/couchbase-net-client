@@ -101,6 +101,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
                 _logger.LogError(exception, "Failed to get design document {_bucketName}/{designDocName} - {uri}",
                     _redactor.MetaData(_bucketName), _redactor.MetaData(designDocName), _redactor.SystemData(uri));
 
@@ -166,6 +167,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
                 _logger.LogError(exception, "Failed to get all design documents for bucket {_bucketName} - {uri}",
                     _redactor.MetaData(_bucketName), _redactor.SystemData(uri));
 
@@ -205,6 +207,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to upsert design document {_bucketName}/{designDocument.Name} - {uri} - {json}",
                     _redactor.MetaData(_bucketName), _redactor.MetaData(designDocument.Name), _redactor.SystemData(uri), _redactor.MetaData(json));
@@ -248,6 +251,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to drop design document {_bucketName}/{designDocName} - {uri}",
                     _redactor.MetaData(_bucketName), _redactor.MetaData(designDocName), _redactor.SystemData(uri));
@@ -272,6 +276,7 @@ namespace Couchbase.Management.Views
                 OuterRequestSpans.ManagerSpan.Views.PublishDesignDocument,
                 rootSpan,
                 _bucketName);
+            var publishing = false;
             try
             {
                 rootSpan.WithRemoteAddress(uri);
@@ -281,6 +286,7 @@ namespace Couchbase.Management.Views
                 var json = JsonConvert.SerializeObject(designDocument);
 
                 // publish design doc to production
+                publishing = true;
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
                 var publishResult = await httpClient.PutAsync(uri, content, options.TokenValue).ConfigureAwait(false);
@@ -300,6 +306,12 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
+                // GetDesignDocumentAsync counts its own errors.
+                if (publishing)
+                {
+                    _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
+                }
+
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to put design document {_bucketName}/{designDocName} - {uri}",
                     _redactor.MetaData(_bucketName), _redactor.MetaData(designDocName), _redactor.SystemData(uri));
