@@ -21,16 +21,16 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
     /// The thresholds of the breakdown triggers (RFC 0087, "Configuration"). 0 disables a trigger.
     /// </summary>
     internal sealed record BreakdownThresholds(
-        int OperationErrors,
-        int OperationTimeouts,
+        int RequestErrors,
+        int RequestTimeouts,
         int UnexpectedDisconnects,
         int AvgProcessCpuPercent,
         TimeSpan SdkDelay,
         bool SubWindowLines)
     {
         internal static BreakdownThresholds From(PeriodicStatsOptions options) => new(
-            options.BreakdownOnOperationErrors,
-            options.BreakdownOnOperationTimeouts,
+            options.BreakdownOnRequestErrors,
+            options.BreakdownOnRequestTimeouts,
             options.BreakdownOnUnexpectedDisconnects,
             options.BreakdownOnAvgProcessCpuPercent,
             options.BreakdownOnSdkDelay,
@@ -253,8 +253,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
                 }
 
                 var name = Name(service.Service);
-                Check(issues, name + " op_errors", errors, thresholds.OperationErrors);
-                Check(issues, name + " op_timeouts", timeouts, thresholds.OperationTimeouts);
+                Check(issues, name + " req_errors", errors, thresholds.RequestErrors);
+                Check(issues, name + " req_timeouts", timeouts, thresholds.RequestTimeouts);
                 Check(issues, name + " disconnects", service.DisconnectUnexpected, thresholds.UnexpectedDisconnects);
                 CheckSdkDelay(issues, name, service.Requests, thresholds.SdkDelay);
             }

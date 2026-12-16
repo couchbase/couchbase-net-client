@@ -70,17 +70,12 @@ public class RetryOrchestratorPeriodicStatsTests
         Assert.Equal("ValueToolarge", errors.Keys.Single());
     }
 
-    // The SDK handles these failures, and the application does not see them.
-    [Theory]
-    [InlineData(true, (byte) OpCode.Set)]
-    [InlineData(false, (byte) OpCode.GetCidByName)]
-    public async Task FailureTheApplicationDoesNotSee_IsNotAnError(bool hidden, byte opCode)
+    // A failed fetch counts for the request that needed the ID, not for itself.
+    [Fact]
+    public async Task CollectionIdFetchFails_IsNotAnErrorOfItsOwn()
     {
         var (orchestrator, collector, clock) = Create();
-        OperationBase op = opCode == (byte) OpCode.Set
-            ? new Set<dynamic>("fake", "key") { IsErrorHidden = hidden }
-            : new Couchbase.Core.IO.Operations.Collections.GetCid();
-        op.RetryStrategy = new BestEffortRetryStrategy();
+        var op = new Couchbase.Core.IO.Operations.Collections.GetCid { RetryStrategy = new BestEffortRetryStrategy() };
         var bucket = CreateBucket(orchestrator, op, () => ResponseStatus.ValueTooLarge);
 
         using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));

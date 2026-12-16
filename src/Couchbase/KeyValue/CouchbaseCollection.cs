@@ -725,11 +725,6 @@ namespace Couchbase.KeyValue
             {
                 throw new DocumentUnretrievableException(e);
             }
-            catch (OperationCanceledException)
-            {
-                RecordError(typeof(OperationCanceledException));
-                throw;
-            }
             using var lookup = completed.Result;
             var responseStatus = lookup.Header.Status;
             var isDeleted = responseStatus is ResponseStatus.SubDocSuccessDeletedDocument or ResponseStatus.SubdocMultiPathFailureDeleted;
@@ -791,15 +786,9 @@ namespace Couchbase.KeyValue
                         // faulting it.
                         continue;
                     }
-                    catch (OperationCanceledException e)
+                    catch (OperationCanceledException e) when (e.NeedsCallerToken(opts.Token, cancellationToken))
                     {
-                        RecordError(typeof(OperationCanceledException));
-                        if (e.NeedsCallerToken(opts.Token, cancellationToken))
-                        {
-                            throw e.WithCallerToken(opts.Token, cancellationToken);
-                        }
-
-                        throw;
+                        throw e.WithCallerToken(opts.Token, cancellationToken);
                     }
 
                     var responseStatus = lookup.Header.Status;
@@ -826,10 +815,10 @@ namespace Couchbase.KeyValue
         private List<Task<MultiLookup<byte[]>>> LookupInTasksForAllReplicas(VBucket vBucket, string id,
             List<LookupInSpec> specs, IRequestSpan span, LookupInOptions.ReadOnly options)
         {
-            var tasks = new List<Task<MultiLookup<byte[]>>> { ExecuteLookupIn(id, specs, options, span, hideErrors: true) };
+            var tasks = new List<Task<MultiLookup<byte[]>>> { ExecuteLookupIn(id, specs, options, span) };
 
             tasks.AddRange(GetReplicaNumbers(vBucket, null).Select(number =>
-                ExecuteLookupIn(id, specs, options with { ReplicaIndex = number }, span, hideErrors: true)));
+                ExecuteLookupIn(id, specs, options with { ReplicaIndex = number }, span)));
 
             return tasks;
         }
@@ -838,19 +827,19 @@ namespace Couchbase.KeyValue
             string id, List<LookupInSpec> specs, IRequestSpan span, LookupInOptions.ReadOnly options)
         {
             var tasks = GetReplicaNumbers(vBucket, indexesInGroup)
-                .Select(number => ExecuteLookupIn(id, specs, options with { ReplicaIndex = number }, span, hideErrors: true))
+                .Select(number => ExecuteLookupIn(id, specs, options with { ReplicaIndex = number }, span))
                 .ToList();
 
             if (indexesInGroup.Contains(vBucket.Primary))
             {
-                tasks.Add(ExecuteLookupIn(id, specs, options, span, hideErrors: true));
+                tasks.Add(ExecuteLookupIn(id, specs, options, span));
             }
 
             return tasks;
         }
 
         private async Task<MultiLookup<byte[]>> ExecuteLookupIn(string id, IEnumerable<LookupInSpec> specs,
-            LookupInOptions.ReadOnly options, IRequestSpan span, bool hideErrors = false)
+            LookupInOptions.ReadOnly options, IRequestSpan span)
         {
             //add the virtual xattr attribute to get the doc expiration time
             if (options.Expiry)
@@ -888,7 +877,6 @@ namespace Couchbase.KeyValue
                 DocFlags = docFlags,
                 Span = span,
                 PreferReturns = options.PreferReturn,
-                IsErrorHidden = hideErrors,
             };
             try
             {
@@ -1102,8 +1090,8 @@ namespace Couchbase.KeyValue
             var indexesInGroup = ResolveZoneAwareGroupIndexes(snapshot, id, vBucket, options.ReadPreferenceValue);
 
             var tasks = indexesInGroup is null
-                ? GetTasksForAllReplicas(vBucket, id, rootSpan, options, hideErrors: true)
-                : GetTasksForServerGroup(vBucket, indexesInGroup, id, rootSpan, options, hideErrors: true);
+                ? GetTasksForAllReplicas(vBucket, id, rootSpan, options)
+                : GetTasksForServerGroup(vBucket, indexesInGroup, id, rootSpan, options);
 
             var firstCompleted = TaskHelpers.WhenAnySuccessful(tasks, options.TokenValue);
             try
@@ -1113,11 +1101,6 @@ namespace Couchbase.KeyValue
             catch (AggregateException e)
             {
                 throw new DocumentUnretrievableException(e);
-            }
-            catch (OperationCanceledException)
-            {
-                RecordError(typeof(OperationCanceledException));
-                throw;
             }
 
             return firstCompleted.Result;
@@ -1235,8 +1218,8 @@ namespace Couchbase.KeyValue
             var indexesInGroup = ResolveZoneAwareGroupIndexes(snapshot, id, vBucket, options.ReadPreferenceValue);
 
             return indexesInGroup is null
-                ? GetTasksForAllReplicas(vBucket, id, rootSpan, options, hideErrors: false)
-                : GetTasksForServerGroup(vBucket, indexesInGroup, id, rootSpan, options, hideErrors: false);
+                ? GetTasksForAllReplicas(vBucket, id, rootSpan, options)
+                : GetTasksForServerGroup(vBucket, indexesInGroup, id, rootSpan, options);
         }
 
         /// <inheritdoc />
@@ -1270,8 +1253,8 @@ namespace Couchbase.KeyValue
             {
                 var linkedOpts = opts with { Token = linkedSource.Token };
                 var tasks = indexesInGroup is null
-                    ? GetTasksForAllReplicas(vBucket, id, rootSpan, linkedOpts, hideErrors: true)
-                    : GetTasksForServerGroup(vBucket, indexesInGroup, id, rootSpan, linkedOpts, hideErrors: true);
+                    ? GetTasksForAllReplicas(vBucket, id, rootSpan, linkedOpts)
+                    : GetTasksForServerGroup(vBucket, indexesInGroup, id, rootSpan, linkedOpts);
 
                 ordered = TaskHelpers.InCompletionOrder(tasks);
                 while (consumed < ordered.Length)
@@ -1292,15 +1275,9 @@ namespace Couchbase.KeyValue
                             Redactor.UserData(id));
                         continue;
                     }
-                    catch (OperationCanceledException e)
+                    catch (OperationCanceledException e) when (e.NeedsCallerToken(opts.Token, cancellationToken))
                     {
-                        RecordError(typeof(OperationCanceledException));
-                        if (e.NeedsCallerToken(opts.Token, cancellationToken))
-                        {
-                            throw e.WithCallerToken(opts.Token, cancellationToken);
-                        }
-
-                        throw;
+                        throw e.WithCallerToken(opts.Token, cancellationToken);
                     }
 
                     yield return result;
@@ -1343,39 +1320,38 @@ namespace Couchbase.KeyValue
         }
 
         private List<Task<IGetReplicaResult>> GetTasksForAllReplicas(VBucket vBucket, string id, IRequestSpan span,
-            ITranscoderOverrideOptions options, bool hideErrors)
+            ITranscoderOverrideOptions options)
         {
-            var tasks = new List<Task<IGetReplicaResult>> { GetPrimary(id, span, options, hideErrors) };
+            var tasks = new List<Task<IGetReplicaResult>> { GetPrimary(id, span, options) };
 
-            tasks.AddRange(GetReplicaNumbers(vBucket, null).Select(number => GetReplica(id, number, span, options, hideErrors)));
+            tasks.AddRange(GetReplicaNumbers(vBucket, null).Select(number => GetReplica(id, number, span, options)));
 
             return tasks;
         }
 
         private List<Task<IGetReplicaResult>> GetTasksForServerGroup(VBucket vBucket, int[] indexesInGroup, string id,
-            IRequestSpan span, ITranscoderOverrideOptions options, bool hideErrors)
+            IRequestSpan span, ITranscoderOverrideOptions options)
         {
             var tasks = GetReplicaNumbers(vBucket, indexesInGroup)
-                .Select(number => GetReplica(id, number, span, options, hideErrors))
+                .Select(number => GetReplica(id, number, span, options))
                 .ToList();
 
             if (indexesInGroup.Contains(vBucket.Primary))
             {
-                tasks.Add(GetPrimary(id, span, options, hideErrors));
+                tasks.Add(GetPrimary(id, span, options));
             }
 
             return tasks;
         }
 
         private async Task<IGetReplicaResult> GetPrimary(string id, IRequestSpan span,
-            ITranscoderOverrideOptions options, bool hideErrors)
+            ITranscoderOverrideOptions options)
         {
             using var childSpan = _tracer.RequestSpan(OuterRequestSpans.ServiceSpan.Kv.Get, span);
             using var getOp = new Get<object>
             {
                 Key = id,
-                Span = childSpan,
-                IsErrorHidden = hideErrors
+                Span = childSpan
             };
             using var ctp =
                 await PrepareAsync(getOp, (ITimeoutOptions) options).ConfigureAwait(false);
@@ -1392,14 +1368,13 @@ namespace Couchbase.KeyValue
         }
 
         private async Task<IGetReplicaResult> GetReplica(string id, short replicaNumber, IRequestSpan span,
-            ITranscoderOverrideOptions options, bool hideErrors)
+            ITranscoderOverrideOptions options)
         {
             using var childSpan = _tracer.RequestSpan(OuterRequestSpans.ServiceSpan.Kv.ReplicaRead, span);
             using var getOp = new ReplicaRead<object>(id, replicaNumber)
             {
                 Key = id,
-                Span = childSpan,
-                IsErrorHidden = hideErrors
+                Span = childSpan
             };
             using var ctp =
                 await PrepareAsync(getOp, (ITimeoutOptions) options).ConfigureAwait(false);
@@ -1435,7 +1410,7 @@ namespace Couchbase.KeyValue
         private async Task<CancellationTokenPairSourceWrapper> PrepareAsync(OperationBase op,
             ITimeoutOptions options)
         {
-            await EnsureCollectionIdAsync(op.Span, countError: !op.IsErrorHidden).ConfigureAwait(false);
+            await EnsureCollectionIdAsync(op.Span).ConfigureAwait(false);
 
             op.BucketName = _bucket.Name;
             op.SName = ScopeName;
@@ -1448,12 +1423,6 @@ namespace Couchbase.KeyValue
         }
 
         /// <summary>
-        /// Counts a failure that the application sees, for the periodic stats (RFC 0087).
-        /// </summary>
-        private void RecordError(Type errorType) =>
-            _bucket.Context?.PeriodicStats?.RecordError(StatsService.Kv, errorType);
-
-        /// <summary>
         /// Resolves the collection ID, if this bucket supports collections and it is not already
         /// cached.
         /// </summary>
@@ -1464,8 +1433,7 @@ namespace Couchbase.KeyValue
         /// is handed this collection.
         /// </remarks>
         /// <param name="parentSpan">The span of the operation that needs the ID. The get_collection_id span goes under it.</param>
-        /// <param name="countError">True when the application sees a failure to get the ID, so that the periodic stats count it.</param>
-        private async ValueTask EnsureCollectionIdAsync(IRequestSpan parentSpan, bool countError = true)
+        private async ValueTask EnsureCollectionIdAsync(IRequestSpan parentSpan)
         {
             if (!_bucket.SupportsCollections)
             {
@@ -1507,10 +1475,10 @@ namespace Couchbase.KeyValue
                 {
                     await PopulateCidAsync(parentSpan: parentSpan).ConfigureAwait(false);
                 }
-                catch (Exception e) when (countError)
+                catch (Exception e)
                 {
-                    // The operation fails before it is sent, so the RetryOrchestrator does not count it.
-                    RecordError(e.GetType());
+                    // The request fails before it is sent, so the RetryOrchestrator does not count it (RFC 0087).
+                    _bucket.Context?.PeriodicStats?.RecordError(StatsService.Kv, e.GetType());
                     throw;
                 }
             }

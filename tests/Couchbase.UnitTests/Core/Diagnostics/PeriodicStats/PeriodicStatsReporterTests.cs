@@ -360,9 +360,9 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(typeof(InternalServerFailureException), 1, "kv op_errors=1≥1")]
-    [InlineData(typeof(UnambiguousTimeoutException), 10, "kv op_timeouts=10≥10")]
-    [InlineData(typeof(AmbiguousTimeoutException), 10, "kv op_timeouts=10≥10")]
+    [InlineData(typeof(InternalServerFailureException), 1, "kv req_errors=1≥1")]
+    [InlineData(typeof(UnambiguousTimeoutException), 10, "kv req_timeouts=10≥10")]
+    [InlineData(typeof(AmbiguousTimeoutException), 10, "kv req_timeouts=10≥10")]
     public void Breakdown_ErrorsAndTimeouts_HaveTheirOwnThresholds(Type error, int count, string issue)
     {
         using var harness = new Harness();
@@ -406,7 +406,7 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
     [Fact]
     public void Breakdown_ThresholdZero_DisablesTheTrigger()
     {
-        using var harness = new Harness(o => o.BreakdownOnOperationErrors = 0);
+        using var harness = new Harness(o => o.BreakdownOnRequestErrors = 0);
         harness.Collector.RecordError(StatsService.Query, typeof(InternalServerFailureException));
 
         harness.AdvanceTo(At(14, 5));
@@ -423,7 +423,7 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
         harness.AdvanceTo(At(14, 5));
 
         var text = Assert.Single(harness.Logged);
-        Assert.Contains("issue detected: query op_errors=1≥1", text);
+        Assert.Contains("issue detected: query req_errors=1≥1", text);
         Assert.DoesNotContain("└", text);
     }
 
@@ -516,7 +516,7 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
         using var harness = new Harness(o =>
         {
             o.SampleEvery = 4;
-            o.BreakdownOnOperationErrors = 1;
+            o.BreakdownOnRequestErrors = 1;
         });
         harness.Collector.For(StatsService.Query).RecordAttempt(TimeSpan.FromMilliseconds(95), null,
             harness.Collector);

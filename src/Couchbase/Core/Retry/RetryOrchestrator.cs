@@ -182,7 +182,7 @@ namespace Couchbase.Core.Retry
                 request.StopRecording(outcomeErrorType);
                 phases?.Finish();
 
-                // RFC 0087: the failure the user sees is one error.
+                // RFC 0087: a request that fails is one error.
                 if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
                     && ServiceOf(request) is { } service)
                 {
@@ -331,10 +331,10 @@ namespace Couchbase.Core.Retry
                 operation.StopRecording(outcomeErrorType);
                 operation.FinishRequestPhases();
 
-                // RFC 0087: the failure the user sees is one error. A failed collection ID fetch counts for the
-                // operation that needed the ID.
+                // RFC 0087: a request that fails is one error, also when the SDK handles it, as for one read of
+                // GetAnyReplica. A failed collection ID fetch counts for the request that needed the ID.
                 if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
-                    && !operation.IsErrorHidden && !PeriodicStatsCollector.IsHousekeeping(operation.OpCode))
+                    && !PeriodicStatsCollector.IsHousekeeping(operation.OpCode))
                 {
                     stats.RecordError(StatsService.Kv, outcomeErrorType);
                 }

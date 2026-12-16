@@ -33,8 +33,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         private TimeSpan _interval = TimeSpan.FromMinutes(5);
         private int _subWindows = 5;
         private int _sampleEvery = 1;
-        private int _breakdownOnOperationErrors = 1;
-        private int _breakdownOnOperationTimeouts = 10;
+        private int _breakdownOnRequestErrors = 1;
+        private int _breakdownOnRequestTimeouts = 10;
         private int _breakdownOnUnexpectedDisconnects = 1;
         private int _breakdownOnAvgProcessCpuPercent = 90;
         private TimeSpan _breakdownOnSdkDelay = TimeSpan.FromSeconds(1);
@@ -101,25 +101,26 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         }
 
         /// <summary>
-        /// Log a breakdown when this many operations fail in an interval, not counting timeouts and the KV errors that
-        /// applications use for control flow, such as DocumentNotFound. The default is 1. 0 disables this trigger.
+        /// Log a breakdown when this many requests fail in an interval, not counting timeouts and the KV errors that
+        /// applications use for control flow, such as DocumentNotFound. A call such as
+        /// GetAnyReplica sends several requests, and each that fails counts. The default is 1. 0 disables this trigger.
         /// </summary>
         /// <exception cref="InvalidArgumentException">The value is negative.</exception>
-        public int BreakdownOnOperationErrors
+        public int BreakdownOnRequestErrors
         {
-            get => _breakdownOnOperationErrors;
-            set => _breakdownOnOperationErrors = NotNegative(value, nameof(BreakdownOnOperationErrors));
+            get => _breakdownOnRequestErrors;
+            set => _breakdownOnRequestErrors = NotNegative(value, nameof(BreakdownOnRequestErrors));
         }
 
         /// <summary>
-        /// Log a breakdown when this many operations time out in an interval. The default is 10. 0 disables this
+        /// Log a breakdown when this many requests time out in an interval. The default is 10. 0 disables this
         /// trigger.
         /// </summary>
         /// <exception cref="InvalidArgumentException">The value is negative.</exception>
-        public int BreakdownOnOperationTimeouts
+        public int BreakdownOnRequestTimeouts
         {
-            get => _breakdownOnOperationTimeouts;
-            set => _breakdownOnOperationTimeouts = NotNegative(value, nameof(BreakdownOnOperationTimeouts));
+            get => _breakdownOnRequestTimeouts;
+            set => _breakdownOnRequestTimeouts = NotNegative(value, nameof(BreakdownOnRequestTimeouts));
         }
 
         /// <summary>
