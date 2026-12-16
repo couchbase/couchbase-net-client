@@ -8,10 +8,12 @@ using Couchbase.Core.IO;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Converters;
 using Couchbase.Core.IO.Operations;
+using Couchbase.Core.IO.Operations.RangeScan;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -169,6 +171,37 @@ public class RequestPhasesTests
         Assert.Equal(1_000, snapshot[RequestPhase.Sdk]);
         Assert.Equal(4_000, snapshot[RequestPhase.User]);
         Assert.Equal(0, snapshot[RequestPhase.Retry]);
+    }
+
+    // One range scan continue gets many responses. The wait for each is net, so a long scan is not an SDK delay.
+    [Theory]
+    [InlineData(ResponseStatus.Success)]
+    [InlineData(ResponseStatus.VBucketBelongsToAnotherServer)]
+    public async Task RangeScanContinue_TheTimeBetweenResponsesIsNet(ResponseStatus intermediate)
+    {
+        var clock = new FakeTimeProvider();
+        var recorder = new RequestPhaseRecorder(1);
+        using var op = new RangeScanContinue();
+        var state = new AsyncStateStreaming(op, NullLogger<MultiplexingConnection>.Instance);
+
+        op.BeginRequestPhases(clock, recorder);
+        op.BeginAttempt(clock);
+        op.MarkQueued();
+        op.MarkDispatched();
+        clock.Advance(TimeSpan.FromMilliseconds(10));
+        Assert.False(state.Complete(AsyncState.BuildErrorResponse(op.Opaque, intermediate)));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.False(state.Complete(AsyncState.BuildErrorResponse(op.Opaque, intermediate)));
+        clock.Advance(TimeSpan.FromSeconds(3));
+        Assert.True(state.Complete(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.RangeScanComplete)));
+        await op.Completed.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        op.FinishRequestPhases();
+
+        var snapshot = recorder.Collect();
+        Assert.Equal(5_010_000, snapshot[RequestPhase.Net]);
+        Assert.Equal(0, snapshot[RequestPhase.IoWait]);
+        Assert.Equal(0, snapshot[RequestPhase.Sdk]);
+        Assert.Equal(TimeSpan.FromMilliseconds(10), op.DispatchLatency);
     }
 
     // A timeout ends the attempt when it fires: the time waiting on the server is net.

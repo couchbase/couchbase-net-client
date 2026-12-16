@@ -236,7 +236,18 @@ namespace Couchbase.Core.IO.Operations
                     TryRecordOrphanLatency();
                 }
             }
+            else if (_responded)
+            {
+                // A later response of a stream, after MarkMoreResponsesExpected.
+                MarkPhase(RequestPhase.IoWait);
+            }
         }
+
+        /// <summary>
+        /// Called by the connection after it handles a response of a stream that has more to come. The wait for the
+        /// next response is network and server time, not a wait for a thread.
+        /// </summary>
+        internal void MarkMoreResponsesExpected() => MarkPhase(RequestPhase.Net);
 
         // RFC 0084: a response after a timeout still gives the true latency of the attempt. The timeout already
         // counted the request, so only the latency is recorded, and only once.

@@ -244,7 +244,7 @@ namespace Couchbase.Core.Retry
 
                             case (ResponseStatus.UnknownScope or ResponseStatus.UnknownCollection, _):
                                 // LogRefreshingCollectionId(e);
-                                if (!await RefreshCollectionId(bucket, operation)
+                                if (!await RefreshCollectionIdTimedAsync(bucket, operation)
                                         .ConfigureAwait(false))
                                 {
                                     // rethrow if we fail to refresh the collection ID so we hit retry logic
@@ -260,7 +260,7 @@ namespace Couchbase.Core.Retry
                             case (ResponseStatus.EConfigOnly, _):
                                 //If EConfigOnly is returned by the server. We force a config check
                                 //to ensure that the config is not stale. See NCBC-3492/CBD-5609
-                                await bucket.ForceConfigUpdateAsync().ConfigureAwait(false);
+                                await ForceConfigUpdateTimedAsync(bucket, operation).ConfigureAwait(false);
                                 break;
                         }
 
@@ -341,6 +341,42 @@ namespace Couchbase.Core.Retry
             }
         }
 
+        // RFC 0087 req phases: these two round trips run between attempts, so they count as retry and not as the
+        // SDK's own work.
+        private async Task<bool> RefreshCollectionIdTimedAsync(BucketBase bucket, IOperation operation)
+        {
+            var startedAt = operation.RetryWaitStarted();
+            try
+            {
+                return await RefreshCollectionId(bucket, operation).ConfigureAwait(false);
+            }
+            finally
+            {
+                EndRetryWait(operation, startedAt);
+            }
+        }
+
+        private static async Task ForceConfigUpdateTimedAsync(BucketBase bucket, IOperation operation)
+        {
+            var startedAt = operation.RetryWaitStarted();
+            try
+            {
+                await bucket.ForceConfigUpdateAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                EndRetryWait(operation, startedAt);
+            }
+        }
+
+        private static void EndRetryWait(IOperation operation, long? startedAt)
+        {
+            if (startedAt is { } started)
+            {
+                operation.RetryWaitEnded(started);
+            }
+        }
+
         // protected internal for a unit test seam
         protected internal virtual async Task<bool> RefreshCollectionId(BucketBase bucket, IOperation op)
         {
@@ -403,10 +439,7 @@ namespace Couchbase.Core.Retry
                 }
                 finally
                 {
-                    if (waitStartedAt is { } startedAt)
-                    {
-                        operation.RetryWaitEnded(startedAt);
-                    }
+                    EndRetryWait(operation, waitStartedAt);
                 }
 
                 return true;

@@ -25,7 +25,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         /// <summary>KV: waiting for a thread to take the response.</summary>
         IoWait,
 
-        /// <summary>From the write to the response, less <see cref="Srv"/>. HTTP: to the response headers.</summary>
+        /// <summary>From the write to the response, less <see cref="Srv"/>. HTTP: to the response headers. A range
+        /// scan has many responses to one request, and the wait for each is in here.</summary>
         Net,
 
         /// <summary>KV: the duration the server reported.</summary>
@@ -34,7 +35,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         /// <summary>HTTP: from the response headers to the end of the stream.</summary>
         Stream,
 
-        /// <summary>Waiting on retry backoffs.</summary>
+        /// <summary>Between two attempts: waiting on retry backoffs and, for KV, on the collection ID or the config that
+        /// the next attempt needs.</summary>
         Retry,
 
         /// <summary>KV: how long the completion of a request held the thread that completed it. This runs the
@@ -129,7 +131,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             _hasServer = true;
         }
 
-        /// <summary>Adds a retry backoff that ended at <paramref name="now"/>.</summary>
+        /// <summary>Adds a wait between two attempts that ended at <paramref name="now"/>.</summary>
         internal void AddRetry(long ticks, long now)
         {
             _retry += ticks;

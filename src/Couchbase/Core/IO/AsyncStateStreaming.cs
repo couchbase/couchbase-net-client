@@ -24,8 +24,9 @@ namespace Couchbase.Core.IO
 
         public override bool Complete(in SlicedMemoryOwner<byte> response)
         {
-            // Before the observer parses the response. Only the first response of the stream sets the time. An empty
-            // response is the one a closing connection makes up, not a reply from the server.
+            // Before the observer parses the response. Only the first response of the stream sets the latency, but each
+            // ends the wait for it in the request phases. An empty response is the one a closing connection makes up,
+            // not a reply from the server.
             if (!response.IsEmpty)
             {
                 Operation.MarkResponseReceived();
@@ -56,6 +57,7 @@ namespace Couchbase.Core.IO
 
                         //put the op back on the stack so the next response can be read
                         Operation.Reset();
+                        observer.MarkMoreResponsesExpected();
                         return StreamMoreExpected;
                     }
                 case ResponseStatus.RangeScanMore:
@@ -70,6 +72,7 @@ namespace Couchbase.Core.IO
                         nameof(ResponseStatus.VBucketBelongsToAnotherServer), Opaque);
                     observer.OnNext(response);
                     Operation.Reset();
+                    observer.MarkMoreResponsesExpected();
                     return StreamMoreExpected;
                 }
                 // No scan with the given uuid could be found.

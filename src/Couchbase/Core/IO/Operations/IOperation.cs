@@ -189,7 +189,7 @@ namespace Couchbase.Core.IO.Operations
 
         /// <summary>
         /// Called by the connection when it reads the first response to this attempt, before it handles the
-        /// response. Later responses of a streamed operation do not change the time.
+        /// response. Later responses of a streamed operation do not change <see cref="DispatchLatency"/>.
         /// </summary>
         void MarkResponseReceived();
 
@@ -219,10 +219,11 @@ namespace Couchbase.Core.IO.Operations
         /// </summary>
         void EndAttemptPhases();
 
-        /// <summary>The start of a retry backoff, or null when the request is not timed.</summary>
+        /// <summary>The start of a wait between two attempts, such as a retry backoff, or null when the request is not
+        /// timed.</summary>
         long? RetryWaitStarted();
 
-        /// <summary>The end of a retry backoff that <see cref="RetryWaitStarted"/> started.</summary>
+        /// <summary>The end of a wait that <see cref="RetryWaitStarted"/> started.</summary>
         void RetryWaitEnded(long startedAt);
 
         /// <summary>Records the phases of a timed request, when the request ends.</summary>
