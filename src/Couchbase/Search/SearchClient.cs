@@ -158,7 +158,7 @@ namespace Couchbase.Search
                 // the HTTP response body as it arrives instead of waiting for the entire response to arrive. Therefore, use the
                 // HttpClientFactory.DefaultCompletionOption here. However, the more complex logic to dispose of HttpClient used in other
                 // query clients is not required as the response body will be fully read before this method returns.
-                using var response = await httpClient.SendAsync(httpRequestMessage, HttpClientFactory.DefaultCompletionOption, cancellationToken)
+                using var response = await SendAsync(httpClient, httpRequestMessage, HttpClientFactory.DefaultCompletionOption, cancellationToken)
                     .ConfigureAwait(false);
                 requestElapsed = requestStopwatch.Elapsed;
 
@@ -330,35 +330,7 @@ namespace Couchbase.Search
                     AppTelemetryServiceType.Search,
                     AppTelemetryCounterType.Canceled);
 
-                // Search is always idempotent → exclude this node and let the orchestrator re-dispatch
-                if (e.TryExcludeFailedNode(isReadOnly: true, ftsSearchRequest, searchUri))
-                {
-                    _logger.LogDebug(LoggingEvents.SearchEvent,
-                        "Search request hit a retriable transport error on node {endpoint}, will retry.",
-                        searchUri);
-
-                    // Synthetic result flagged for retry so the orchestrator re-dispatches to another node;
-                    // NoRetryException is surfaced only if the retry strategy decides not to retry.
-                    searchResult = new SearchResult();
-                    searchResult.RetryReason = RetryReason.ServiceNotAvailable;
-                    searchResult.NoRetryException = new RequestCanceledException("The query was canceled.", e)
-                    {
-                        Context = new SearchErrorContext
-                        {
-                            HttpStatus = HttpStatusCode.RequestTimeout,
-                            IndexName = _redactor.MetaDataString(ftsSearchRequest!.Index),
-                            ClientContextId = ftsSearchRequest.ClientContextId,
-                            Statement = _redactor.UserDataString(ftsSearchRequest.Statement),
-                            Errors = errors,
-                            Query = _redactor.UserDataString(ftsSearchRequest.ToJson())
-                        }
-                    };
-                    UpdateLastActivity();
-                    return searchResult;
-                }
-
-                _logger.LogDebug(LoggingEvents.SearchEvent, e, "Search request cancelled.");
-                throw new RequestCanceledException("The query was canceled.", e)
+                var canceled = new RequestCanceledException("The query was canceled.", e)
                 {
                     Context = new SearchErrorContext
                     {
@@ -370,6 +342,25 @@ namespace Couchbase.Search
                         Query = _redactor.UserDataString(ftsSearchRequest.ToJson())
                     }
                 };
+
+                // Search is always idempotent → exclude this node and let the orchestrator re-dispatch
+                if (e.TryExcludeFailedNode(isReadOnly: true, ftsSearchRequest, searchUri))
+                {
+                    _logger.LogDebug(LoggingEvents.SearchEvent, e,
+                        "Search request hit a retriable transport error on node {endpoint}, will retry.",
+                        searchUri);
+
+                    // Synthetic result flagged for retry so the orchestrator re-dispatches to another node;
+                    // NoRetryException is surfaced only if the retry strategy decides not to retry.
+                    searchResult = new SearchResult();
+                    searchResult.RetryReason = RetryReason.ServiceNotAvailable;
+                    searchResult.NoRetryException = canceled;
+                    UpdateLastActivity();
+                    return searchResult;
+                }
+
+                _logger.LogDebug(LoggingEvents.SearchEvent, e, "Search request cancelled.");
+                throw canceled;
             }
             UpdateLastActivity();
             return searchResult;

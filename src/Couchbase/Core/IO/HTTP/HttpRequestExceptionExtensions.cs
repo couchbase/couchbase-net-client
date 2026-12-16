@@ -37,6 +37,11 @@ namespace Couchbase.Core.IO.HTTP
         /// <returns><c>true</c> if the request should be retried; <c>false</c> otherwise.</returns>
         public static bool IsRetriableTransportError(this HttpRequestException ex, bool isReadOnly)
         {
+            if (ex is HttpConnectTimeoutException)
+            {
+                return true;
+            }
+
 #if NET8_0_OR_GREATER
             var httpRequestError = ex.HttpRequestError;
             if (httpRequestError == HttpRequestError.NameResolutionError ||

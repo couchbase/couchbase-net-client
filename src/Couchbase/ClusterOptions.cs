@@ -1007,6 +1007,9 @@ namespace Couchbase
         /// and the TLS handshake together, once for each connection attempt.
         /// It does not limit a request on a connection that is already open. The operation timeouts,
         /// such as <see cref="QueryTimeout"/>, do that.
+        /// When the limit passes for a Query, Search or Analytics request, the SDK retries the request on another
+        /// node, within the request timeout. On a cluster with one address for the service, such as behind
+        /// a load balancer, the retry is a new connect to that address.
         /// </summary>
         /// <remarks>
         /// The default is 10s. Zero or <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> turns the limit off.
