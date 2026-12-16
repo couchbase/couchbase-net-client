@@ -987,6 +987,7 @@ namespace Couchbase
         /// is <c>max_allowed_instances</c>.
         /// </remarks>
         /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">The value is negative.</exception>
+        [InterfaceStability(Level.Volatile)]
         public int MaxAllowedInstances
         {
             get => _maxAllowedInstances;
