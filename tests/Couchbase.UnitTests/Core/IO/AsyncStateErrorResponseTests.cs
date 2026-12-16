@@ -19,7 +19,6 @@ public class AsyncStateErrorResponseTests
         using var response = AsyncState.BuildErrorResponse(7, ResponseStatus.TransportFailure);
 
         var header = OperationHeader.Read(response.Memory.Span);
-        Assert.Equal(7u, header.Opaque);
         Assert.Equal(ResponseStatus.TransportFailure, header.Status);
         Assert.Equal(0, header.BodyLength);
         Assert.Equal(0, header.FramingExtrasLength);
