@@ -1168,6 +1168,7 @@ namespace Couchbase
         public AppTelemetryOptions AppTelemetry { get; set; } = new();
 
         /// <inheritdoc cref="PeriodicStatsOptions"/>
+        [InterfaceStability(Level.Volatile)]
         public PeriodicStatsOptions PeriodicStats { get; set; } = new();
 
         /// <summary>

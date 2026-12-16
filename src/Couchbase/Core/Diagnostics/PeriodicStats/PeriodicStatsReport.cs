@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using Couchbase.Core.Compatibility;
 
 namespace Couchbase.Core.Diagnostics.PeriodicStats
 {
@@ -11,6 +12,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
     /// Both formats are undefined and can change in any release. Store them as an opaque record for debugging, and do
     /// not parse them.
     /// </remarks>
+    [InterfaceStability(Level.Volatile)]
     public sealed class PeriodicStatsReport
     {
         private readonly Lazy<string> _json;

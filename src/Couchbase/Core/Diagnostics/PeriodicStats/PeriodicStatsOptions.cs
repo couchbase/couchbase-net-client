@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using Couchbase.Core.Compatibility;
 using Couchbase.Core.Exceptions;
 
 namespace Couchbase.Core.Diagnostics.PeriodicStats
@@ -7,6 +8,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
     /// <summary>
     /// What the SDK does with its periodic stats.
     /// </summary>
+    [InterfaceStability(Level.Volatile)]
     public enum PeriodicStatsMode
     {
         /// <summary>Collect the stats, log them at Information, and give them to the application.</summary>
@@ -23,6 +25,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
     /// Options for the periodic stats: a short summary of the SDK's requests, connections and process resources that
     /// the SDK logs once in each interval, to help find the cause of a problem.
     /// </summary>
+    [InterfaceStability(Level.Volatile)]
     public sealed class PeriodicStatsOptions
     {
         internal static readonly TimeSpan MinimumInterval = TimeSpan.FromSeconds(10);
