@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Core.IO.HTTP;
 using Couchbase.Core.Retry;
 using Couchbase.Query.Conversational;
 using Couchbase.Utils;
@@ -130,6 +131,11 @@ namespace Couchbase.Query
         public RetryReason RetryReason { get; internal set; } = RetryReason.NoRetry;
 
         public Exception? NoRetryException { get; set; }
+
+        /// <summary>
+        /// Counts an error that arrives while the application reads the rows (RFC 0087), or null to count none.
+        /// </summary>
+        internal ICouchbaseHttpClientFactory? Stats { get; set; }
 
         /// <summary>
         /// Get the prepared query plan name stored in the cluster.

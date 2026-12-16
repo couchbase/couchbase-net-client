@@ -23,7 +23,14 @@ namespace Couchbase.UnitTests.Helpers
 
         // The stats service is internal, so this member is explicit.
         HttpClient ICouchbaseHttpClientFactory.Create(StatsService service) => _httpClientFactory();
-        public HttpCompletionOption DefaultCompletionOption => HttpCompletionOption.ResponseContentRead;
+
+        // The errors that the code under test counted, when a test sets a collector.
+        internal PeriodicStatsCollector PeriodicStats { get; set; }
+
+        void ICouchbaseHttpClientFactory.RecordError(StatsService service, Type errorType) =>
+            PeriodicStats?.RecordError(service, errorType);
+
+        public HttpCompletionOption DefaultCompletionOption { get; set; } = HttpCompletionOption.ResponseContentRead;
         public HttpMessageHandler Handler { get; }
         Couchbase.Core.SdkInstanceId ICouchbaseHttpClientFactory.InstanceId { get; } = new();
     }

@@ -111,6 +111,33 @@ namespace Couchbase.Query
         /// <inheritdoc />
         public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
         {
+            QueryResultBase<T> result;
+            try
+            {
+                result = await SendQueryAsync<T>(statement, options, request).ConfigureAwait(false);
+            }
+            catch (Exception e) when (request is null)
+            {
+                // Index management does not use the retry orchestrator, which counts the other errors (RFC 0087).
+                HttpClientFactory.RecordError(StatsService, e.GetType());
+                throw;
+            }
+
+            if (result.RetryReason == RetryReason.NoRetry)
+            {
+                result.Stats = HttpClientFactory;
+            }
+            else if (request is null)
+            {
+                // Nothing retries it, so this attempt is the failure.
+                HttpClientFactory.RecordError(StatsService, (result.NoRetryException ?? new CouchbaseException()).GetType());
+            }
+
+            return result;
+        }
+
+        private async Task<QueryResultBase<T>> SendQueryAsync<T>(string statement, QueryOptions options, IRequest? request)
+        {
             //It's possible to reuse the QueryOptions which may cause odd threading behaviour
             //So we'll clone it if it has already been used
             options = options.CloneIfUsedAlready();
@@ -224,7 +251,7 @@ namespace Couchbase.Query
             }
         }
 
-        private async Task<IQueryResult<T>> ExecuteQuery<T>(QueryOptions options, ITypeSerializer serializer, IRequestSpan span, IRequest? request = null)
+        private async Task<QueryResultBase<T>> ExecuteQuery<T>(QueryOptions options, ITypeSerializer serializer, IRequestSpan span, IRequest? request = null)
         {
             using var cts = options.Token.FallbackToTimeout(options.TimeoutValue ?? ClusterOptions.Default.QueryTimeout);
 

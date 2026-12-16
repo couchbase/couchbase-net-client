@@ -33,6 +33,12 @@ namespace Couchbase.Core.IO.HTTP
         HttpClient Create(StatsService service);
 
         /// <summary>
+        /// Counts a failed request in the periodic stats of <paramref name="service"/> (RFC 0087). Only for a request
+        /// that does not go through the retry orchestrator, which counts its own.
+        /// </summary>
+        void RecordError(StatsService service, Type errorType);
+
+        /// <summary>
         /// The SDK instance, for the connection ID header (RFC 0087).
         /// </summary>
         SdkInstanceId InstanceId { get; }

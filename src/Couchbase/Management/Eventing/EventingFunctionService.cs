@@ -32,6 +32,9 @@ namespace Couchbase.Management.Eventing
         }
 
         /// <inheritdoc />
+        public void RecordError(Type errorType) => HttpClientFactory.RecordError(StatsService, errorType);
+
+        /// <inheritdoc />
         public Task<HttpResponseMessage> GetAsync(Uri requestUri, IRequestSpan parentSpan, IRequestSpan encodeSpan, CancellationToken token)
         {
             parentSpan.WithRemoteAddress(requestUri);
