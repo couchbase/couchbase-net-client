@@ -368,6 +368,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         {
             await using var harness = ConfigHarness.Create(GlobalMap(), mode: ConnectionMode.Real);
             var bucket = await harness.OpenBucketAsync(BucketMap());
+            // A connection still in setup would have its next request held too, and the count below would pass 1.
+            await WaitForFullPoolsAsync(harness, Node0);
             harness.Server.Hang(Node0);
             harness.Server.Stall(Node1);
 
