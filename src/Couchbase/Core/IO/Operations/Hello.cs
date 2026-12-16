@@ -68,7 +68,8 @@ namespace Couchbase.Core.IO.Operations
             return result;
         }
 
-        internal static string BuildHelloKey(ulong connectionId)
+        /// <param name="connectionId">The connection's ID with the SDK instance, as the SDK logs it.</param>
+        internal static string BuildHelloKey(string connectionId)
         {
             var agent = ClientIdentifier.GetClientDescription();
             if (agent.Length > 200)
@@ -78,7 +79,7 @@ namespace Couchbase.Core.IO.Operations
 
             return JsonSerializer.Serialize(new HelloKey
             {
-                Identifier = ClientIdentifier.FormatConnectionString(connectionId),
+                Identifier = connectionId,
                 Agent = agent
             }, InternalSerializationContext.Default.HelloKey);
         }

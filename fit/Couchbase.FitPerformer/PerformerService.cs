@@ -35,6 +35,11 @@ namespace Couchbase.FitPerformer
 {
     public class PerformerServiceImpl : PerformerService.PerformerServiceBase
     {
+        // Version of the performer code that fit-cli stores with each perf run. Raise it in the same
+        // commit as a performer change that affects perf results, as fit-cli does not compare runs
+        // with different values.
+        private const int PerformerVer = 2;
+
         private Dictionary<string, ClusterConnection> _connections = new Dictionary<string, ClusterConnection>();
         private object _connectionsLock = new object();
 
@@ -200,6 +205,8 @@ namespace Couchbase.FitPerformer
                 response.TransactionsProtocolVersion = ProtocolVersion.SupportedVersion.ToString();
 
                 response.PerformerUserAgent = "dotnet";
+
+                response.PerformerVer = PerformerVer;
 
                 response.LibraryVersion = typeof(Cluster).Assembly.GetName().Version?.ToString() ?? "0.0.0";
 

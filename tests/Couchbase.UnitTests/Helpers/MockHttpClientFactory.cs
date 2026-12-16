@@ -21,5 +21,6 @@ namespace Couchbase.UnitTests.Helpers
         public HttpClient Create() => _httpClientFactory();
         public HttpCompletionOption DefaultCompletionOption => HttpCompletionOption.ResponseContentRead;
         public HttpMessageHandler Handler { get; }
+        Couchbase.Core.SdkInstanceId ICouchbaseHttpClientFactory.InstanceId { get; } = new();
     }
 }

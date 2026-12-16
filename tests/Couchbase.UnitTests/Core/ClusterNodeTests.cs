@@ -189,7 +189,7 @@ namespace Couchbase.UnitTests.Core
                 });
 
             await Assert.ThrowsAsync<ConnectException>(() =>
-                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, default));
+                clusterNode.ConnectionInitializer.InitializeConnectionAsync(connection.Object, null, default));
 
             logger.Verify(
                 l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
@@ -614,7 +614,27 @@ namespace Couchbase.UnitTests.Core
             // Assert
 
             Assert.Same(error, thrown);
-            pool.Verify(p => p.Dispose(), Times.Once);
+            pool.Verify(p => p.Dispose(It.IsAny<KvConnectionEnding>()), Times.Once);
+        }
+
+        // NCBC-4454. RFC 0087: the reason the node closes its KV connections reaches the pool, and a plain dispose is
+        // a close by the SDK.
+        [Fact]
+        public void Dispose_GivesThePoolTheReason()
+        {
+            var removedPool = new Mock<IConnectionPool>();
+            var plainPool = new Mock<IConnectionPool>();
+            var removed = MockClusterNode("default", mockConnectionPool: removedPool);
+            var plain = MockClusterNode("default", mockConnectionPool: plainPool);
+            var reason = KvConnectionEnding.NodeRemoved(new ConfigVersion(1, 4581));
+
+            removed.Dispose(reason);
+            removed.Dispose();
+            plain.Dispose();
+
+            removedPool.Verify(p => p.Dispose(reason), Times.Once);
+            removedPool.Verify(p => p.Dispose(It.IsAny<KvConnectionEnding>()), Times.Once);
+            plainPool.Verify(p => p.Dispose(KvConnectionEnding.ClosedBySdk), Times.Once);
         }
 
         [Fact]

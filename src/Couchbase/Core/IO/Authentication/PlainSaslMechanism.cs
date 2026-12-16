@@ -30,6 +30,9 @@ namespace Couchbase.Core.IO.Authentication
         }
 
         /// <inheritdoc />
+        protected override string Username => _username;
+
+        /// <inheritdoc />
         public override async Task AuthenticateAsync(IConnection connection, CancellationToken cancellationToken = default)
         {
             using var rootSpan = Tracer.RequestSpan(OuterRequestSpans.Attributes.Service, OuterRequestSpans.ServiceSpan.Internal.AuthenticatePlain);

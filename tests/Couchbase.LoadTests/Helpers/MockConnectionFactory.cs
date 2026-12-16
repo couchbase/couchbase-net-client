@@ -7,7 +7,7 @@ namespace Couchbase.LoadTests.Helpers
 {
     internal class MockConnectionFactory : IConnectionFactory
     {
-        public Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint, CancellationToken cancellationToken = default)
+        public Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint, KvConnectAttempt connectAttempt, CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IConnection>(new MockConnection());
         }

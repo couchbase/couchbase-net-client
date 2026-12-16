@@ -14,6 +14,11 @@ namespace Couchbase.Core
 {
     internal interface IClusterNode : IDisposable
     {
+        /// <summary>
+        /// Disposes the node, giving the reason that its KV connections are closed (RFC 0087).
+        /// </summary>
+        void Dispose(Couchbase.Core.IO.Connections.KvConnectionEnding ending);
+
         IBucket Owner { get; set; }
         NodeAdapter NodesAdapter { get; set; }
 

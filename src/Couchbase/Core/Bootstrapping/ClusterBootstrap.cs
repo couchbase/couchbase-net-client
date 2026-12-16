@@ -2,6 +2,7 @@ using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Operations;
+using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using DnsClient;
@@ -176,7 +177,7 @@ namespace Couchbase.Core.Bootstrapping
                         // on the picked network, so the seed is dropped and the topology connects to that address.
                         if (bootstrappedFromDnsSrv && config.NetworkResolution != NetworkResolution.Default)
                         {
-                            node.Dispose();
+                            node.Dispose(KvConnectionEnding.Closed("reconnecting to the alternate address"));
                             node = null;
                         }
 

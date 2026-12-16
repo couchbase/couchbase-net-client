@@ -307,6 +307,9 @@ namespace Couchbase
 
             _context.ClusterOptions.Authenticator = authenticator;
 
+            // RFC 0087: one INFO line for each update, not one for each connection.
+            Couchbase.Core.IO.Authentication.CredentialLog.Updated(_logger, _redactor, authenticator);
+
             if (authenticator is JwtAuthenticator)
             {
                 LogJwtAuthenticatorTriggeringKvReAuthentication();
@@ -863,7 +866,7 @@ namespace Couchbase
 
         #region  Logging
 
-        [LoggerMessage(LogLevel.Information, "JwtAuthenticator set. Triggering re-authentication of existing KV connections")]
+        [LoggerMessage(LogLevel.Debug, "JwtAuthenticator set. Triggering re-authentication of existing KV connections")]
         partial void LogJwtAuthenticatorTriggeringKvReAuthentication();
 
         [LoggerMessage(LogLevel.Debug, "Re-authenticating KV connections on {nodeCount} node(s)")]

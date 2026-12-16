@@ -9,7 +9,7 @@ namespace Couchbase.LoadTests.Helpers
     {
         public HostEndpointWithPort EndPoint { get; } = new("localhost", 8091);
 
-        public Task InitializeConnectionAsync(IConnection connection, CancellationToken cancellationToken = default)
+        public Task InitializeConnectionAsync(IConnection connection, KvConnectAttempt connectAttempt, CancellationToken cancellationToken = default)
         {
             return Task.CompletedTask;
         }

@@ -420,12 +420,15 @@ namespace Couchbase.UnitTests.Core.IO.Connections
         {
             var logger = new ListLogger<MultiplexingConnection>();
             using var stream = new BlockingStream();
-            var conn = new MultiplexingConnection(stream, 8, new IPEndPoint(0, 0), new IPEndPoint(0, 0), logger);
-            var helloKey = Hello.BuildHelloKey(conn.ConnectionId);
+            var conn = new MultiplexingConnection(stream, 8, new IPEndPoint(0, 0), new IPEndPoint(0, 0), logger,
+                connectionId: 0xa4f2, instanceId: new Couchbase.Core.SdkInstanceId(0x00000f0c1a2b3c4d));
+            var helloKey = Hello.BuildHelloKey(conn.ContextId);
             var helloId = System.Text.Json.JsonSerializer.Deserialize<Hello.HelloKey>(helloKey)!.Identifier;
 
             conn.Close();
 
+            // NCBC-4454. RFC 0087: the first half is the ID of the SDK instance that made the connection.
+            Assert.Equal("00000f0c1a2b3c4d/000000000000a4f2", conn.ContextId);
             Assert.Equal(helloId, conn.ContextId);
             Assert.Contains($"Closing connection {helloId}", logger.Messages);
             Assert.DoesNotContain(logger.Messages, message => message.Contains(conn.ConnectionId.ToString()));

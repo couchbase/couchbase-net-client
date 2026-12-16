@@ -123,7 +123,7 @@ namespace Couchbase.Core.IO.Connections
 
                 if (connectionPool.GetConnections().Any(p => p.IdleTime >= IdleConnectionTimeout))
                 {
-                    _logger.LogInformation(
+                    _logger.LogDebug(
                         "Detected idle connections, scaling down connection pool {endpoint}",
                         _redactor.SystemData(connectionPool.EndPoint));
 
@@ -141,7 +141,7 @@ namespace Couchbase.Core.IO.Connections
                 // We should scale up
                 // We'll reevaluate on the next cycle if we need to scale up more.
 
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "Detected connection less than minimum, scaling up connection pool {endpoint}",
                      _redactor.SystemData(connectionPool.EndPoint));
                 await connectionPool.ScaleAsync(connectionPool.MinimumSize - size).ConfigureAwait(false);
@@ -161,7 +161,7 @@ namespace Couchbase.Core.IO.Connections
                     // We should scale up
                     // We'll reevaluate on the next cycle if we need to scale up more.
 
-                    _logger.LogInformation(
+                    _logger.LogDebug(
                         "Detected {count} back pressure, scaling up connection pool {endpoint}",
                         backPressure, _redactor.SystemData(connectionPool.EndPoint));
                     await connectionPool.ScaleAsync(1).ConfigureAwait(false);

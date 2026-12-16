@@ -21,6 +21,7 @@ namespace Couchbase.Core.IO.Connections
         // of a dictionary and allows lock-free operations using Interlocked. However, a ConcurrentDictionary may outperform
         // this approach if the maximum is large due to the cost of iterating the list. If we find the need for large maximums
         // we should reevaluate the approach.
+        private readonly TimeProvider _timeProvider;
         private readonly ConcurrentDictionary<uint, AsyncStateBase> _statesInFlight = new();
 
         // Limits the number of in-flight operations in a non-blocking manner. Operations should be added to the collection only
@@ -54,8 +55,12 @@ namespace Couchbase.Core.IO.Connections
         /// <param name="maximumOperations">Maximum number of operations which may be in-flight.</param>
         /// <param name="timeout">Timeout after which an operation is canceled.</param>
         /// <param name="cleanupInterval">How frequently the in flight set is scanned for orphaned operations.</param>
-        public InFlightOperationSet(int maximumOperations, TimeSpan timeout, TimeSpan? cleanupInterval = null)
+        /// <param name="timeProvider">The clock of the cleanup interval and of the wait for operations to complete.
+        /// Defaults to the system clock.</param>
+        public InFlightOperationSet(int maximumOperations, TimeSpan timeout, TimeSpan? cleanupInterval = null,
+            TimeProvider? timeProvider = null)
         {
+            _timeProvider = timeProvider ?? TimeProvider.System;
             if (maximumOperations <= 0)
             {
                 ThrowHelper.ThrowArgumentOutOfRangeException(nameof(maximumOperations));
@@ -205,7 +210,7 @@ namespace Couchbase.Core.IO.Connections
 
             var allStatesTask = Task.WhenAll(completionTasks);
 
-            var waitTask = await Task.WhenAny(allStatesTask, Task.Delay(timeout)).ConfigureAwait(false);
+            var waitTask = await Task.WhenAny(allStatesTask, _timeProvider.Delay(timeout)).ConfigureAwait(false);
 
             if (waitTask != allStatesTask)
             {
@@ -230,7 +235,7 @@ namespace Couchbase.Core.IO.Connections
             {
                 try
                 {
-                    await Task.Delay(CleanupInterval, cancellationToken).ConfigureAwait(false);
+                    await _timeProvider.Delay(CleanupInterval, cancellationToken).ConfigureAwait(false);
 
                     if (Count == 0)
                     {
