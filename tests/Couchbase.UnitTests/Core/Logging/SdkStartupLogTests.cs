@@ -39,10 +39,26 @@ namespace Couchbase.UnitTests.Core.Logging
 
             var line = Assert.Single(StartupLines(loggerFactory));
             Assert.StartsWith($"SDK started: {SdkStartupLog.SdkVersion}, ", line);
+            Assert.Contains($", {SdkStartupLog.Platform()}, ", line);
+            Assert.Matches("(server|workstation) GC(, memory limit [0-9]+MB)?, [0-9]+ CPUs", line);
             Assert.Contains($"{Environment.ProcessorCount} CPUs", line);
             Assert.Contains($"instance {cluster.Context.InstanceId.Text}, ", line);
             Assert.Contains($", {connectionString}, 1 Cluster open for this connection string", line);
             Assert.Contains("config {", line);
+        }
+
+        // RFC 0087: a fact that cannot be read must not stop the line. Here the settings cannot be read.
+        [Fact]
+        public void AFactThatCannotBeRead_DoesNotStopTheLine()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+
+            SdkStartupLog.Log(loggerFactory.CreateLogger("test"), new Redactor(RedactionLevel.None),
+                new ClusterOptions { TlsSettings = null! }, SdkInstanceId.Standalone, "couchbase://host", (1, 1));
+
+            var line = Assert.Single(StartupLines(loggerFactory));
+            Assert.StartsWith($"SDK started: {SdkStartupLog.SdkVersion}, ", line);
+            Assert.EndsWith("config unknown", line);
         }
 
         // RFC 0087: the instance ID is written as in the HELLO connection ID, so one search finds it in both logs.
