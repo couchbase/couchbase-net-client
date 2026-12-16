@@ -82,7 +82,14 @@ namespace Couchbase.Core.Configuration.Server
                 if ((name is null || listener.Key == name) && !listener.Value.Started)
                 {
                     _logger.LogDebug("Starting the HTTP streaming listener of {name}.", listener.Key);
-                    listener.Value.StartListening();
+                    try
+                    {
+                        listener.Value.StartListening();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // The bucket of this listener closed during the walk. The other listeners still start.
+                    }
                 }
             }
         }
@@ -261,12 +268,20 @@ namespace Couchbase.Core.Configuration.Server
                 _configChangedSubscribers.Remove(configSubscriber);
             }
 
-            if (configSubscriber is MemcachedBucket)
+            var listeners = _httpConfigListeners;
+            if (listeners is null
+                || !listeners.TryGetValue(configSubscriber.Name, out var listener)
+                || !ReferenceEquals(listener.ConfigSubscriber, configSubscriber))
             {
-                if (_httpConfigListeners?.TryRemove(configSubscriber.Name, out var listener) ?? false)
-                {
-                    listener.Dispose();
-                }
+                return;
+            }
+
+            // The entry is removed only while it still holds this listener, as a bucket with the same name may have
+            // subscribed since.
+            var entry = new KeyValuePair<string, HttpStreamingConfigListener>(configSubscriber.Name, listener);
+            if (((ICollection<KeyValuePair<string, HttpStreamingConfigListener>>)listeners).Remove(entry))
+            {
+                listener.Dispose();
             }
         }
 
