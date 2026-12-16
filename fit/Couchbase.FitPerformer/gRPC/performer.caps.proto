@@ -116,6 +116,12 @@ message PerformerCapsFetchResponse {
     // only supports one, it should just return one - see comments for `API` for details.
     // If the performer does not return anything, it will be assumed to support just API.DEFAULT.
     repeated shared.API supported_apis = 6;
+
+    // Version of the performer code, used to group perf results.
+    // Raise it in the same commit as a performer change that affects perf results,
+    // as runs with different values are not compared with each other.
+    // A performer that does not set this field is version 1.
+    optional int32 performer_ver = 9;
 }
 
 
