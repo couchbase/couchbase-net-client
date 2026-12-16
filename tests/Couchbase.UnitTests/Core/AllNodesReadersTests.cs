@@ -157,7 +157,7 @@ public class AllNodesReadersTests
         var options = new WaitUntilReadyOptions();
 
         var expected = WaitUntilReadyEvaluator.ExpectedServices(client.Context, client.Context.GlobalConfig,
-            options.EffectiveServiceTypes(client.Context), bucketName: null, hasCouchApi: false);
+            options.EffectiveServiceTypes(client.Context), bucketName: null);
         var states = await PollClusterAsync(client.Context, options);
 
         Assert.Equal(new HashSet<ServiceType> { ServiceType.Query }, expected);
@@ -260,7 +260,7 @@ public class AllNodesReadersTests
 
         using var cts = new CancellationTokenSource(Timeout);
         var pass = await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, new WaitUntilReadyOptions(),
-            OneBucketClient.BucketName, client.Bucket.CurrentConfig, HasCouchApi(client), NullLogger.Instance, cts.Token)
+            OneBucketClient.BucketName, client.Bucket.CurrentConfig, NullLogger.Instance, cts.Token)
             .WaitAsync(Timeout);
         // Online on the first pass, so the wait has no backoff delay.
         await client.Bucket.WaitUntilReadyAsync(Timeout).WaitAsync(Timeout);
@@ -520,7 +520,7 @@ public class AllNodesReadersTests
     {
         using var cts = new CancellationTokenSource(Timeout);
         return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, bucketName: null,
-            client.Context.GlobalConfig, hasCouchApi: false, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+            client.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
 
     private static async Task<WaitUntilReadyPass> EvaluateBucketPassAsync(OneBucketClient client,
@@ -528,11 +528,8 @@ public class AllNodesReadersTests
     {
         using var cts = new CancellationTokenSource(Timeout);
         return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, client.Bucket.Name,
-            client.Bucket.CurrentConfig, HasCouchApi(client), NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+            client.Bucket.CurrentConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
-
-    private static bool HasCouchApi(OneBucketClient client) =>
-        WaitUntilReadyEvaluator.HasCouchApi(client.Bucket.CurrentConfig);
 
     /// <returns>The state of each pass.</returns>
     private static async Task<List<ClusterState>> PollClusterAsync(ClusterContext context, WaitUntilReadyOptions options,
@@ -541,7 +538,7 @@ public class AllNodesReadersTests
         using var cts = new CancellationTokenSource(Timeout);
         var states = new List<ClusterState>();
         await WaitUntilReadyEvaluator.PollAsync(context, options, bucketName: null,
-            () => (context.GlobalConfig, false),
+            () => context.GlobalConfig,
             _ => new ValueTask<bool>(true),
             states.Add,
             logger ?? NullLogger.Instance, cts.Token).WaitAsync(Timeout);

@@ -20,7 +20,8 @@ internal sealed class GlobalConfigRefresher : ConfigRefresher<ClusterConfig>
     {
     }
 
-    protected override string Name => "cluster";
+    // A bucket name cannot contain angle brackets, which means no bucket refresher logs the same name.
+    protected override string Name => "<cluster>";
 
     protected override IEnumerable<IClusterNode> Nodes => Context.Nodes;
 

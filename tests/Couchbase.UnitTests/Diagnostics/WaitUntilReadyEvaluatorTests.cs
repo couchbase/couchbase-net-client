@@ -295,7 +295,7 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(null, config,
-                new[] { ServiceType.Query, ServiceType.Search, ServiceType.Analytics }, bucketName: "default", hasCouchApi: true);
+                new[] { ServiceType.Query, ServiceType.Search, ServiceType.Analytics }, bucketName: "default");
 
             //assert
 
@@ -315,7 +315,7 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(null, config,
-                new[] { ServiceType.Views }, bucketName: "default", hasCouchApi: true);
+                new[] { ServiceType.Views }, bucketName: "default");
 
             //assert
 
@@ -335,7 +335,7 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(context, config,
-                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketName: null, hasCouchApi: false);
+                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketName: null);
 
             //assert
 
@@ -352,7 +352,7 @@ namespace Couchbase.UnitTests.Diagnostics
             //act
 
             var expected = WaitUntilReadyEvaluator.ExpectedServices(null, config,
-                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketName: "default", hasCouchApi: true);
+                new[] { ServiceType.KeyValue, ServiceType.Query }, bucketName: "default");
 
             //assert
 
@@ -360,20 +360,44 @@ namespace Couchbase.UnitTests.Diagnostics
         }
 
         [Fact]
-        public void HasCouchApi_Is_True_When_The_Config_Has_The_Capability()
+        public void ExpectedServices_Keeps_Views_When_The_Bucket_Config_Has_CouchApi()
         {
-            Assert.True(WaitUntilReadyEvaluator.HasCouchApi(CreateConfig()));
+            //arrange
+
+            var config = CreateConfig();
+            using var context = new ClusterContext(new CancellationTokenSource(),
+                new ClusterOptions().WithPasswordAuthentication("username", "password"));
+
+            //act
+
+            var expected = WaitUntilReadyEvaluator.ExpectedServices(context, config,
+                new[] { ServiceType.Views }, bucketName: "default");
+
+            //assert
+
+            Assert.Equal(new HashSet<ServiceType> { ServiceType.Views }, expected);
         }
 
-        [Fact]
-        public void HasCouchApi_Is_False_Without_The_Capability_Or_Without_A_Config()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ExpectedServices_Drops_Views_When_The_Bucket_Config_Has_No_CouchApi(bool otherCapabilities)
         {
-            var config = CreateConfig();
-            config.BucketCapabilities = new List<string> { BucketCapabilities.COLLECTIONS };
+            //arrange
 
-            Assert.False(WaitUntilReadyEvaluator.HasCouchApi(config));
-            Assert.False(WaitUntilReadyEvaluator.HasCouchApi(new BucketConfig { Name = "default" }));
-            Assert.False(WaitUntilReadyEvaluator.HasCouchApi(null));
+            var config = CreateConfig();
+            config.BucketCapabilities = otherCapabilities ? new List<string> { BucketCapabilities.COLLECTIONS } : null;
+            using var context = new ClusterContext(new CancellationTokenSource(),
+                new ClusterOptions().WithPasswordAuthentication("username", "password"));
+
+            //act
+
+            var expected = WaitUntilReadyEvaluator.ExpectedServices(context, config,
+                new[] { ServiceType.Views }, bucketName: "default");
+
+            //assert
+
+            Assert.Empty(expected);
         }
 
         [Fact]

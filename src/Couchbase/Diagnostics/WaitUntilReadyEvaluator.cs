@@ -53,13 +53,12 @@ namespace Couchbase.Diagnostics
         /// WaitUntilReady waits for something that will never arrive and only ends on timeout.
         /// </remarks>
         /// <param name="context">The cluster context.</param>
-        /// <param name="bucketConfig">The config of the bucket. A cluster level wait reads the cluster config instead.</param>
+        /// <param name="bucketConfig">The config of the bucket. A cluster level wait reads the cluster config instead.
+        /// Views need a bucket config with the COUCHAPI capability.</param>
         /// <param name="requested">The services the wait asks for.</param>
         /// <param name="bucketName">The name of the bucket, or null for a cluster level wait.</param>
-        /// <param name="hasCouchApi">Whether the bucket config has the COUCHAPI capability, which views need. See
-        /// <see cref="HasCouchApi"/>.</param>
         internal static ISet<ServiceType> ExpectedServices(ClusterContext? context, ConfigBase? bucketConfig,
-            IEnumerable<ServiceType> requested, string? bucketName, bool hasCouchApi)
+            IEnumerable<ServiceType> requested, string? bucketName)
         {
             var bucketLevel = bucketName is not null;
             ConfigBase? config = bucketLevel ? bucketConfig : context?.GlobalConfig;
@@ -86,7 +85,7 @@ namespace Couchbase.Diagnostics
                     ServiceType.KeyValue => bucketLevel,
 #pragma warning disable CS0618 // Type or member is obsolete
                     ServiceType.Views => bucketLevel
-                                         && hasCouchApi
+                                         && config is BucketConfig withViews && HasCouchApi(withViews)
                                          && serviceProvider?.IsService<IViewClient>() == true,
 #pragma warning restore CS0618 // Type or member is obsolete
                     _ => true
@@ -104,8 +103,8 @@ namespace Couchbase.Diagnostics
         /// <summary>
         /// Whether the bucket config has the COUCHAPI capability, which views need.
         /// </summary>
-        internal static bool HasCouchApi(BucketConfig? config) =>
-            config?.BucketCapabilities?.Contains(BucketCapabilities.COUCHAPI) ?? false;
+        private static bool HasCouchApi(BucketConfig config) =>
+            config.BucketCapabilities?.Contains(BucketCapabilities.COUCHAPI) ?? false;
 
         /// <summary>
         /// Pings and evaluates until the desired state is reached or the token ends the wait.
@@ -113,8 +112,7 @@ namespace Couchbase.Diagnostics
         /// <param name="context">The cluster context.</param>
         /// <param name="options">The options given to WaitUntilReady.</param>
         /// <param name="bucketName">The name of the bucket, or null for a cluster level wait.</param>
-        /// <param name="currentConfig">The config to evaluate and ping against, and whether it has the COUCHAPI
-        /// capability, read again on every pass.</param>
+        /// <param name="currentConfig">The config to evaluate and ping against, read again on every pass.</param>
         /// <param name="canEvaluate">Gate for a pass, false backs off and retries.</param>
         /// <param name="onState">Receives the state of every pass.</param>
         /// <param name="logger">The caller's logger.</param>
@@ -123,7 +121,7 @@ namespace Couchbase.Diagnostics
             ClusterContext context,
             WaitUntilReadyOptions options,
             string? bucketName,
-            Func<(ConfigBase? Config, bool HasCouchApi)> currentConfig,
+            Func<ConfigBase?> currentConfig,
             Func<CancellationToken, ValueTask<bool>> canEvaluate,
             Action<ClusterState> onState,
             ILogger logger,
@@ -141,8 +139,7 @@ namespace Couchbase.Diagnostics
                     continue;
                 }
 
-                var (config, hasCouchApi) = currentConfig();
-                var pass = await EvaluatePassAsync(context, options, bucketName, config, hasCouchApi, logger, token)
+                var pass = await EvaluatePassAsync(context, options, bucketName, currentConfig(), logger, token)
                     .ConfigureAwait(false);
                 onState(pass.Readiness.State);
 
@@ -169,13 +166,12 @@ namespace Couchbase.Diagnostics
             WaitUntilReadyOptions options,
             string? bucketName,
             ConfigBase? config,
-            bool hasCouchApi,
             ILogger logger,
             CancellationToken token)
         {
             // Recomputed every pass because the topology can change while we wait.
             var requested = options.EffectiveServiceTypes(context).ToList();
-            var expected = ExpectedServices(context, config, requested, bucketName, hasCouchApi);
+            var expected = ExpectedServices(context, config, requested, bucketName);
 
             if (expected.Count == 0)
             {

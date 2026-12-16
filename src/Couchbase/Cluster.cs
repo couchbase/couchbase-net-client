@@ -453,7 +453,7 @@ namespace Couchbase
             try
             {
                 await WaitUntilReadyEvaluator.PollAsync(_context, options, bucketName: null,
-                    () => (_context.GlobalConfig, false),
+                    () => _context.GlobalConfig,
                     async cancellationToken =>
                     {
                         if (!IsBootstrapped)

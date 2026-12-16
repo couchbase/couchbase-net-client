@@ -484,7 +484,7 @@ namespace Couchbase.UnitTests.Core
             newer.RevEpoch = 3;
             newer.OnDeserialized();
 
-            await AssertCompleted(context.ConfigUpdatedAsync(newer));
+            await AssertCompleted(context.ClusterConfigUpdatedAsync(newer));
 
             var left = Assert.Single(pools, p => p.Value.Invocations.Any(i => i.Method.Name == "Dispose")).Value;
             left.Verify(p => p.Dispose(It.Is<KvConnectionEnding>(e =>
