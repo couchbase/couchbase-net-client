@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -6,12 +7,15 @@ using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.HTTP;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Diagnostics;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Couchbase.Utils;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -19,6 +23,9 @@ namespace Couchbase.UnitTests.Diagnostics
 {
     public class DiagnosticsReportProviderTests
     {
+        // Only bounds a test that hangs.
+        private static readonly TimeSpan Backstop = TimeSpan.FromSeconds(10);
+
         [Theory]
         [InlineData("http://node1:8093/query/service", "/admin/ping", "http://node1:8093/admin/ping")]
         [InlineData("http://node1:8095/analytics/service", "/admin/ping", "http://node1:8095/admin/ping")]
@@ -145,6 +152,100 @@ namespace Couchbase.UnitTests.Diagnostics
 
             Assert.False(external.IsCancellationRequested);
         }
+
+        // RFC 0087: pings count in the periodic stats, so a ping that fails is an error of the service pinged.
+        [Fact]
+        public async Task PingHttpServiceAsync_FailureStatus_IsOneError()
+        {
+            var factory = CreateFactory(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            factory.PeriodicStats = new PeriodicStatsCollector(new FakeTimeProvider());
+
+            await Assert.ThrowsAsync<HttpRequestException>(() => PingQuery(factory, TimeSpan.FromMinutes(1)).WaitAsync(Backstop));
+
+            Assert.Equal("HttpRequest=1", QueryErrors(factory));
+        }
+
+        [Fact]
+        public async Task PingHttpServiceAsync_Success_IsNoError()
+        {
+            var factory = CreateFactory(_ => new HttpResponseMessage(HttpStatusCode.OK));
+            factory.PeriodicStats = new PeriodicStatsCollector(new FakeTimeProvider());
+
+            await PingQuery(factory, TimeSpan.FromMinutes(1)).WaitAsync(Backstop);
+
+            Assert.Equal("", QueryErrors(factory));
+        }
+
+        // The timeout of the service and a cancel by the caller both come as an OperationCanceledException.
+        [Theory]
+        [InlineData(false, "UnambiguousTimeout=1")]
+        [InlineData(true, "RequestCanceled=1")]
+        public async Task PingHttpServiceAsync_CountsATimeoutApartFromACancel(bool callerCancels, string expected)
+        {
+            using var caller = new CancellationTokenSource();
+            var factory = new MockHttpClientFactory(() =>
+                new HttpClient(new DelayingHttpMessageHandler(Timeout.InfiniteTimeSpan)))
+            {
+                PeriodicStats = new PeriodicStatsCollector(new FakeTimeProvider()),
+            };
+            if (callerCancels)
+            {
+                caller.Cancel();
+            }
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                PingQuery(factory, callerCancels ? TimeSpan.FromMinutes(1) : TimeSpan.Zero, caller.Token).WaitAsync(Backstop));
+
+            Assert.Equal(expected, QueryErrors(factory));
+        }
+
+        [Theory]
+        [InlineData(false, "UnambiguousTimeout=1")]
+        [InlineData(true, "RequestCanceled=1")]
+        public async Task CreatePingReportAsync_FailedKvPing_IsOneError(bool callerCancels, string expected)
+        {
+            using var caller = new CancellationTokenSource();
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.AddClusterService<TimeProvider>(new FakeTimeProvider());
+            using var context = new ClusterContext(null, options);
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.EndPoint).Returns(new IPEndPoint(IPAddress.Loopback, 11210));
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.GetConnections()).Returns(new[] { connection.Object });
+            var node = new Mock<IClusterNode>();
+            node.SetupGet(n => n.HasKv).Returns(true);
+            node.SetupGet(n => n.EndPoint).Returns(new HostEndpointWithPort("node1", 11210));
+            node.SetupGet(n => n.ConnectionPool).Returns(pool.Object);
+            node.Setup(n => n.ExecuteOp(connection.Object, It.IsAny<IOperation>(), It.IsAny<CancellationTokenPair>()))
+                .Returns(() =>
+                {
+                    if (callerCancels)
+                    {
+                        caller.Cancel();
+                    }
+
+                    return Task.FromException<ResponseStatus>(new OperationCanceledException());
+                });
+            context.Topology.AddNode(node.Object);
+
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null,
+                new PingOptions { ServiceTypesValue = new[] { ServiceType.KeyValue }, Token = caller.Token })
+                .WaitAsync(Backstop);
+
+            Assert.Equal(ServiceState.Error, Assert.Single(report.Services["kv"]).State);
+            Assert.Equal(expected, Errors(context.PeriodicStats, StatsService.Kv));
+        }
+
+        private static Task PingQuery(MockHttpClientFactory factory, TimeSpan timeout, CancellationToken token = default) =>
+            DiagnosticsReportProvider.PingHttpServiceAsync(factory, new Uri("http://node1:8093/admin/ping"), timeout,
+                token, StatsService.Query);
+
+        private static string QueryErrors(MockHttpClientFactory factory) =>
+            Errors(factory.PeriodicStats, StatsService.Query);
+
+        private static string Errors(PeriodicStatsCollector stats, StatsService service) =>
+            string.Join(" ", stats.Collect().Services.Where(s => s.Service == service)
+                .SelectMany(s => s.Errors).Select(e => e.Key + "=" + e.Value));
 
         [Fact]
         public async Task CreatePingReportAsync_Reports_Host_And_Port_As_The_Remote()

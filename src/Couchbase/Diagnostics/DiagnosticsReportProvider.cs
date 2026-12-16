@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.View;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.HTTP;
@@ -114,6 +115,12 @@ namespace Couchbase.Diagnostics
                                 catch (ObjectDisposedException)
                                 {
                                     //Ignore as the ping is on a timer is a race condition when the connection is closed
+                                }
+                                catch (Exception e)
+                                {
+                                    // The ping does not go through the RetryOrchestrator, which counts the other errors.
+                                    context.PeriodicStats?.RecordError(StatsService.Kv, PingErrorType(e, token));
+                                    throw;
                                 }
                                 finally
                                 {
@@ -311,9 +318,24 @@ namespace Couchbase.Diagnostics
 
             using var httpClient = service is { } counted ? httpClientFactory.Create(counted) : httpClientFactory.Create();
             httpClient.Timeout = Timeout.InfiniteTimeSpan;
-            using var response = await httpClient.GetAsync(pingUri, timeoutSource.Token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            try
+            {
+                using var response = await httpClient.GetAsync(pingUri, timeoutSource.Token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+            }
+            catch (Exception e) when (service is not null)
+            {
+                httpClientFactory.RecordError(service.Value, PingErrorType(e, token));
+                throw;
+            }
         }
+
+        // RFC 0087: the error the stats count for a failed ping. A cancel that the caller did not ask for is the
+        // timeout of the service, and a ping changes nothing, so it is unambiguous.
+        private static Type PingErrorType(Exception error, CancellationToken callerToken) =>
+            error is OperationCanceledException && !callerToken.IsCancellationRequested
+                ? typeof(UnambiguousTimeoutException)
+                : error.GetType();
 
         internal static EndpointDiagnostics CreateEndpointHealth(string? bucketName, DateTime createdAt, IConnection connection, bool ping)
         {

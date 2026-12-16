@@ -27,6 +27,7 @@ using Couchbase.Views;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.ObjectPool;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -39,6 +40,10 @@ namespace Couchbase.UnitTests.KeyValue;
 public class CouchbaseCollectionErrorCountTests
 {
     private const string Id = "key";
+
+    // Nothing here waits for time to pass. This only bounds a test that hangs.
+    private static readonly TimeSpan Backstop = TimeSpan.FromSeconds(10);
+
     private static readonly LookupInSpec[] Specs = [LookupInSpec.Get("path")];
 
     [Fact]
@@ -46,7 +51,7 @@ public class CouchbaseCollectionErrorCountTests
     {
         var (collection, bucket) = Create();
 
-        await Assert.ThrowsAsync<AuthenticationFailureException>(() => collection.GetAsync(Id));
+        await Assert.ThrowsAsync<AuthenticationFailureException>(() => collection.GetAsync(Id).WaitAsync(Backstop));
 
         Assert.Equal([("AuthenticationFailure", 1L)], Errors(bucket));
     }
@@ -56,7 +61,7 @@ public class CouchbaseCollectionErrorCountTests
     {
         var (collection, bucket) = Create();
 
-        await Assert.ThrowsAsync<AuthenticationFailureException>(() => collection.LookupInAsync(Id, Specs));
+        await Assert.ThrowsAsync<AuthenticationFailureException>(() => collection.LookupInAsync(Id, Specs).WaitAsync(Backstop));
 
         Assert.Equal([("AuthenticationFailure", 1L)], Errors(bucket));
     }
@@ -66,8 +71,8 @@ public class CouchbaseCollectionErrorCountTests
     {
         var (collection, bucket) = Create();
 
-        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.GetAnyReplicaAsync(Id));
-        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.LookupInAnyReplicaAsync(Id, Specs));
+        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.GetAnyReplicaAsync(Id).WaitAsync(Backstop));
+        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.LookupInAnyReplicaAsync(Id, Specs).WaitAsync(Backstop));
 
         Assert.Equal(8, bucket.Sent);
         Assert.Equal([("AuthenticationFailure", 8L)], Errors(bucket));
@@ -80,7 +85,7 @@ public class CouchbaseCollectionErrorCountTests
         var fail = bucket.Respond;
         bucket.Respond = (op, token) => op.ReplicaIdx is null ? Task.FromResult(ResponseStatus.Success) : fail(op, token);
 
-        await collection.GetAnyReplicaAsync(Id);
+        await collection.GetAnyReplicaAsync(Id).WaitAsync(Backstop);
 
         Assert.Equal([("AuthenticationFailure", 3L)], Errors(bucket));
     }
@@ -97,9 +102,9 @@ public class CouchbaseCollectionErrorCountTests
         };
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            collection.GetAnyReplicaAsync(Id, new GetAnyReplicaOptions().CancellationToken(cts.Token)));
+            collection.GetAnyReplicaAsync(Id, new GetAnyReplicaOptions().CancellationToken(cts.Token)).WaitAsync(Backstop));
 
-        Assert.Equal([("OperationCanceled", 4L)], Errors(bucket));
+        Assert.Equal([("RequestCanceled", 4L)], Errors(bucket));
     }
 
     // A stream leaves out the reads that fail, but each is still a request that failed.
@@ -108,17 +113,22 @@ public class CouchbaseCollectionErrorCountTests
     {
         var (collection, bucket) = Create();
 
-        await foreach (var _ in collection.GetAllReplicasStreamAsync(Id))
-        {
-            Assert.Fail("Every read fails.");
-        }
-
-        await foreach (var _ in collection.LookupInAllReplicasAsync(Id, Specs))
-        {
-            Assert.Fail("Every read fails.");
-        }
+        await ReadAll().WaitAsync(Backstop);
 
         Assert.Equal([("AuthenticationFailure", 8L)], Errors(bucket));
+
+        async Task ReadAll()
+        {
+            await foreach (var _ in collection.GetAllReplicasStreamAsync(Id))
+            {
+                Assert.Fail("Every read fails.");
+            }
+
+            await foreach (var _ in collection.LookupInAllReplicasAsync(Id, Specs))
+            {
+                Assert.Fail("Every read fails.");
+            }
+        }
     }
 
     [Fact]
@@ -128,7 +138,7 @@ public class CouchbaseCollectionErrorCountTests
 
         foreach (var read in collection.GetAllReplicasAsync(Id).ToList())
         {
-            await Assert.ThrowsAsync<AuthenticationFailureException>(() => read);
+            await Assert.ThrowsAsync<AuthenticationFailureException>(() => read.WaitAsync(Backstop));
         }
 
         Assert.Equal([("AuthenticationFailure", 4L)], Errors(bucket));
@@ -140,7 +150,7 @@ public class CouchbaseCollectionErrorCountTests
     {
         var (collection, bucket) = Create(collectionName: "c");
 
-        await Assert.ThrowsAsync<AuthenticationFailureException>(() => collection.GetAsync(Id));
+        await Assert.ThrowsAsync<AuthenticationFailureException>(() => collection.GetAsync(Id).WaitAsync(Backstop));
 
         Assert.Equal([OpCode.GetCidByName], bucket.OpCodes);
         Assert.Equal([("AuthenticationFailure", 1L)], Errors(bucket));
@@ -151,7 +161,7 @@ public class CouchbaseCollectionErrorCountTests
     {
         var (collection, bucket) = Create(collectionName: "c");
 
-        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.GetAnyReplicaAsync(Id));
+        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => collection.GetAnyReplicaAsync(Id).WaitAsync(Backstop));
 
         Assert.Equal([("AuthenticationFailure", 4L)], Errors(bucket));
     }
@@ -168,8 +178,12 @@ public class CouchbaseCollectionErrorCountTests
         // The primary is node 1, and the replicas are nodes 0, 2 and 3.
         config.VBucketServerMap.VBucketMap = Enumerable.Repeat<short[]>([1, 0, 2, 3], 1024).ToArray();
         config.BucketCapabilities = [BucketCapabilities.COLLECTIONS, BucketCapabilities.SUBDOC_REPLICA_READ];
-        var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));
-        var bucket = new FailingBucket(config, context);
+        // The stats run on a clock that does not move, so no window can end between the act and the assert.
+        var clock = new FakeTimeProvider();
+        var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+        options.AddClusterService<TimeProvider>(clock);
+        var context = new ClusterContext(null, options);
+        var bucket = new FailingBucket(config, context, clock);
         var collection = new CouchbaseCollection(bucket,
             new OperationConfigurator(new LegacyTranscoder(), Mock.Of<IOperationCompressor>(),
                 new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
@@ -184,9 +198,9 @@ public class CouchbaseCollectionErrorCountTests
 
     private sealed class FailingBucket : BucketBase
     {
-        public FailingBucket(BucketConfig config, ClusterContext context)
+        public FailingBucket(BucketConfig config, ClusterContext context, TimeProvider clock)
             : base(config.Name, context, Mock.Of<IScopeFactory>(),
-                new RetryOrchestrator(TimeProvider.System, NullLogger<RetryOrchestrator>.Instance,
+                new RetryOrchestrator(clock, NullLogger<RetryOrchestrator>.Instance,
                     new Redactor(RedactionLevel.None), new PeriodicStatsSource { Collector = context.PeriodicStats }),
                 NullLogger.Instance, new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
                 Mock.Of<IOperationConfigurator>(), new BestEffortRetryStrategy(), null!)

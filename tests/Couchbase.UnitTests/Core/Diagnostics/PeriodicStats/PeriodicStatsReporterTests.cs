@@ -31,13 +31,17 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
         public SystemSample Next { get; set; } = new(TimeSpan.Zero, 0, 0, Gb, null, 2 * Gb, 2 * Gb, 0,
             TimeSpan.Zero, null, null);
 
-        public SystemSample Sample() => Next;
+        public Exception? Error { get; set; }
+
+        public SystemSample Sample() => Error is null ? Next : throw Error;
     }
 
     private sealed class Harness : IDisposable
     {
-        public Harness(Action<PeriodicStatsOptions>? configure = null, DateTimeOffset? start = null)
+        public Harness(Action<PeriodicStatsOptions>? configure = null, DateTimeOffset? start = null,
+            Exception? samplerError = null)
         {
+            Sampler.Error = samplerError;
             Clock = new FakeTimeProvider(start ?? Start);
             Options = new PeriodicStatsOptions { OnReport = report => Reports.Add(report) };
             configure?.Invoke(Options);
@@ -103,6 +107,85 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
 
         Assert.Equal([true, true], clock.FlowSuppressed);
         Assert.False(ExecutionContext.IsFlowSuppressed());
+    }
+
+    // An exception on a timer thread ends the process. FakeTimeProvider runs the callbacks in Advance, so one would
+    // come out of AdvanceTo.
+    [Fact]
+    public void SystemValuesCannotBeRead_TheStatsGoOn()
+    {
+        var error = new InvalidOperationException("no CPU time");
+        using var harness = new Harness(samplerError: error);
+        harness.Collector.RecordError(StatsService.Query, typeof(ParsingFailureException));
+        harness.KvInFlight = 7;
+
+        harness.AdvanceTo(At(14, 5));
+        harness.AdvanceTo(At(14, 10));
+        harness.Reporter.Dispose();
+
+        Assert.Equal(2, harness.Reports.Count);
+        Assert.Contains("ParsingFailure=1", harness.Reports[0].Text);
+        Assert.Contains("inflight max=7", harness.Reports[1].Text);
+        Assert.All(harness.Logger.Entries.Where(e => e.Message.Contains("could not")),
+            e => Assert.Equal(LogLevel.Debug, e.Level));
+        Assert.Contains(harness.Logger.Entries, e => e.Message.Contains("could not read the system values"));
+    }
+
+    // The CPU counters are cumulative, so a gap must not turn into a peak. Here the process uses one core of four.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SystemValuesReadAgain_TheCpuHasNoFalsePeak(bool failsFromTheStart)
+    {
+        var error = new InvalidOperationException("no CPU time");
+        using var harness = new Harness(start: At(14, 0), samplerError: failsFromTheStart ? error : null);
+        for (var second = 1; second <= 300; second++)
+        {
+            harness.Sampler.Error = second <= 20 && (failsFromTheStart || second > 10) ? error : null;
+            // A process that has run for long already, when the first values are late.
+            var used = (failsFromTheStart ? 1000 : 0) + second;
+            harness.Sampler.Next = harness.Sampler.Next with { ProcessCpu = TimeSpan.FromSeconds(used) };
+            harness.AdvanceTo(At(14, 0).AddSeconds(second));
+        }
+
+        Assert.Contains("cpu proc avg=25% max=25%", Assert.Single(harness.Reports).Text);
+    }
+
+    // The boundary timer runs once, so a boundary that fails must still start the next one.
+    [Fact]
+    public void BoundaryFails_TheNextOneStillRuns()
+    {
+        var clock = new FakeTimeProvider(At(14, 0));
+        var collector = new PeriodicStatsCollector(clock) { StartedAt = clock.GetUtcNow() };
+        var reports = new List<PeriodicStatsReport>();
+        var logger = new ListLogger<PeriodicStatsReporter>();
+        var sampler = new FailingProcessorCountSampler();
+        using var reporter = new PeriodicStatsReporter(collector, new PeriodicStatsOptions { OnReport = reports.Add },
+            "instance", clock, sampler, () => 0, logger);
+        reporter.Start();
+
+        sampler.Fail = true;
+        clock.Advance(TimeSpan.FromMinutes(1));
+        sampler.Fail = false;
+        for (var minute = 2; minute <= 5; minute++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        Assert.Single(reports);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Debug && e.Message.Contains("could not close a window"));
+    }
+
+    // Fails outside the read of the system values.
+    private sealed class FailingProcessorCountSampler : ISystemSampler
+    {
+        private readonly FakeSampler _inner = new();
+
+        public bool Fail { get; set; }
+
+        public int ProcessorCount => Fail ? throw new InvalidOperationException("no cores") : _inner.ProcessorCount;
+
+        public SystemSample Sample() => _inner.Sample();
     }
 
     private sealed class FlowRecordingTimeProvider : FakeTimeProvider
