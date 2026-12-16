@@ -25,7 +25,7 @@ Run it before the change to get a baseline, and after the change to see what mov
 | Part | Folder | What it does |
 | --- | --- | --- |
 | Library | `tests/Couchbase.Test.Common/Configuration` | `ConfigHarness`, `FakeClusterServer`, the map builders, the cluster model and the scenario API. |
-| Tests | `tests/Couchbase.UnitTests/Core/Configuration/Harness` | 12 test classes, 409 test cases. |
+| Tests | `tests/Couchbase.UnitTests/Core/Configuration/Harness` | 12 test classes, 410 test cases. |
 | Captured maps | `tests/Couchbase.Test.Common/Configuration/Profiles` | Three profiles (`capella-public`, `capella-privatelink`, `docker`) from real clusters. Each has `profile.json`, `profile.md` and example maps. |
 | Benchmarks | `tests/Couchbase.LoadTests/Core/Configuration` | BenchmarkDotNet runs for config parse, compare, update, the handler and push storms. |
 | Recorder | `tests/Couchbase.ConfigRecorder` | A console tool that records the maps of a live cluster and reduces them to a profile. |
@@ -79,10 +79,10 @@ Run every harness test from the repository root.
 dotnet test tests/Couchbase.UnitTests/Couchbase.UnitTests.csproj -f net8.0 --filter "FullyQualifiedName~Core.Configuration.Harness"
 ```
 
-It runs 410 tests in about 75 s on a Mac.
+It runs 411 tests in about 75 s on a Mac.
 22 tests take 10 to 28 s each and hold most of the time.
 They are the model sequences in `ScenarioTests`, `ClusterModelTests`, `FailoverModelTests`, `LeavingNodeTests` and `PrivateLinkTests`.
-367 tests take less than 1 s each.
+368 tests take less than 1 s each.
 
 Run one class or one test with a longer filter.
 
@@ -99,6 +99,7 @@ No test in `ConfigHandlingBugTests` fails on purpose on this branch.
 
 The bug test `ExternalNetwork_BucketMapWithNodeMissingAlternateAddress_IsApplied` passes with the NCBC-4421 fix and fails on a `master` without it.
 The bug test `NCBC4458_BucketNamedCluster_KeepsItsConfigsApartFromTheClusterConfig` passes with the NCBC-4458 fix and fails on a `master` without it.
+The bug test `OlderBucketMap_AfterRename_KeepsNewClusterLabels` passes with the NCBC-4467 fix and does not build on a `master` without it.
 
 For any other failure, do these steps in order.
 

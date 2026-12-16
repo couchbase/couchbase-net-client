@@ -115,6 +115,25 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(9093, harness.Nodes[0].QueryUri!.Port);
         }
 
+        // NCBC-4467
+        // The cluster was renamed at rev 20, and a lagging node then sends the bucket map of rev 15 with the old name.
+        [Fact]
+        public async Task OlderBucketMap_AfterRename_KeepsNewClusterLabels()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap().ClusterLabels("old-name", "uuid-1"));
+            await harness.OpenBucketAsync(BucketMap().ClusterLabels("old-name", "uuid-1")).WaitAsync(Timeout);
+            harness.Publish(GlobalMap(20).ClusterLabels("new-name", "uuid-1"));
+            await harness.DrainAsync().WaitAsync(Timeout);
+            Assert.Equal("new-name", harness.Context.ClusterLabels?.ClusterName);
+
+            harness.Publish(BucketMap(15).ClusterLabels("old-name", "uuid-1"));
+            await harness.DrainAsync().WaitAsync(Timeout);
+
+            Assert.Equal(Rev(15), harness.Bucket(BucketName).Version);
+            Assert.Equal("new-name", harness.Context.ClusterLabels?.ClusterName);
+            Assert.Equal("uuid-1", harness.Context.ClusterLabels?.ClusterUuid);
+        }
+
         // Bug 3
         [Fact]
         public async Task NotMyVBucketBody_WithHostPlaceholder_UsesNodeHost()

@@ -301,6 +301,7 @@ namespace Couchbase.Test.Common.Configuration
                     var seed = nodeFactory.Create(HostEndpointWithPort.Create(seedAdapter, options), null);
                     context.Topology.GlobalConfig = config;
                     context.Topology.UpdateClusterCapsConfig(config, replace: true);
+                    context.Topology.UpdateClusterLabels(config, replace: true);
                     context.Topology.UpdateClusterNodesConfig(config, replace: true);
                     context.Topology.AddBootstrapNodesAsync(seed, CancellationToken.None).GetAwaiter().GetResult();
                     handler.SubscribeCluster();
