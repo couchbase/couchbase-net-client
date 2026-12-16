@@ -77,6 +77,7 @@ namespace Couchbase.UnitTests.Core
             Assert.False(node.IsDead);
             Assert.Equal(new ConfigVersion(0, 2), node.NodesAdapter.ConfigVersion);
             pool.Verify(x => x.Dispose(), Times.Never);
+            pool.Verify(x => x.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
             fixture.Factory.Verify(f => f.CreateBucketNode(It.IsAny<HostEndpointWithPort>(), It.IsAny<NodeAdapter>(),
                 It.IsAny<IBucket>()), Times.Once);
         }
@@ -169,7 +170,7 @@ namespace Couchbase.UnitTests.Core
 
             Assert.Equal(PlainHost(0), Assert.Single(bucket.Nodes).EndPoint.Host);
             Assert.True(leaving.IsDead);
-            pool.Verify(x => x.Dispose(), Times.Once);
+            pool.Verify(x => x.Dispose(It.Is<KvConnectionEnding>(e => !e.IsUnexpected && e.Reason.StartsWith("node removed in revision "))), Times.Once);
         }
 
         // The context is disposed while a bucket reconcile creates its new node. The bucket stays open, so only the

@@ -322,6 +322,11 @@ namespace Couchbase.Core.IO.Connections.Channels
                         .Take(shrinkBy)
                         .ToList();
 
+                    foreach (var p in toShrink)
+                    {
+                        p.Connection.SetEnding(KvConnectionEnding.PoolShrunk);
+                    }
+
                     // Stop all connections from receiving new sends, and wait for in flight sends
                     // to complete, in parallel
                     await Task.WhenAll(toShrink.Select(static p => p.CompleteAsync())).ConfigureAwait(false);
@@ -381,6 +386,14 @@ namespace Couchbase.Core.IO.Connections.Channels
             }
 
             LogDisposeConnectionPool(EndPoint);
+
+            // Record why each connection ends before anything can close it. A processor closes its connection when
+            // the token is cancelled or the send queue completes, and that can run inline.
+            foreach (var processor in connections)
+            {
+                processor.Connection.SetEnding(CloseReason);
+            }
+
             _scaleController.Dispose();
             _cts.Cancel(false);
 
@@ -391,7 +404,7 @@ namespace Couchbase.Core.IO.Connections.Channels
             // but we'd like to be more proactive in this case.
             foreach (var processor in connections)
             {
-                processor.Connection.Dispose();
+                CloseForDispose(processor.Connection);
             }
 
             _cts.Dispose();
@@ -417,10 +430,11 @@ namespace Couchbase.Core.IO.Connections.Channels
                 return 0;
             }
 
+            var round = NextConnectRound();
             var tasks = new Task<bool>[count];
             for (var i = 0; i < count; i++)
             {
-                tasks[i] = AddConnectionAsync(cancellationToken, firstConnection);
+                tasks[i] = AddConnectionAsync(round, cancellationToken, firstConnection);
             }
 
             var results = await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -437,10 +451,10 @@ namespace Couchbase.Core.IO.Connections.Channels
             return added;
         }
 
-        private async Task<bool> AddConnectionAsync(CancellationToken cancellationToken,
+        private async Task<bool> AddConnectionAsync(int round, CancellationToken cancellationToken,
             TaskCompletionSource<ExceptionDispatchInfo?>? firstConnection)
         {
-            var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+            var connection = await CreateConnectionAsync(round, cancellationToken).ConfigureAwait(false);
 
             if (connection.IsDead)
             {
@@ -463,7 +477,7 @@ namespace Couchbase.Core.IO.Connections.Channels
 
             if (!added)
             {
-                connection.Dispose();
+                CloseForDispose(connection);
                 return false;
             }
 
@@ -545,12 +559,14 @@ namespace Couchbase.Core.IO.Connections.Channels
                     ExceptionDispatchInfo? error = null;
                     var failed = false;
                     var errorWentToCaller = false;
+                    var warnedBefore = 0;
                     int size;
 
                     await _lock.WaitAsync(_poolToken).ConfigureAwait(false);
                     try
                     {
                         var missing = MinimumSize - Size;
+                        warnedBefore = WarnedConnectFailures;
                         if (missing > 0)
                         {
                             try
@@ -626,8 +642,12 @@ namespace Couchbase.Core.IO.Connections.Channels
                     if (!errorWentToCaller)
                     {
                         failedAttempts++;
-                        LogRefillFailed(failedAttempts == 1 ? LogLevel.Warning : LogLevel.Debug, error?.SourceException,
-                            _redactor.SystemData(EndPoint), size, MinimumSize, delay);
+
+                        // The first failed round is a warning, unless a connect attempt of the round already logged
+                        // its failure at WARN. An attempt to a node that does not host the bucket logs at DEBUG.
+                        var attemptWarned = WarnedConnectFailures != warnedBefore;
+                        LogRefillFailed(failedAttempts == 1 && !attemptWarned ? LogLevel.Warning : LogLevel.Debug,
+                            error?.SourceException, _redactor.SystemData(EndPoint), size, MinimumSize, delay);
                     }
 
                     await _timeProvider.Delay(delay, _poolToken).ConfigureAwait(false);

@@ -10,6 +10,7 @@ using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
+using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -58,6 +59,11 @@ namespace Couchbase.Core
         {
         }
 
+        /// <summary>
+        /// The identifier of this SDK instance, the first half of each connection ID (RFC 0087).
+        /// </summary>
+        public SdkInstanceId InstanceId { get; } = new();
+
         public ClusterContext(ICluster cluster, CancellationTokenSource tokenSource, ClusterOptions options)
         {
             Cluster = cluster;
@@ -68,6 +74,7 @@ namespace Couchbase.Core
 
             // Register this instance of ClusterContext
             options.AddClusterService(this);
+            options.AddClusterService(InstanceId);
 
             ServiceProvider = options.BuildServiceProvider();
 
@@ -414,15 +421,17 @@ namespace Couchbase.Core
         /// <summary>
         /// Removes and disposes every node of the client, the cluster nodes and the nodes of each open bucket.
         /// </summary>
-        public void RemoveAllNodes()
+        public void RemoveAllNodes() => RemoveAllNodes(KvConnectionEnding.ClosedBySdk);
+
+        private void RemoveAllNodes(KvConnectionEnding ending)
         {
-            Topology.ClearNodes();
+            Topology.ClearNodes(ending);
 
             foreach (var bucket in Buckets)
             {
                 foreach (var removedNode in bucket.Value.Nodes.Clear())
                 {
-                    removedNode.Dispose();
+                    removedNode.Dispose(ending);
                 }
             }
 
@@ -508,11 +517,12 @@ namespace Couchbase.Core
             {
                 if (Buckets.TryRemove(bucketName, out var bucket))
                 {
+                    bucket.CloseReason = KvConnectionEnding.ClusterDisposed;
                     bucket.Dispose();
                 }
             }
 
-            RemoveAllNodes();
+            RemoveAllNodes(KvConnectionEnding.ClusterDisposed);
         }
     }
 }

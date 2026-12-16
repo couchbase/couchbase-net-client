@@ -836,7 +836,8 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                     }
                     else
                     {
-                        Mock.Get(node).Verify(x => x.Dispose(), Times.AtLeastOnce());
+                        // A node that the config removed gets the overload with the reason.
+                        Assert.Contains(Mock.Get(node).Invocations, i => i.Method.Name == nameof(IClusterNode.Dispose));
                     }
                 }
             }

@@ -54,6 +54,11 @@ namespace Couchbase.Core.IO.Connections
         private int _disposed;
         private int _closing;
 
+        // RFC 0087: set once the connection is ready for operations; a connection that never got there has no end line.
+        private KvReadyConnection? _ready;
+        private KvConnectionEnding? _ending;
+        private int _endLogged;
+
         // Never disposed: ClosedToken must stay readable after the connection closes.
         private readonly CancellationTokenSource _closedCts = new();
 
@@ -73,25 +78,29 @@ namespace Couchbase.Core.IO.Connections
         private readonly SemaphoreSlim _writeMutex = new(1);
 
         public MultiplexingConnection(Socket socket, int maximumInFlightOperations,
-            ILogger<MultiplexingConnection> logger, string? logicalRemoteHostname = null)
+            ILogger<MultiplexingConnection> logger, string? logicalRemoteHostname = null, ulong? connectionId = null,
+            SdkInstanceId? instanceId = null, TimeProvider? timeProvider = null)
             : this(new NetworkStream(socket, true), maximumInFlightOperations,
-                socket.LocalEndPoint!, socket.RemoteEndPoint!, logger, logicalRemoteHostname)
+                socket.LocalEndPoint!, socket.RemoteEndPoint!, logger, logicalRemoteHostname, connectionId, instanceId,
+                timeProvider)
         {
         }
 
         public MultiplexingConnection(Stream stream, int maximumInFlightOperations,
             EndPoint localEndPoint, EndPoint remoteEndPoint, ILogger<MultiplexingConnection> logger,
-            string? logicalRemoteHostname = null)
+            string? logicalRemoteHostname = null, ulong? connectionId = null, SdkInstanceId? instanceId = null,
+            TimeProvider? timeProvider = null)
         {
             _stream = stream ?? throw new ArgumentNullException(nameof(stream));
             LocalEndPoint = localEndPoint ?? throw new ArgumentNullException(nameof(localEndPoint));
             EndPoint = remoteEndPoint ?? throw new ArgumentNullException(nameof(remoteEndPoint));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-            _statesInFlight = new InFlightOperationSet(maximumInFlightOperations, TimeSpan.FromSeconds(75));
+            _statesInFlight = new InFlightOperationSet(maximumInFlightOperations, TimeSpan.FromSeconds(75),
+                timeProvider: timeProvider);
 
-            ConnectionId = ConnectionIdProvider.GetRandomLong();
-            ContextId = ClientIdentifier.FormatConnectionString(ConnectionId);
+            ConnectionId = connectionId ?? ConnectionIdProvider.GetRandomLong();
+            ContextId = (instanceId ?? SdkInstanceId.Standalone).FormatConnectionId(ConnectionId);
 
             _remoteHostString = ((IPEndPoint) EndPoint).Address.ToString() ?? DiagnosticsReportProvider.UnknownEndpointValue;
             _localHostString = ((IPEndPoint) LocalEndPoint).Address.ToString() ?? DiagnosticsReportProvider.UnknownEndpointValue;
@@ -241,11 +250,13 @@ namespace Couchbase.Core.IO.Connections
             }
             catch (OperationCanceledException e) when (cancellationToken.IsCancellationRequested)
             {
+                SetEnding(KvConnectionEnding.Unexpected("a write was cancelled before it finished"));
                 HandleDisconnect(e);
                 throw;
             }
             catch (Exception e)
             {
+                SetEnding(KvConnectionEnding.Error(e, "write failed"));
                 HandleDisconnect(e);
             }
             finally
@@ -374,9 +385,10 @@ namespace Couchbase.Core.IO.Connections
             }
             else if (status == ResponseStatus.BucketNotConnected && _bucketSelected && !IsDead)
             {
-                _logger.LogWarning(
+                _logger.LogDebug(
                     "Connection {cid} received NO_BUCKET after selecting a bucket; closing it so it can be replaced.",
                     ContextId);
+                SetEnding(KvConnectionEnding.Unexpected("NO_BUCKET (0x08) after select bucket"));
 
                 // Graceful: IsDead is set at once so nothing new is sent here, while responses to operations
                 // already in flight are still received and handled normally.
@@ -504,6 +516,9 @@ namespace Couchbase.Core.IO.Connections
                 _logger.LogDebug(exception, "Handling disconnect for connection {cid}", ContextId);
             }
 
+            // RFC 0087: the stream ended with no error, so the server closed it.
+            SetEnding(exception is null ? KvConnectionEnding.ClosedByServer : KvConnectionEnding.Error(exception));
+
             //in any case the current socket object should be closed, all states in flight released etc.
             Close();
         }
@@ -546,7 +561,8 @@ namespace Couchbase.Core.IO.Connections
 
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                _logger.LogInformation("Closing connection {cid}", ContextId);
+                LogEnding();
+                _logger.LogDebug("Closing connection {cid}", ContextId);
 
                 try
                 {
@@ -569,7 +585,7 @@ namespace Couchbase.Core.IO.Connections
             }
             else
             {
-                _logger.LogInformation("Close called on already closed connection {cid}", ContextId);
+                _logger.LogDebug("Close called on already closed connection {cid}", ContextId);
             }
         }
 
@@ -584,10 +600,12 @@ namespace Couchbase.Core.IO.Connections
 
             if (Interlocked.Exchange(ref _closing, 1) == 0)
             {
-                // The connection is dead from here, so its owner can replace it while the operations in flight drain.
+                // The connection is dead from here, so it has ended, and its owner can replace it while the
+                // operations in flight drain.
+                LogEnding();
                 _closedCts.Cancel();
 
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "Closing connection {cid}, waiting {timeout} for {count} in-flight operations to complete.",
                     ContextId, timeout, _statesInFlight.Count);
 
@@ -597,14 +615,14 @@ namespace Couchbase.Core.IO.Connections
                     // if we are racing with close, we can bail out here
                     if (Volatile.Read(ref _disposed) > 0)
                     {
-                        _logger.LogInformation("Close called while CloseAsync was waiting  on operations on connection {cid}", ContextId);
+                        _logger.LogDebug("Close called while CloseAsync was waiting on operations on connection {cid}", ContextId);
                         return;
                     }
 
                     Debug.Assert(_statesInFlight.Count == 0,
                             $"Expect no in-flight operations on {ContextId}");
 
-                    _logger.LogInformation(
+                    _logger.LogDebug(
                         "In-flight operations are complete on connection {cid}, proceeding to close.",
                         ContextId);
                 }
@@ -620,11 +638,44 @@ namespace Couchbase.Core.IO.Connections
             }
             else
             {
-                _logger.LogInformation("CloseAsync already called on {cid}", ContextId);
+                _logger.LogDebug("CloseAsync already called on {cid}", ContextId);
             }
         }
 
         public void Dispose() => Close();
+
+        /// <inheritdoc />
+        public void OnReady(KvReadyConnection ready)
+        {
+            Interlocked.Exchange(ref _ready, ready);
+
+            // The connection can die between select bucket and here. Its end was not logged then, as it was not yet
+            // ready, so log it now. Both sides use a full fence, so at least one of them logs it.
+            if (IsDead)
+            {
+                LogEnding();
+            }
+        }
+
+        /// <inheritdoc />
+        public void SetEnding(KvConnectionEnding ending) => Interlocked.CompareExchange(ref _ending, ending, null);
+
+        /// <inheritdoc />
+        public KvConnectionEnding? Ending => Volatile.Read(ref _ending);
+
+        /// <summary>
+        /// Logs the end of the connection once, when it becomes dead, if it was ready for operations.
+        /// </summary>
+        private void LogEnding()
+        {
+            // Not ready yet: OnReady logs the end when it finds the connection dead.
+            if (Volatile.Read(ref _ready) is not { } ready || Interlocked.Exchange(ref _endLogged, 1) != 0)
+            {
+                return;
+            }
+
+            KvConnectLog.Ended(ready, this, Volatile.Read(ref _ending) ?? KvConnectionEnding.ClosedBySdk);
+        }
 
         /// <inheritdoc />
         public void AddTags(IRequestSpan span)

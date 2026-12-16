@@ -269,6 +269,7 @@ namespace Couchbase.UnitTests.Core
 
             removed.VerifyRemove(m => m.KeyEndPointsChanged -= It.IsAny<NotifyCollectionChangedEventHandler>(), Times.Once);
             removed.Verify(m => m.Dispose(), Times.Never);
+            removed.Verify(m => m.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
             Assert.False(nodes.TryGet(CreateEndpoint(2), out _));
             Assert.False(nodes.TryGet(CreateEndpoint(3), out _));
             Assert.Same(staying.Object, Assert.Single(nodes));

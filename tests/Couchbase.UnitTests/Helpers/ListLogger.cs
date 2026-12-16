@@ -13,6 +13,18 @@ namespace Couchbase.UnitTests.Helpers
     {
         private readonly object _lock = new();
         private readonly List<string> _messages = new();
+        private readonly List<(LogLevel Level, string Message)> _entries = new();
+
+        public IReadOnlyList<(LogLevel Level, string Message)> Entries
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _entries.ToList();
+                }
+            }
+        }
 
         public IReadOnlyList<string> Messages
         {
@@ -34,7 +46,9 @@ namespace Couchbase.UnitTests.Helpers
         {
             lock (_lock)
             {
-                _messages.Add(formatter(state, exception));
+                var message = formatter(state, exception);
+                _messages.Add(message);
+                _entries.Add((logLevel, message));
             }
         }
 

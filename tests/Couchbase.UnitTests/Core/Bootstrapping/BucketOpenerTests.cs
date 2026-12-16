@@ -531,6 +531,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Same(bucket, node.Object.Owner);
             fixture.AssertClusterNodesKept();
             node.Verify(x => x.Dispose(), Times.Never);
+            node.Verify(x => x.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
         }
 
         [Fact]
@@ -839,12 +840,30 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
 
             second.Dispose();
 
-            otherNode.Verify(x => x.Dispose(), Times.Once);
+            otherNode.Verify(x => x.Dispose(KvConnectionEnding.BucketClosed), Times.Once);
             Assert.Empty(second.Nodes);
             defaultNode.Verify(x => x.Dispose(), Times.Never);
+            defaultNode.Verify(x => x.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
             Assert.Same(defaultNode.Object, Assert.Single(first.Nodes));
             fixture.AssertClusterNodesKept();
             Assert.Same(first, Assert.Single(fixture.Context.GetAllNodes(), n => n.Owner is not null).Owner);
+        }
+
+        // NCBC-4454. RFC 0087: when the application disposes the cluster, each KV connection closes with that reason.
+        [Fact]
+        public async Task Dispose_ClosesTheBucketNodesAndTheClusterNodesAsTheClusterDisposed()
+        {
+            var clock = new SteppableClock();
+            var fixture = new BucketOpenFixture(clock, "node1");
+            var bucketNode = fixture.AddUnassignedNode("node1", () => OneNodeBucketConfig("node1", map: true));
+            await fixture.Context.GetOrCreateBucketAsync("default").AsTask().WaitAsync(Deadline);
+            var clusterNodes = fixture.ClusterNodes.Values.ToList();
+
+            fixture.Dispose();
+
+            bucketNode.Verify(x => x.Dispose(KvConnectionEnding.ClusterDisposed), Times.Once);
+            Assert.NotEmpty(clusterNodes);
+            Assert.All(clusterNodes, n => n.Verify(x => x.Dispose(KvConnectionEnding.ClusterDisposed), Times.Once));
         }
 
         [Fact]
@@ -1103,7 +1122,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                 Assert.True(bucket.Disposed);
                 Assert.False(bucket.ConfigRefresher.IsStarted);
                 Assert.Empty(bucket.Nodes);
-                seed.Verify(x => x.Dispose(), Times.Once);
+                seed.Verify(x => x.Dispose(KvConnectionEnding.BucketClosed), Times.Once);
             }
         }
 
@@ -1201,6 +1220,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
                 foreach (var clusterNode in ClusterNodes.Values)
                 {
                     clusterNode.Verify(x => x.Dispose(), Times.Never);
+                    clusterNode.Verify(x => x.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
                 }
             }
 

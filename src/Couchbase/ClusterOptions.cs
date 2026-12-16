@@ -1289,6 +1289,12 @@ namespace Couchbase
             this.AddClusterService(this);
             this.AddClusterService(Logging ??= new NullLoggerFactory());
 
+            // ClusterContext registers its own. This covers a provider built without one.
+            if (!_services.ContainsKey(typeof(Couchbase.Core.SdkInstanceId)))
+            {
+                this.AddClusterService(new Couchbase.Core.SdkInstanceId());
+            }
+
 #region Tracing & Metrics
 
             this.AddClusterService(LoggingMeterOptions);

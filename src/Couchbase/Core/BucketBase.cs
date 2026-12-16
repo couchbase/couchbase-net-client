@@ -19,6 +19,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
+using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 
@@ -270,6 +271,11 @@ namespace Couchbase.Core
 
         #endregion
 
+        /// <summary>
+        /// Why the bucket's KV connections are closed when it is disposed (RFC 0087).
+        /// </summary>
+        internal KvConnectionEnding CloseReason { get; set; } = KvConnectionEnding.BucketClosed;
+
         public virtual void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
@@ -277,7 +283,7 @@ namespace Couchbase.Core
                 LogDispose(Redactor.MetaData(Name));
                 foreach (var node in Nodes.Clear())
                 {
-                    node.Dispose();
+                    node.Dispose(CloseReason);
                 }
 
                 Context.RemoveBucket(this);

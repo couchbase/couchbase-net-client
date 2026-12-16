@@ -1,5 +1,6 @@
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Management.Buckets;
 using Microsoft.Extensions.Logging;
@@ -156,7 +157,7 @@ namespace Couchbase.Core
         {
             if (_lifetime.IsDisposed)
             {
-                node.Dispose();
+                node.Dispose(KvConnectionEnding.ClusterDisposed);
                 return false;
             }
 
@@ -167,11 +168,11 @@ namespace Couchbase.Core
             }
 
             // ClearNodes disposes the node when it got there first.
-            RemoveNode(node);
+            RemoveNode(node, KvConnectionEnding.ClusterDisposed);
             return false;
         }
 
-        internal bool RemoveNode(IClusterNode removedNode)
+        internal bool RemoveNode(IClusterNode removedNode, KvConnectionEnding ending = null)
         {
             _logger.LogDebug(
                 "Removing node {endPoint} from {nodes}.", _redactor.SystemData(removedNode.EndPoint), Nodes);
@@ -179,7 +180,7 @@ namespace Couchbase.Core
             {
                 _logger.LogDebug(
                     "Removed node {endPoint} from {nodes}", _redactor.SystemData(removedNode.EndPoint), Nodes);
-                removedNode.Dispose();
+                removedNode.Dispose(ending ?? KvConnectionEnding.ClosedBySdk);
 
                 //A node leaving can restore a feature the whole cluster now offers.
                 _recomputeClusterFeatureSupport();
@@ -191,11 +192,12 @@ namespace Couchbase.Core
         /// <summary>
         /// Removes and disposes every cluster node.
         /// </summary>
-        internal void ClearNodes()
+        internal void ClearNodes(KvConnectionEnding ending = null)
         {
+            ending ??= KvConnectionEnding.ClosedBySdk;
             foreach (var removedNode in Nodes.Clear())
             {
-                removedNode.Dispose();
+                removedNode.Dispose(ending);
             }
         }
 
@@ -509,7 +511,7 @@ namespace Couchbase.Core
                 {
                     _logger.LogDebug("Removing node {endPoint} from bucket {bucketName}, as rev#{revision} does not list it.",
                         _redactor.SystemData(node.EndPoint), _redactor.MetaData(bucket.Name), config.Rev);
-                    node.Dispose();
+                    node.Dispose(KvConnectionEnding.NodeRemoved(config.ConfigVersion));
                 }
             }
 
@@ -614,7 +616,7 @@ namespace Couchbase.Core
                     {
                         _logger.LogDebug("Removing node {endPoint}, as config revision {rev} does not list it.",
                             _redactor.SystemData(node.EndPoint), config.ConfigVersion);
-                        RemoveNode(node);
+                        RemoveNode(node, KvConnectionEnding.NodeRemoved(config.ConfigVersion));
                         changed = true;
                     }
                 }

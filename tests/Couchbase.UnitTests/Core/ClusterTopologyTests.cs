@@ -471,6 +471,26 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(hosts, staying.Select(node => node.NodesAdapter.CanonicalHostname));
         }
 
+        // NCBC-4454. RFC 0087: a cluster node that leaves the config closes its KV connections, giving the revision.
+        [Fact]
+        public async Task ConfigUpdated_NodeThatLeft_ClosesItsConnectionsWithTheRevision()
+        {
+            var pools = new Dictionary<string, Mock<IConnectionPool>>();
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(),
+                DockerOptions(NodeFactory(new List<IClusterNode>())));
+            AddGlobalNodes(context, DockerConfig(1, DockerNode(0, kv: true), DockerNode(1, kv: true)),
+                endPoint => (pools[endPoint.ToString()] = new Mock<IConnectionPool>()).Object);
+            var newer = DockerConfig(2, DockerNode(0, kv: true));
+            newer.RevEpoch = 3;
+            newer.OnDeserialized();
+
+            await AssertCompleted(context.ConfigUpdatedAsync(newer));
+
+            var left = Assert.Single(pools, p => p.Value.Invocations.Any(i => i.Method.Name == "Dispose")).Value;
+            left.Verify(p => p.Dispose(It.Is<KvConnectionEnding>(e =>
+                !e.IsUnexpected && e.Reason == "node removed in revision 3.2")), Times.Once);
+        }
+
         // Nodes with no K/V service are cluster nodes only. A bucket map keeps their adapters and creates no node.
         [Fact]
         public async Task ProcessClusterMap_Shared_Host_Nodes_Keep_Their_Own_Adapters()
@@ -641,7 +661,7 @@ namespace Couchbase.UnitTests.Core
 
             Assert.Empty(context.Nodes);
             var node = Assert.Single(nodes);
-            node.Verify(n => n.Dispose(), Times.Once);
+            node.Verify(n => n.Dispose(KvConnectionEnding.ClusterDisposed), Times.Once);
         }
 
         [Fact]
@@ -659,7 +679,7 @@ namespace Couchbase.UnitTests.Core
             await AssertCompleted(context.Topology.AddBootstrapNodesAsync(seed.Object, CancellationToken.None));
 
             Assert.Empty(context.Nodes);
-            seed.Verify(node => node.Dispose(), Times.Once);
+            seed.Verify(node => node.Dispose(KvConnectionEnding.ClusterDisposed), Times.Once);
         }
 
         /// <summary>
@@ -1251,7 +1271,7 @@ namespace Couchbase.UnitTests.Core
             IConnectionPool Pool(HostEndpointWithPort endPoint)
             {
                 var pool = new Mock<IConnectionPool>();
-                pool.Setup(p => p.Dispose()).Callback(() =>
+                pool.Setup(p => p.Dispose(It.IsAny<KvConnectionEnding>())).Callback(() =>
                 {
                     if (newer is not null || endPoint.Host == PlainHost(0))
                     {

@@ -42,12 +42,13 @@ namespace Couchbase.IntegrationTests.Core.IO.Authentication
                 new Mock<ILogger<SslConnection>>().Object,
                 new Redactor(RedactionLevel.None),
                 new Mock<CertificateValidationCallbackFactory>().Object,
-                TimeProvider.System);
+                TimeProvider.System,
+                new Couchbase.Core.SdkInstanceId());
 
             var endPoint = options.ConnectionStringValue.GetBootstrapEndpoints().First();
 
             var connection = await factory
-                .CreateAndConnectAsync(endPoint)
+                .CreateAndConnectAsync(endPoint, null)
                 ;
 
             // config.json binds its username/password straight onto these two properties, and

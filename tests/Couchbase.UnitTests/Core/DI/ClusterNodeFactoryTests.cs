@@ -51,6 +51,7 @@ namespace Couchbase.UnitTests.Core.DI
             Assert.Same(owner, node.Owner);
             Assert.Equal("travel-sample", ((ClusterNode)node).FixedBucketName);
             pool.Verify(p => p.Dispose(), Times.Never);
+            pool.Verify(p => p.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
         }
 
         [Fact]
@@ -66,6 +67,7 @@ namespace Couchbase.UnitTests.Core.DI
 
             Assert.False(node.IsDead);
             pool.Verify(p => p.Dispose(), Times.Never);
+            pool.Verify(p => p.Dispose(It.IsAny<KvConnectionEnding>()), Times.Never);
         }
 
         // A connection reads the owner when the server pushes a config. The first connect starts inside the call, so
@@ -113,7 +115,7 @@ namespace Couchbase.UnitTests.Core.DI
                 .CreateAndConnectAsync(_endPoint, null, "travel-sample").WaitAsync(Deadline));
 
             Assert.Same(error, thrown);
-            pool.Verify(p => p.Dispose(), Times.Once);
+            pool.Verify(p => p.Dispose(It.IsAny<KvConnectionEnding>()), Times.Once);
         }
 
         [Fact]
@@ -128,7 +130,7 @@ namespace Couchbase.UnitTests.Core.DI
                 .CreateAndConnectAsync(_endPoint, null, "travel-sample").WaitAsync(Deadline));
 
             Assert.Same(error, thrown);
-            pool.Verify(p => p.Dispose(), Times.Once);
+            pool.Verify(p => p.Dispose(It.IsAny<KvConnectionEnding>()), Times.Once);
         }
 
         // The test reads the node out of the initializer, as the initializer is all that the pool factory gets.

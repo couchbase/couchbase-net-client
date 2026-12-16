@@ -30,6 +30,7 @@ namespace Couchbase.Core.IO.Connections
         private readonly Redactor _redactor;
         private readonly ICertificateValidationCallbackFactory _callbackFactory;
         private readonly TimeProvider _timeProvider;
+        private readonly SdkInstanceId _instanceId;
 
         public ConnectionFactory(ClusterOptions clusterOptions,
             IIpEndPointService ipEndPointService,
@@ -37,7 +38,8 @@ namespace Couchbase.Core.IO.Connections
             ILogger<SslConnection> sslLogger,
             Redactor redactor,
             ICertificateValidationCallbackFactory callbackFactory,
-            TimeProvider timeProvider)
+            TimeProvider timeProvider,
+            SdkInstanceId instanceId)
         {
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _ipEndPointService = ipEndPointService ?? throw new ArgumentNullException(nameof(ipEndPointService));
@@ -46,12 +48,19 @@ namespace Couchbase.Core.IO.Connections
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _callbackFactory = callbackFactory ?? throw new ArgumentNullException(nameof(callbackFactory));
             _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+            _instanceId = instanceId ?? throw new ArgumentNullException(nameof(instanceId));
         }
 
         /// <inheritdoc />
         public async Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
-            CancellationToken cancellationToken = default)
+            KvConnectAttempt? connectAttempt, CancellationToken cancellationToken = default)
         {
+            if (connectAttempt is not null)
+            {
+                connectAttempt.UsesTls = _clusterOptions.EffectiveEnableTls;
+                connectAttempt.Stage = KvConnectStage.Tcp;
+            }
+
             if (_clusterOptions.IsCapella && !_clusterOptions.EffectiveEnableTls)
             {
                 _multiplexLogger.LogWarning("TLS is required when connecting to Couchbase Capella. Please enable TLS by prefixing the connection string with \"couchbases://\" (note the final 's').");
@@ -100,9 +109,18 @@ namespace Couchbase.Core.IO.Connections
 
                 SetKeepAlives(socket, endPoint);
 
+                // Made now, not with the connection, so that a failure in the TLS handshake has an ID to log.
+                var connectionId = ConnectionIdProvider.GetRandomLong();
+                connectAttempt?.TcpConnected(socket.LocalEndPoint, connectionId, _instanceId.FormatConnectionId(connectionId));
+
                 if (!_clusterOptions.EffectiveEnableTls)
                 {
-                    return new MultiplexingConnection(socket, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection, _multiplexLogger, hostEndpoint.Host);
+                    return new MultiplexingConnection(socket, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection, _multiplexLogger, hostEndpoint.Host, connectionId, _instanceId, _timeProvider);
+                }
+
+                if (connectAttempt is not null)
+                {
+                    connectAttempt.Stage = KvConnectStage.Tls;
                 }
 
                 var authenticator = _clusterOptions.GetEffectiveAuthenticator();
@@ -136,11 +154,19 @@ namespace Couchbase.Core.IO.Connections
                 //punt if we cannot successfully authenticate
                 if (!isSecure) throw new AuthenticationException($"The SSL/TLS connection could not be authenticated on [{targetHost}].");
 
+                connectAttempt?.TlsNegotiated(sslStream);
+
                 return new SslConnection(sslStream, _clusterOptions.Tuning.MaximumInFlightOperationsPerConnection,
-                    socket.LocalEndPoint!, socket.RemoteEndPoint!, _sslLogger, _multiplexLogger, hostEndpoint.Host);
+                    socket.LocalEndPoint!, socket.RemoteEndPoint!, _sslLogger, _multiplexLogger, hostEndpoint.Host,
+                    connectionId, _instanceId, _timeProvider);
             }
             catch (Exception)
             {
+                if (sslStream is not null && connectAttempt is not null)
+                {
+                    connectAttempt.TlsRejectReason = TlsRejection.Take(sslStream);
+                }
+
                 Cleanup(sslStream, socket);
                 if (!token.IsCancellationRequested)
                 {

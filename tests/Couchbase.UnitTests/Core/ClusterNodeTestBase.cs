@@ -100,12 +100,12 @@ namespace Couchbase.UnitTests.Core
         }
 
         private protected ClusterNode MockClusterNode(string bucketName, string hostname = "localhost",
-            ILogger<ClusterNode> logger = null)
+            ILogger<ClusterNode> logger = null, Mock<IConnectionPool> mockConnectionPool = null)
         {
             var pool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy());
             var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             logger ??= new Logger<ClusterNode>(loggerFactory);
-            var mockConnectionPool = new Mock<IConnectionPool>();
+            mockConnectionPool ??= new Mock<IConnectionPool>();
             var owner = new Mock<IBucket>();
             owner.
                 Setup(x => x.Name).

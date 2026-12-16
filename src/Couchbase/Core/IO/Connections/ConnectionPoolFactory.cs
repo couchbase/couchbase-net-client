@@ -46,7 +46,7 @@ namespace Couchbase.Core.IO.Connections
 
             if (_clusterOptions.NumKvConnections <= 1 && _clusterOptions.MaxKvConnections <= 1)
             {
-                _dataFlowLogger.LogInformation("Using the SingleConnectionPool.");
+                _dataFlowLogger.LogDebug("Using the SingleConnectionPool.");
 
                 return new SingleConnectionPool(connectionInitializer, _connectionFactory, _dataFlowLogger, bucketName)
                 {
@@ -63,7 +63,7 @@ namespace Couchbase.Core.IO.Connections
         private DataFlowConnectionPool CreateDataFlowPool(IConnectionInitializer connectionInitializer, string? bucketName, int minimumSize,
             int maximumSize)
         {
-            _dataFlowLogger.LogInformation("Using the DataFlowConnectionPool.");
+            _dataFlowLogger.LogDebug("Using the DataFlowConnectionPool.");
 
             var scaleController = _scaleControllerFactory.Create();
 

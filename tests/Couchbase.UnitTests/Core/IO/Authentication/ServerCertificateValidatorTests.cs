@@ -478,6 +478,45 @@ public sealed class ServerCertificateValidatorTests : IDisposable
         Assert.False(accepted, "An error the trust anchors cannot explain must be rejected.");
     }
 
+    // NCBC-4454. RFC 0087: the TLS library's error does not say why the certificate was rejected, so the
+    // validator records the reason for the connection's sender.
+    [Fact]
+    public void Reject_RecordsTheReasonForTheSender()
+    {
+        using var bundle = new TrustBundle(_root);
+        var validator = CreateValidator(bundle.Certificates);
+        using var chain = new X509Chain();
+        var noCertificate = new object();
+        var unexpected = new object();
+        var nameMismatch = new object();
+
+        validator.Validate(noCertificate, null, null, SslPolicyErrors.RemoteCertificateNotAvailable);
+        validator.Validate(unexpected, _leaf, chain, SslPolicyErrors.RemoteCertificateNotAvailable);
+        validator.Validate(nameMismatch, _leaf, chain, SslPolicyErrors.RemoteCertificateNameMismatch);
+
+        Assert.Equal("the server presented no certificate (RemoteCertificateNotAvailable)",
+            TlsRejection.Take(noCertificate));
+        Assert.Equal("the server certificate was rejected (RemoteCertificateNotAvailable)",
+            TlsRejection.Take(unexpected));
+        Assert.Equal("the server certificate does not match the target host", TlsRejection.Take(nameMismatch));
+
+        // Taken once.
+        Assert.Null(TlsRejection.Take(nameMismatch));
+    }
+
+    [Fact]
+    public void Accept_RecordsNoReason()
+    {
+        using var bundle = new TrustBundle(_root);
+        var validator = CreateValidator(bundle.Certificates);
+        using var chain = new X509Chain();
+        var sender = new object();
+
+        Assert.True(validator.Validate(sender, _leaf, chain, SslPolicyErrors.None));
+
+        Assert.Null(TlsRejection.Take(sender));
+    }
+
     [Fact]
     public void GivenChain_IsNotModified()
     {
