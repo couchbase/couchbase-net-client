@@ -282,7 +282,7 @@ namespace Couchbase.Core.IO.Operations
         {
             if (_phases is { } phases)
             {
-                phases.Start(phases.Clock.GetTimestamp(), RequestPhase.IoWait);
+                phases.Start(phases.Clock.GetTimestamp(), RequestPhase.Queue);
             }
         }
 
@@ -898,7 +898,7 @@ namespace Couchbase.Core.IO.Operations
                 connection.AddTags(_dispatchSpan);
 
                 // The wait for a write slot and the write lock, up to MarkDispatched.
-                MarkPhase(RequestPhase.IoWait);
+                MarkPhase(RequestPhase.Queue);
                 await connection.SendAsync(buffer, this, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
 

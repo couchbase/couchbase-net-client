@@ -277,7 +277,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             }
         }
 
-        // The largest of the phases that point to the SDK being slow, starved or blocked.
+        // The largest of the phases that point to the SDK being slow, starved or blocked. The queue phase is not one of
+        // them, as a slow server fills the queue too.
         private static void CheckSdkDelay(List<string> issues, string service, RequestPhaseSnapshot requests,
             TimeSpan threshold)
         {
@@ -374,8 +375,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         // The phases each service has, in the order of the RFC.
         private static readonly RequestPhase[] KvPhases =
         {
-            RequestPhase.Encode, RequestPhase.Sdk, RequestPhase.IoWait, RequestPhase.Net, RequestPhase.Srv,
-            RequestPhase.Retry, RequestPhase.User,
+            RequestPhase.Encode, RequestPhase.Sdk, RequestPhase.Queue, RequestPhase.IoWait, RequestPhase.Net,
+            RequestPhase.Srv, RequestPhase.Retry, RequestPhase.User,
         };
 
         private static readonly RequestPhase[] HttpPhases =
@@ -388,6 +389,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         {
             RequestPhase.Sdk => "sdk",
             RequestPhase.Encode => "encode",
+            RequestPhase.Queue => "queue",
             RequestPhase.IoWait => "io_wait",
             RequestPhase.Net => "net",
             RequestPhase.Srv => "srv",

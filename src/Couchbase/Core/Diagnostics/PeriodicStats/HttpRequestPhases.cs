@@ -96,7 +96,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             var stream = Micros(Volatile.Read(ref _stream), toMicros);
             var retry = Micros(Volatile.Read(ref _retry), toMicros);
             var sdk = Math.Max(0, Micros(now - _start, toMicros) - net - stream - retry);
-            _recorder!.Record(new RequestPhaseValues(sdk, 0, 0, net, null, stream, retry));
+            _recorder!.Record(new RequestPhaseValues(sdk, 0, 0, 0, net, null, stream, retry));
         }
 
         /// <summary>

@@ -17,8 +17,12 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         /// <summary>KV: building the request, serialization and compression included.</summary>
         Encode,
 
-        /// <summary>KV: waiting for a connection to take the request, for a write slot or lock, and for a thread to
-        /// take the response.</summary>
+        /// <summary>KV: waiting to be sent: in the connection pool's queue, then for an in-flight slot and the write
+        /// lock. A slow server also fills these, so this does not point to the SDK as <see cref="IoWait"/> does.
+        /// </summary>
+        Queue,
+
+        /// <summary>KV: waiting for a thread to take the response.</summary>
         IoWait,
 
         /// <summary>From the write to the response, less <see cref="Srv"/>. HTTP: to the response headers.</summary>
@@ -51,6 +55,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         private RequestPhase _current;
         private bool _inPhase;
         private long _encode;
+        private long _queue;
         private long _ioWait;
         private long _net;
         private long _stream;
@@ -144,13 +149,14 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             var toMicros = 1_000_000.0 / Clock.TimestampFrequency;
             var server = _hasServer ? _serverMicros : 0;
             var encode = Micros(_encode, toMicros);
+            var queue = Micros(_queue, toMicros);
             var ioWait = Micros(_ioWait, toMicros);
             var net = Math.Max(0, Micros(_net, toMicros) - server);
             var stream = Micros(_stream, toMicros);
             var retry = Micros(_retry, toMicros);
             var total = Micros(end - _start, toMicros);
-            var sdk = Math.Max(0, total - encode - ioWait - net - server - stream - retry);
-            return new RequestPhaseValues(sdk, encode, ioWait, net, _hasServer ? server : null, stream, retry);
+            var sdk = Math.Max(0, total - encode - queue - ioWait - net - server - stream - retry);
+            return new RequestPhaseValues(sdk, encode, queue, ioWait, net, _hasServer ? server : null, stream, retry);
         }
 
         private static long Micros(long ticks, double toMicros) => ticks <= 0 ? 0 : (long) (ticks * toMicros);
@@ -162,6 +168,9 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             {
                 case RequestPhase.Encode:
                     _encode += ticks;
+                    break;
+                case RequestPhase.Queue:
+                    _queue += ticks;
                     break;
                 case RequestPhase.IoWait:
                     _ioWait += ticks;
@@ -183,6 +192,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
     internal readonly record struct RequestPhaseValues(
         long Sdk,
         long Encode,
+        long Queue,
         long IoWait,
         long Net,
         long? Srv,
@@ -227,6 +237,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             var stripe = Stripe();
             Max(stripe, RequestPhase.Sdk, values.Sdk);
             Max(stripe, RequestPhase.Encode, values.Encode);
+            Max(stripe, RequestPhase.Queue, values.Queue);
             Max(stripe, RequestPhase.IoWait, values.IoWait);
             Max(stripe, RequestPhase.Net, values.Net);
             if (values.Srv is { } srv)

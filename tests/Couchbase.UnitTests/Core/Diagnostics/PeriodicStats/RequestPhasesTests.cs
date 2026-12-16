@@ -36,9 +36,9 @@ public class RequestPhasesTests
     public void Timer_EachMarkEndsOnePhaseAndStartsTheNext()
     {
         var timer = Timer();
-        timer.Start(10, RequestPhase.IoWait);
+        timer.Start(10, RequestPhase.Queue);
         timer.Mark(30, RequestPhase.Encode);
-        timer.Mark(35, RequestPhase.IoWait);
+        timer.Mark(35, RequestPhase.Queue);
         timer.Mark(40, RequestPhase.Net);
         timer.Mark(100, RequestPhase.IoWait);
         timer.End(110);
@@ -46,7 +46,8 @@ public class RequestPhasesTests
 
         var values = timer.Finish(120);
 
-        Assert.Equal(20 + 5 + 10, values.IoWait);
+        Assert.Equal(20 + 5, values.Queue);
+        Assert.Equal(10, values.IoWait);
         Assert.Equal(5, values.Encode);
         Assert.Equal(60 - 20, values.Net);
         Assert.Equal(20, values.Srv);
@@ -88,14 +89,15 @@ public class RequestPhasesTests
     public void Recorder_KeepsTheLargestOfEachPhaseOnItsOwn()
     {
         var recorder = new RequestPhaseRecorder(4);
-        recorder.Record(new RequestPhaseValues(Sdk: 5, Encode: 1, IoWait: 90, Net: 10, Srv: null, Stream: 0, Retry: 0));
-        recorder.Record(new RequestPhaseValues(Sdk: 7, Encode: 0, IoWait: 2, Net: 40, Srv: 3, Stream: 0, Retry: 0));
+        recorder.Record(new RequestPhaseValues(Sdk: 5, Encode: 1, Queue: 8, IoWait: 90, Net: 10, Srv: null, Stream: 0, Retry: 0));
+        recorder.Record(new RequestPhaseValues(Sdk: 7, Encode: 0, Queue: 60, IoWait: 2, Net: 40, Srv: 3, Stream: 0, Retry: 0));
         recorder.Record(RequestPhase.User, 1234);
 
         var snapshot = recorder.Collect();
 
         Assert.Equal(7, snapshot[RequestPhase.Sdk]);
         Assert.Equal(1, snapshot[RequestPhase.Encode]);
+        Assert.Equal(60, snapshot[RequestPhase.Queue]);
         Assert.Equal(90, snapshot[RequestPhase.IoWait]);
         Assert.Equal(40, snapshot[RequestPhase.Net]);
         Assert.Equal(3, snapshot[RequestPhase.Srv]);
@@ -121,9 +123,9 @@ public class RequestPhasesTests
     public void Snapshot_AddKeepsTheLargerOfEach()
     {
         var a = new RequestPhaseRecorder(1);
-        a.Record(new RequestPhaseValues(9, 1, 1, 1, null, 0, 0));
+        a.Record(new RequestPhaseValues(9, 1, 1, 1, 1, null, 0, 0));
         var b = new RequestPhaseRecorder(1);
-        b.Record(new RequestPhaseValues(1, 5, 1, 1, 4, 0, 0));
+        b.Record(new RequestPhaseValues(1, 5, 1, 1, 1, 4, 0, 0));
 
         var sum = a.Collect().Add(b.Collect()).Add(RequestPhaseSnapshot.Empty);
 
@@ -145,7 +147,7 @@ public class RequestPhasesTests
         clock.Advance(TimeSpan.FromMilliseconds(1)); // sdk: before the attempt
         op.BeginAttempt(clock);
         op.MarkQueued();
-        clock.Advance(TimeSpan.FromMilliseconds(5)); // io_wait: in the pool's queue
+        clock.Advance(TimeSpan.FromMilliseconds(5)); // queue: in the pool's queue
 
         await op.SendAsync(Connection(op, clock, slotWait: TimeSpan.FromMilliseconds(7)));
         clock.Advance(TimeSpan.FromMilliseconds(50)); // net and srv
@@ -160,7 +162,8 @@ public class RequestPhasesTests
         var snapshot = recorder.Collect();
         var server = op.LastServerDuration!.Value;
         Assert.Equal(2_000, snapshot[RequestPhase.Encode]);
-        Assert.Equal(5_000 + 7_000 + 3_000, snapshot[RequestPhase.IoWait]);
+        Assert.Equal(5_000 + 7_000, snapshot[RequestPhase.Queue]);
+        Assert.Equal(3_000, snapshot[RequestPhase.IoWait]);
         Assert.Equal(server, snapshot[RequestPhase.Srv]);
         Assert.Equal(50_000 - server, snapshot[RequestPhase.Net]);
         Assert.Equal(1_000, snapshot[RequestPhase.Sdk]);
@@ -191,14 +194,15 @@ public class RequestPhasesTests
 
         var snapshot = recorder.Collect();
         Assert.Equal(2_500_000, snapshot[RequestPhase.Net]);
+        Assert.Equal(0, snapshot[RequestPhase.Queue]);
         Assert.Equal(0, snapshot[RequestPhase.IoWait]);
         Assert.Equal(0, snapshot[RequestPhase.Sdk]);
         Assert.Null(snapshot[RequestPhase.Srv]);
     }
 
-    // An attempt stuck in the pool's queue until the request ends: io_wait, the main sign of a starved SDK.
+    // An attempt stuck in the pool's queue until the request ends.
     [Fact]
-    public void KvAttempt_NeverSent_IsIoWaitUntilTheRequestEnds()
+    public void KvAttempt_NeverSent_IsQueueUntilTheRequestEnds()
     {
         var clock = new FakeTimeProvider();
         var recorder = new RequestPhaseRecorder(1);
@@ -210,7 +214,9 @@ public class RequestPhasesTests
         clock.Advance(TimeSpan.FromSeconds(2));
         op.FinishRequestPhases();
 
-        Assert.Equal(2_000_000, recorder.Collect()[RequestPhase.IoWait]);
+        var snapshot = recorder.Collect();
+        Assert.Equal(2_000_000, snapshot[RequestPhase.Queue]);
+        Assert.Equal(0, snapshot[RequestPhase.IoWait]);
     }
 
     [Fact]

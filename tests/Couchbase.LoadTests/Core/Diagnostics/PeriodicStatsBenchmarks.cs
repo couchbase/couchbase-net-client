@@ -80,9 +80,9 @@ namespace Couchbase.LoadTests.Core.Diagnostics
             Run((_, v) =>
             {
                 var timer = new RequestPhaseTimer(clock, recorder);
-                timer.Start(clock.GetTimestamp(), RequestPhase.IoWait);
+                timer.Start(clock.GetTimestamp(), RequestPhase.Queue);
                 timer.Mark(clock.GetTimestamp(), RequestPhase.Encode);
-                timer.Mark(clock.GetTimestamp(), RequestPhase.IoWait);
+                timer.Mark(clock.GetTimestamp(), RequestPhase.Queue);
                 var dispatched = clock.GetTimestamp() + v; // stands for the read the attempt latency already makes
                 timer.Mark(dispatched, RequestPhase.Net);
                 timer.Mark(dispatched + 100, RequestPhase.IoWait);

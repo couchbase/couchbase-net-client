@@ -373,7 +373,7 @@ namespace Couchbase.UnitTests.Core
 
         // A send that fails ends the wait for the connection, so the backoff after it counts only as a retry.
         [Fact]
-        public async Task SendAsync_SendThrows_TheBackoffIsNotIoWait()
+        public async Task SendAsync_SendThrows_TheBackoffIsNotInTheQueuePhase()
         {
             var (context, clock) = CreateStatsContext();
             using var _ = context;
@@ -396,7 +396,7 @@ namespace Couchbase.UnitTests.Core
             op.FinishRequestPhases();
 
             var phases = requests.Collect();
-            Assert.Equal(3_000, phases[RequestPhase.IoWait]);
+            Assert.Equal(3_000, phases[RequestPhase.Queue]);
             Assert.Equal(1_000_000, phases[RequestPhase.Retry]);
             Assert.Equal(0, phases[RequestPhase.Sdk]);
         }
