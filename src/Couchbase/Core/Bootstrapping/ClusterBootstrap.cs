@@ -38,6 +38,9 @@ namespace Couchbase.Core.Bootstrapping
         // True after the first DNS SRV lookup, so the next ones are logged as re-resolutions.
         private bool _lookedUpDnsSrv;
 
+        // True after the WARN about the record name of the other service, so it is logged once.
+        private bool _warnedOtherService;
+
         internal ClusterBootstrap(ClusterOptions clusterOptions, ClusterLifetime lifetime,
             Func<IDnsResolver> getDnsResolver, IClusterNodeFactory clusterNodeFactory, ClusterTopology topology,
             GlobalConfigRefresher globalConfigRefresher, Func<List<IClusterNode>> getAllNodes,
@@ -103,10 +106,10 @@ namespace Couchbase.Core.Bootstrapping
                             var connectionString = _clusterOptions.ConnectionStringValue;
                             DnsSrvLog.Log(_logger, _redactor, bootstrapUri.Host, lookup, _lookedUpDnsSrv,
                                 connectionString.IsDnsSrv ? connectionString.Hosts.ToList() : null);
-                            if (!_lookedUpDnsSrv)
+                            if (!_warnedOtherService)
                             {
-                                DnsSrvLog.WarnIfOtherService(_logger, _redactor, bootstrapUri.Host, lookup,
-                                    _clusterOptions.EffectiveEnableTls);
+                                _warnedOtherService = DnsSrvLog.WarnIfOtherService(_logger, _redactor,
+                                    bootstrapUri.Host, lookup, _clusterOptions.EffectiveEnableTls);
                             }
 
                             _lookedUpDnsSrv = true;

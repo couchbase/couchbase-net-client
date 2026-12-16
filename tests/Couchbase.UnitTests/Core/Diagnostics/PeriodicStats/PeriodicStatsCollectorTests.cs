@@ -112,6 +112,8 @@ public class PeriodicStatsCollectorTests
     [InlineData(typeof(UnambiguousTimeoutException), "UnambiguousTimeout")]
     [InlineData(typeof(AmbiguousTimeoutException), "AmbiguousTimeout")]
     [InlineData(typeof(RequestCanceledException), "RequestCanceled")]
+    [InlineData(typeof(OperationCanceledException), "RequestCanceled")]
+    [InlineData(typeof(System.Threading.Tasks.TaskCanceledException), "RequestCanceled")]
     [InlineData(typeof(CouchbaseException), "Couchbase")]
     [InlineData(typeof(InvalidOperationException), "InvalidOperation")]
     public void ErrorName_IsTheClassNameWithoutException(Type type, string expected)

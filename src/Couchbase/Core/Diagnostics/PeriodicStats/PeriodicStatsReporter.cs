@@ -40,8 +40,11 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         private DateTimeOffset _nextBoundary;
         private DateTimeOffset _windowStart;
         private NetSysWindow? _netSys;
-        private SystemSample _lastSample;
+        // The last sampler run, for its lag.
         private DateTimeOffset _lastSampleAt;
+        // The last system values that could be read, or null before the first, and when.
+        private SystemSample? _lastSample;
+        private DateTimeOffset _lastReadAt;
         private bool _disposed;
 
         /// <param name="collector">The collector to read.</param>
@@ -75,9 +78,10 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             {
                 var now = _clock.GetUtcNow();
                 _windowStart = now;
-                _lastSample = _sampler.Sample();
+                _lastSample = TryReadSystem();
+                _lastReadAt = now;
                 _lastSampleAt = now;
-                _netSys = new NetSysWindow(now, _lastSample);
+                _netSys = new NetSysWindow(now, _lastSample ?? default);
                 _nextBoundary = NextBoundary(now);
                 // The timers live as long as the cluster, so they must not keep the caller's ExecutionContext.
                 _boundaryTimer = TimerFactory.CreateWithFlowSuppressed(_clock, _ => OnBoundary(), null!, _nextBoundary - now,
@@ -108,56 +112,106 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
 
         private void OnSample()
         {
-            lock (_lock)
+            // An exception on a timer thread ends the process, and the stats must never do that.
+            try
             {
-                if (_disposed || _netSys is null)
+                lock (_lock)
                 {
-                    return;
-                }
+                    if (_disposed || _netSys is null)
+                    {
+                        return;
+                    }
 
-                var now = _clock.GetUtcNow();
-                var lag = now - _lastSampleAt - SampleEvery;
-                SampleNow(now, lag > TimeSpan.Zero ? lag : TimeSpan.Zero);
+                    var now = _clock.GetUtcNow();
+                    var lag = now - _lastSampleAt - SampleEvery;
+                    SampleNow(now, lag > TimeSpan.Zero ? lag : TimeSpan.Zero);
+                }
+            }
+            catch (Exception e)
+            {
+                LogSampleFailed(e);
             }
         }
 
         // Called under the lock.
         private void SampleNow(DateTimeOffset now, TimeSpan schedLag)
         {
-            var sample = _sampler.Sample();
+            var read = TryReadSystem();
+            if (read is { } first && _lastSample is null)
+            {
+                // The counters are cumulative, so the first values read can only be a start.
+                _netSys = new NetSysWindow(now, first);
+                _lastSample = first;
+                _lastReadAt = now;
+            }
+
+            // Values that could not be read repeat the last ones, so the SDK's own values are still sampled. The time
+            // of the last read stays, so that the next CPU value covers all the time since then.
+            var previous = _lastSample ?? default;
+            var sample = read ?? previous;
             var retryWait = _collector.RetryWaiting;
             var inFlight = SafeKvInFlight() + _collector.HttpInFlight + retryWait;
-            _netSys!.Add(now, sample, _lastSample, _lastSampleAt, _sampler.ProcessorCount, inFlight, retryWait,
-                schedLag);
-            _lastSample = sample;
+            _netSys!.Add(now, sample, previous, _lastReadAt, _sampler.ProcessorCount, inFlight, retryWait, schedLag);
             _lastSampleAt = now;
+            if (read is not null)
+            {
+                _lastSample = read;
+                _lastReadAt = now;
+            }
+        }
+
+        private SystemSample? TryReadSystem()
+        {
+            try
+            {
+                return _sampler.Sample();
+            }
+            catch (Exception e)
+            {
+                LogSampleFailed(e);
+                return null;
+            }
         }
 
         private void OnBoundary()
         {
-            IntervalStats? interval = null;
-            lock (_lock)
+            // An exception on a timer thread ends the process, and the stats must never do that.
+            try
             {
-                if (_disposed)
+                IntervalStats? interval = null;
+                lock (_lock)
                 {
-                    return;
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    var boundary = _nextBoundary;
+                    try
+                    {
+                        CloseWindow(boundary);
+                        if (IsIntervalEnd(boundary))
+                        {
+                            interval = TakeInterval(final: false);
+                        }
+                    }
+                    finally
+                    {
+                        // The timer runs once, so a boundary that fails must still start the next one.
+                        var now = _clock.GetUtcNow();
+                        _nextBoundary = NextBoundary(now > boundary ? now : boundary);
+                        _boundaryTimer?.Change(_nextBoundary - now, Timeout.InfiniteTimeSpan);
+                    }
                 }
 
-                var boundary = _nextBoundary;
-                CloseWindow(boundary);
-                if (IsIntervalEnd(boundary))
+                if (interval is not null)
                 {
-                    interval = TakeInterval(final: false);
+                    Emit(interval);
                 }
-
-                var now = _clock.GetUtcNow();
-                _nextBoundary = NextBoundary(now > boundary ? now : boundary);
-                _boundaryTimer?.Change(_nextBoundary - now, Timeout.InfiniteTimeSpan);
             }
-
-            if (interval is not null)
+            catch (Exception e)
             {
-                Emit(interval);
+                LogBoundaryFailed(e);
             }
         }
 
@@ -277,5 +331,11 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
 
         [LoggerMessage(3, LogLevel.Warning, "The periodic stats could not be written.")]
         private partial void LogStatsFailed(Exception exception);
+
+        [LoggerMessage(4, LogLevel.Debug, "The periodic stats could not read the system values.")]
+        private partial void LogSampleFailed(Exception exception);
+
+        [LoggerMessage(5, LogLevel.Debug, "The periodic stats could not close a window.")]
+        private partial void LogBoundaryFailed(Exception exception);
     }
 }

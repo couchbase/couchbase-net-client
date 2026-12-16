@@ -202,14 +202,16 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
 
         /// <summary>
         /// The name the periodic stats give an error: the RFC 0058 name, which is the .NET class name without
-        /// "Exception". Null for the KV errors that applications use for control flow, which are not counted as
-        /// errors.
+        /// "Exception". A cancel has the RFC name, as .NET has its own exceptions for it. Null for the KV errors that
+        /// applications use for control flow, which are not counted as errors.
         /// </summary>
         internal static string? ErrorName(StatsService service, Type errorType)
         {
             var error = ErrorNames.GetOrAdd(errorType, static type =>
             {
-                var name = type.Name;
+                var name = typeof(OperationCanceledException).IsAssignableFrom(type)
+                    ? nameof(RequestCanceledException)
+                    : type.Name;
                 if (name.EndsWith("Exception", StringComparison.Ordinal) && name.Length > "Exception".Length)
                 {
                     name = name.Substring(0, name.Length - "Exception".Length);

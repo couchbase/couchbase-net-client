@@ -24,6 +24,9 @@ namespace Couchbase.UnitTests.Core.Retry;
 // RFC 0087 "Periodic stats": retries by reason, and the failure the user sees as one error.
 public class RetryOrchestratorPeriodicStatsTests
 {
+    // Nothing here waits for time to pass. This only bounds a test that hangs.
+    private static readonly TimeSpan Backstop = TimeSpan.FromSeconds(10);
+
     [Fact]
     public async Task Retry_IsCountedByReason_AndASuccessIsNoError()
     {
@@ -33,7 +36,7 @@ public class RetryOrchestratorPeriodicStatsTests
         var bucket = CreateBucket(orchestrator, op, () => statuses[Math.Min((int) op.Attempts, 1)]);
 
         using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
-        await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair);
+        await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop);
 
         var window = collector.Collect();
         Assert.Equal(1, window.Retries[RetryReason.KvTemporaryFailure]);
@@ -49,7 +52,7 @@ public class RetryOrchestratorPeriodicStatsTests
 
         using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<DocumentNotFoundException>(() =>
-            orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair));
+            orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop));
 
         Assert.Empty(collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Errors);
     }
@@ -63,7 +66,7 @@ public class RetryOrchestratorPeriodicStatsTests
 
         using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<ValueToolargeException>(() =>
-            orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair));
+            orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop));
 
         var errors = collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Errors;
         Assert.Equal(1, Assert.Single(errors).Value);
@@ -80,7 +83,7 @@ public class RetryOrchestratorPeriodicStatsTests
 
         using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<ValueToolargeException>(() =>
-            orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair));
+            orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop));
 
         Assert.Empty(collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Errors);
     }
@@ -105,7 +108,7 @@ public class RetryOrchestratorPeriodicStatsTests
         {
             var next = reasons.Dequeue();
             return Task.FromResult(Mock.Of<IServiceResult>(r => r.RetryReason == next));
-        }, request);
+        }, request).WaitAsync(Backstop);
 
         var retry = Assert.Single(collector.Collect().Retries);
         Assert.Equal((reason, 1L), (retry.Key, retry.Value));
@@ -127,7 +130,7 @@ public class RetryOrchestratorPeriodicStatsTests
         var bucket = CreateBucket(orchestrator, op, () => statuses[Math.Min((int) op.Attempts, 1)]);
 
         using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
-        await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair);
+        await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop);
 
         Assert.Equal(1, waiting);
         Assert.Equal(0, collector.RetryWaiting);
@@ -232,8 +235,10 @@ public class RetryOrchestratorPeriodicStatsTests
 
     private static BucketBase CreateBucket(IRetryOrchestrator orchestrator, OperationBase op, Func<ResponseStatus> status)
     {
-        var bucket = new Mock<BucketBase>("fake",
-            new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password")),
+        // These tests read their own collector, so the one of the cluster, and its timers, are off.
+        var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+        options.PeriodicStats.Mode = PeriodicStatsMode.Disabled;
+        var bucket = new Mock<BucketBase>("fake", new ClusterContext(null, options),
             new Mock<Couchbase.Core.DI.IScopeFactory>().Object, orchestrator, new Mock<ILogger>().Object,
             new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
             new Mock<IOperationConfigurator>().Object, new BestEffortRetryStrategy(), new BucketConfig());

@@ -12,9 +12,9 @@ namespace Couchbase.UnitTests.Utils
     internal sealed class CapturingLoggerFactory : ILoggerFactory
     {
         private readonly object _lock = new();
-        private readonly List<(string Category, LogLevel Level, string Message)> _entries = new();
+        private readonly List<(string Category, LogLevel Level, string Message, Exception? Exception)> _entries = new();
 
-        public IReadOnlyList<(string Category, LogLevel Level, string Message)> Entries
+        public IReadOnlyList<(string Category, LogLevel Level, string Message, Exception? Exception)> Entries
         {
             get
             {
@@ -52,7 +52,7 @@ namespace Couchbase.UnitTests.Utils
             {
                 lock (factory._lock)
                 {
-                    factory._entries.Add((category, logLevel, formatter(state, exception)));
+                    factory._entries.Add((category, logLevel, formatter(state, exception), exception));
                 }
             }
         }

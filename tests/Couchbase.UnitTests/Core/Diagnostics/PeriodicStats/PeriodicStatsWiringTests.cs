@@ -22,6 +22,9 @@ namespace Couchbase.UnitTests.Core.Diagnostics.PeriodicStats;
 // RFC 0087 "Periodic stats": the cluster runs the stats, and HTTP requests count under the service they go to.
 public class PeriodicStatsWiringTests
 {
+    // Nothing here waits for time to pass. This only bounds a test that hangs.
+    private static readonly TimeSpan Backstop = TimeSpan.FromSeconds(10);
+
     private sealed class StubHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
@@ -73,19 +76,22 @@ public class PeriodicStatsWiringTests
     [Fact]
     public async Task HttpClientFactory_CountsOnlyAServiceClient()
     {
-        using var context = new ClusterContext(null, Options());
+        // A clock that does not move, so no window can end between the act and the assert.
+        var options = Options();
+        options.AddClusterService<TimeProvider>(new FakeTimeProvider());
+        using var context = new ClusterContext(null, options);
         var factory = new CouchbaseHttpClientFactory(context, NullLogger<CouchbaseHttpClientFactory>.Instance,
             new Redactor(RedactionLevel.None), new Mock<ICertificateValidationCallbackFactory>().Object);
         factory._sharedHandler = new StubHandler();
 
         using (var housekeeping = factory.Create())
         {
-            await housekeeping.GetStringAsync("http://node:8091/pools/default");
+            await housekeeping.GetStringAsync("http://node:8091/pools/default").WaitAsync(Backstop);
         }
 
         using (var query = factory.Create(StatsService.Query))
         {
-            await query.GetStringAsync("http://node:8093/query/service");
+            await query.GetStringAsync("http://node:8093/query/service").WaitAsync(Backstop);
         }
 
         var services = context.PeriodicStats.Collect().Services;
