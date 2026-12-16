@@ -103,6 +103,12 @@ namespace Couchbase.Core.Bootstrapping
                             var connectionString = _clusterOptions.ConnectionStringValue;
                             DnsSrvLog.Log(_logger, _redactor, bootstrapUri.Host, lookup, _lookedUpDnsSrv,
                                 connectionString.IsDnsSrv ? connectionString.Hosts.ToList() : null);
+                            if (!_lookedUpDnsSrv)
+                            {
+                                DnsSrvLog.WarnIfOtherService(_logger, _redactor, bootstrapUri.Host, lookup,
+                                    _clusterOptions.EffectiveEnableTls);
+                            }
+
                             _lookedUpDnsSrv = true;
 
                             if (lookup.Targets.Count > 0)
@@ -122,6 +128,10 @@ namespace Couchbase.Core.Bootstrapping
                     {
                         // DnsClient wraps OperationCanceledException in a DnsResponseException
                         throw new OperationCanceledException(cancellationToken);
+                    }
+                    catch (Exception) when (contextToken.IsCancellationRequested)
+                    {
+                        // The cluster closed during the lookup, which is no problem to report.
                     }
                     catch (Exception exception)
                     {

@@ -190,6 +190,22 @@ namespace Couchbase.UnitTests.Core.Logging
 
         #endregion
 
+        // The application's telemetry endpoint can hold a password too.
+        [Fact]
+        public void StartupLine_GivesTheAppTelemetryEndpointWithoutItsSecrets()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            var options = Options(UniqueConnectionString(), loggerFactory);
+            options.AppTelemetry.Endpoint = new Uri("wss://alice:S3cret@telemetry.example.com/path?token=T0ken");
+
+            using var cluster = new Cluster(options);
+
+            var line = Assert.Single(StartupLines(loggerFactory));
+            Assert.Contains("\"Endpoint\":\"wss://telemetry.example.com/path\"", line);
+            Assert.DoesNotContain("S3cret", line);
+            Assert.DoesNotContain("T0ken", line);
+        }
+
         #region Multiple Cluster objects
 
         [Fact]
