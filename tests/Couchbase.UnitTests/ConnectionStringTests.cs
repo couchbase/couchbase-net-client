@@ -98,7 +98,7 @@ namespace Couchbase.UnitTests
                           "&idle_http_connection_timeout=1000&enable_config_polling=true&compression=off&compression_min_size=512" +
                           $"&compression_min_ratio=0.50&network={networkResolution}&bucket=default" +
                           "&app_telemetry_endpoint=ws://localhost:9090/app_telemetry&app_telemetry_backoff=5000" +
-                          "&app_telemetry_ping_interval=12300&app_telemetry_ping_timeout=12300";
+                          "&app_telemetry_ping_interval=12300&app_telemetry_ping_timeout=12300&http_connect_timeout=2500";
 
             var options = new ClusterOptions
             {
@@ -125,6 +125,7 @@ namespace Couchbase.UnitTests
             Assert.Equal(10, options.NumKvConnections);
             Assert.Equal(20, options.MaxKvConnections);
             Assert.Equal(5, options.MaxHttpConnections);
+            Assert.Equal(TimeSpan.FromMilliseconds(2500), options.HttpConnectTimeout);
             Assert.True(options.EnableConfigPolling);
             Assert.False(options.Compression);
             Assert.Equal(512, options.CompressionMinSize);
@@ -136,6 +137,17 @@ namespace Couchbase.UnitTests
             Assert.Equal(TimeSpan.FromMilliseconds(12300), options.AppTelemetry.PingTimeout);
             Assert.True(options.TryGetRawParameter("bucket", out var bucket));
             Assert.Equal("default", bucket!.ToString());
+        }
+
+        [Fact]
+        public void Test_HttpConnectTimeout_Default_Without_Parameter()
+        {
+            var options = new ClusterOptions
+            {
+                ConnectionString = "couchbase://localhost?kv_connect_timeout=1000"
+            };
+
+            Assert.Equal(TimeSpan.FromSeconds(10), options.HttpConnectTimeout);
         }
         #endregion
 

@@ -102,6 +102,10 @@ namespace Couchbase
                     {
                         KvConnectTimeout = kvConnectTimeout;
                     }
+                    if (ConnectionStringValue.TryGetParameter(CStringParams.HttpConnectTimeout, out TimeSpan httpConnectTimeout))
+                    {
+                        HttpConnectTimeout = httpConnectTimeout;
+                    }
                     if (ConnectionStringValue.TryGetParameter(CStringParams.KvDurableTimeout, out TimeSpan kvDurableTimeout))
                     {
                         KvDurabilityTimeout = kvDurableTimeout;
@@ -236,7 +240,8 @@ namespace Couchbase
         {
             // values in the Config Profile override current values only if they are set.
 
-            // By explicitly calling the generated Deconstruct method here, the compiler will error out if we add new members to ConfigProfile and forget to handle them here.
+            // By explicitly calling the generated Deconstruct method here, the compiler will error out if we add new positional members to ConfigProfile and forget to handle them here.
+            // Members declared in the record body, such as HttpConnectTimeout, are not part of Deconstruct and must be applied by hand below.
             profile.Deconstruct(
                 out var kvConnectTimeout,
                 out var kvTimeout,
@@ -256,6 +261,7 @@ namespace Couchbase
             this.AnalyticsTimeout = analyticsTimeout ?? this.AnalyticsTimeout;
             this.SearchTimeout = searchTimeout ?? this.SearchTimeout;
             this.ManagementTimeout = managementTimeout ?? this.ManagementTimeout;
+            this.HttpConnectTimeout = profile.HttpConnectTimeout ?? this.HttpConnectTimeout;
             return this;
         }
 
@@ -994,6 +1000,20 @@ namespace Couchbase
         /// </summary>
         /// <remarks>Default of zero equates to the SocketsHttpHandler's default of -1 for infinite.</remarks>
         public TimeSpan HttpConnectionLifetime { get; set; } = TimeSpan.Zero;
+
+        /// <summary>
+        /// The maximum time to set up a new connection to an HTTP service. The HTTP services are Query, Search,
+        /// Analytics, Views, Eventing and the management APIs. The limit covers the name lookup, the TCP connect
+        /// and the TLS handshake together, once for each connection attempt.
+        /// It does not limit a request on a connection that is already open. The operation timeouts,
+        /// such as <see cref="QueryTimeout"/>, do that.
+        /// </summary>
+        /// <remarks>
+        /// The default is 10s. Zero or <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> turns the limit off.
+        /// This option has no effect on .NET Framework and the other netstandard builds, as their HTTP handler has no connect limit.
+        /// </remarks>
+        [InterfaceStability(Level.Volatile)]
+        public TimeSpan HttpConnectTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
         /// <summary>
         /// The configuration for tuning the circuit breaker; if the default is changed ensure that the change is properly measured and tested.

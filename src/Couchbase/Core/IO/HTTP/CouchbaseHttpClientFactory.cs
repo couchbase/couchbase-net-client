@@ -148,6 +148,11 @@ namespace Couchbase.Core.IO.HTTP
                 handler.PooledConnectionLifetime = _context.ClusterOptions.HttpConnectionLifetime;
             }
 
+            if (_context.ClusterOptions.HttpConnectTimeout > TimeSpan.Zero)
+            {
+                handler.ConnectTimeout = _context.ClusterOptions.HttpConnectTimeout;
+            }
+
 #endif
             authenticator.AuthenticateHttpHandler(handler, clusterOptions, _callbackFactory, _logger);
 
