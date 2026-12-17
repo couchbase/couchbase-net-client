@@ -137,6 +137,8 @@ namespace Couchbase.Core
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
             NetworkSelector = new NetworkSelector(options,
                 ServiceProvider.GetRequiredService<ILogger<NetworkSelector>>(), _redactor);
+            ConfigReceiptLog = new ConfigReceiptLog(ServiceProvider.GetRequiredService<ILogger<ConfigReceiptLog>>(),
+                _redactor);
 
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
             var clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
@@ -180,6 +182,11 @@ namespace Couchbase.Core
         /// Picks the network of the cluster and gives the network that each config is mapped on.
         /// </summary>
         internal NetworkSelector NetworkSelector { get; }
+
+        /// <summary>
+        /// Logs each config when the SDK parses it (RFC 0087).
+        /// </summary>
+        internal ConfigReceiptLog ConfigReceiptLog { get; }
 
         /// <summary>
         /// Bootstraps again when no node returns a config, and reloads the open buckets.

@@ -519,7 +519,8 @@ namespace Couchbase.Core.IO.Operations
         }
 
         /// <inheritdoc />
-        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector)
+        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector,
+            ConfigReceiptLog receiptLog, ConfigSource source)
         {
             if (GetResponseStatus() != ResponseStatus.VBucketBelongsToAnotherServer)
             {
@@ -530,7 +531,7 @@ namespace Couchbase.Core.IO.Operations
             var length = Header.TotalLength - offset;
             return length > 0
                 ? ConfigParser.ParseBucketConfig(Data.Slice(offset, length), Header.DataType, originHost, transcoder,
-                    OperationCompressor, Span, selector)
+                    OperationCompressor, Span, selector, receiptLog, source, BucketName)
                 : null;
         }
 

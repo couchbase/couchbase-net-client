@@ -1143,7 +1143,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var pushed = false;
         var storeLogger = new CallbackLogger(message =>
         {
-            if (!pushed && message == "Current revision for default is rev#1/5")
+            if (!pushed && message == "Current revision for default is rev#1.5")
             {
                 pushed = true;
                 served = Version(6);

@@ -156,7 +156,7 @@ public class ConfigVersionTests
     public void Test_ToString()
     {
         var configVersion = new ConfigVersion(1, 2);
-        var expected = "1/2";
+        var expected = "1.2";
         Assert.Equal(expected, configVersion.ToString());
     }
 }

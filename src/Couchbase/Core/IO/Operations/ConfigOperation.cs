@@ -68,6 +68,11 @@ namespace Couchbase.Core.IO.Operations
         /// </summary>
         internal NetworkSelector NetworkSelector { get; init; }
 
+        /// <summary>
+        /// The config log of the cluster, which logs the config when it is parsed.
+        /// </summary>
+        internal ConfigReceiptLog ReceiptLog { get; init; }
+
         protected override void BeginSend()
         {
             Flags = new Flags
@@ -131,6 +136,11 @@ namespace Couchbase.Core.IO.Operations
         }
 
         /// <summary>
+        /// Where the config came from, for the config log.
+        /// </summary>
+        protected ConfigSource Source => new(EndPoint, ConfigSourceKind.KvFetch);
+
+        /// <summary>
         /// Parses the config in the body of the reply with the parser entry of its kind.
         /// </summary>
         protected abstract TConfig Parse(ReadOnlyMemory<byte> body);
@@ -149,7 +159,7 @@ namespace Couchbase.Core.IO.Operations
 
         protected override ClusterConfig Parse(ReadOnlyMemory<byte> body) =>
             ConfigParser.ParseClusterConfig(body, Header.DataType, EndPoint.Host, Transcoder, OperationCompressor, Span,
-                NetworkSelector, PickNetworkAgain);
+                NetworkSelector, ReceiptLog, Source, PickNetworkAgain);
     }
 
     /// <summary>
@@ -157,9 +167,15 @@ namespace Couchbase.Core.IO.Operations
     /// </summary>
     internal sealed class BucketConfigOperation : ConfigOperation<BucketConfig>
     {
+        /// <summary>
+        /// The bucket of the connection. Only the log of a config that the SDK cannot read uses it, so it is kept
+        /// apart from <see cref="OperationBase.BucketName"/>, which goes on spans.
+        /// </summary>
+        internal string ConfigBucketName { get; init; }
+
         protected override BucketConfig Parse(ReadOnlyMemory<byte> body) =>
             ConfigParser.ParseBucketConfig(body, Header.DataType, EndPoint.Host, Transcoder, OperationCompressor, Span,
-                NetworkSelector);
+                NetworkSelector, ReceiptLog, Source, ConfigBucketName);
     }
 }
 
