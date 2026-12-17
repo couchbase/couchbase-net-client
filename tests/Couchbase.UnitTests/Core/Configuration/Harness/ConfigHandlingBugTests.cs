@@ -661,6 +661,29 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal(0, harness.Server.ReceivedCount(Node1, OpCode.Get));
         }
 
+        // NCBC-4469
+        // A node refuses a Get with not-my-vbucket and a map at or below the applied version. The SDK drops the map
+        // before the config handler, so the bucket keeps its config, and the Get retries on that config.
+        [Theory]
+        [InlineData(10ul)]
+        [InlineData(9ul)]
+        public async Task NCBC4469_NotMyVBucketBodyThatIsNotNewer_IsDroppedAndTheOperationRetries(ulong bodyRev)
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap());
+            var bucket = await harness.OpenBucketAsync(BucketMap().VBucketMap(Chains(0, 1)));
+            var applied = bucket.ConfigSnapshot;
+            harness.ForgetDispatched();
+            harness.Server.NotMyVBucket(Node0, BucketMap(bodyRev).VBucketMap(Chains(1, 0)));
+
+            await GetAfterRefusalAsync(harness, bucket);
+            await harness.DrainAsync();
+
+            Assert.Equal(2, harness.Server.ReceivedCount(Node0, OpCode.Get));
+            Assert.Equal(0, harness.Server.ReceivedCount(Node1, OpCode.Get));
+            Assert.Same(applied, bucket.ConfigSnapshot);
+            Assert.False(harness.HasDispatched(BucketName, Rev(bodyRev)));
+        }
+
         // Bug 19, NCBC-4425
         // A new config moves node 1 to the end of the server list, so its old position names node 2, which holds no
         // copy. The retry of the replica read goes to node 1, which still holds the first replica.
