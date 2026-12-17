@@ -60,7 +60,7 @@ namespace Couchbase.Core.Configuration.Server
         /// Returns the network that <paramref name="config"/> must be mapped on, or null when the SDK must ignore
         /// the config as no node has an address on the picked network.
         /// </summary>
-        public string? Select(BucketConfig config)
+        public string? Select(ConfigBase config)
         {
             var selected = Volatile.Read(ref _selected);
             if (selected is null)
@@ -104,7 +104,7 @@ namespace Couchbase.Core.Configuration.Server
         /// network that no node has, no pick is stored and the config is mapped on the default addresses, as on a
         /// first config, and the next config in which a node has the network picks it. This never returns null.
         /// </remarks>
-        public string SelectAgain(BucketConfig config)
+        public string SelectAgain(ConfigBase config)
         {
             // The new cluster can have lower config versions, so the repeated logs start again.
             Volatile.Write(ref _lastMissingNetworkWarning, null);
@@ -130,7 +130,7 @@ namespace Couchbase.Core.Configuration.Server
             return CheckPickedNetwork(config, picked) ?? picked;
         }
 
-        private string? PickFromConnectionString(BucketConfig config, string requested, out bool seedMatched)
+        private string? PickFromConnectionString(ConfigBase config, string requested, out bool seedMatched)
         {
             var tls = _options.EffectiveEnableTls;
             var seeds = requested == NetworkResolution.Auto
@@ -140,7 +140,7 @@ namespace Couchbase.Core.Configuration.Server
             return Pick(config, requested, seeds, tls, out seedMatched);
         }
 
-        private string MissingRequestedNetwork(BucketConfig config, string requested)
+        private string MissingRequestedNetwork(ConfigBase config, string requested)
         {
             if (ShouldLog(ref _lastMissingNetworkWarning, config.ConfigVersion, LogLevel.Warning))
             {
@@ -167,7 +167,7 @@ namespace Couchbase.Core.Configuration.Server
             new($"The config from {_redactor.SystemData(host)} has no node with an address on network {Selected}, " +
                 "which the SDK picked. The SDK ignores it.");
 
-        private string? CheckPickedNetwork(BucketConfig config, string network)
+        private string? CheckPickedNetwork(ConfigBase config, string network)
         {
             var nodes = config.NodesExt;
             var found = 0;
@@ -235,10 +235,10 @@ namespace Couchbase.Core.Configuration.Server
         /// <param name="requested">The network the user asked for.</param>
         /// <param name="seeds">The seed hosts of the connection string, used only for <see cref="NetworkResolution.Auto"/>.</param>
         /// <param name="tls">True when the SDK connects with TLS, which selects the ports to compare.</param>
-        internal static string? Pick(BucketConfig config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls) =>
+        internal static string? Pick(ConfigBase config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls) =>
             Pick(config, requested, seeds, tls, out _);
 
-        internal static string? Pick(BucketConfig config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls,
+        internal static string? Pick(ConfigBase config, string requested, IReadOnlyList<NetworkSeed> seeds, bool tls,
             out bool seedMatched)
         {
             seedMatched = false;

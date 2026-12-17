@@ -166,7 +166,7 @@ namespace Couchbase.UnitTests.Core.Sharding
         {
             var expected = "default";
 
-            var config = ConfigParser.Parse(ResourceHelper.ReadResource(@"Documents\configs\config-localhost.json"),
+            var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(@"Documents\configs\config-localhost.json"),
                 "127.0.0.1", TestNetworkSelector.Create());
 
             var vBucketServerMap = new VBucketServerMap(config.VBucketServerMap);

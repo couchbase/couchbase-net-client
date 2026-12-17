@@ -35,6 +35,10 @@ namespace Couchbase.Core
         /// </summary>
         string NodeUuid { get; }
         BucketType BucketType { get; }
+
+        /// <summary>
+        /// The name of the bucket of the node, or null for a node with no bucket.
+        /// </summary>
         string BucketName { get; }
 
         /// <summary>
@@ -70,13 +74,13 @@ namespace Couchbase.Core
         Task<Manifest> GetManifest();
 
         /// <summary>
-        /// Fetches the config of the selected bucket, or the cluster config when no bucket is selected.
+        /// Fetches the cluster config, on a node with no bucket.
         /// </summary>
         /// <param name="latestVersionOnClient">The version the client has. A server that supports it then returns a config only when it has a newer one.</param>
         /// <param name="timeout">The timeout of the fetch. It is <see cref="ClusterOptions.KvTimeout"/> when null.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The config, or null when the server has nothing newer than <paramref name="latestVersionOnClient"/>.</returns>
-        Task<BucketConfig> GetClusterMap(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
+        Task<ClusterConfig> GetClusterConfig(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
             CancellationToken cancellationToken = default);
 
         /// <summary>
@@ -85,7 +89,17 @@ namespace Couchbase.Core
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The config. It is never ignored for its network.</returns>
-        Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken);
+        Task<ClusterConfig> GetClusterConfigAndPickNetwork(CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Fetches the config of the bucket that the node has selected.
+        /// </summary>
+        /// <param name="latestVersionOnClient">The version the client has. A server that supports it then returns a config only when it has a newer one.</param>
+        /// <param name="timeout">The timeout of the fetch. It is <see cref="ClusterOptions.KvTimeout"/> when null.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The config, or null when the server has nothing newer than <paramref name="latestVersionOnClient"/>.</returns>
+        Task<BucketConfig> GetBucketConfig(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
+            CancellationToken cancellationToken = default);
 
         Task<ResponseStatus> ExecuteOp(IConnection connection, IOperation op, CancellationTokenPair tokenPair = default);
 

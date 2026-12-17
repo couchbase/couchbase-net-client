@@ -228,7 +228,7 @@ namespace Couchbase.UnitTests.Diagnostics
                 });
             context.Topology.AddNode(node.Object);
 
-            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null,
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null, null,
                 new PingOptions { ServiceTypesValue = new[] { ServiceType.KeyValue }, Token = caller.Token })
                 .WaitAsync(Backstop);
 
@@ -265,7 +265,7 @@ namespace Couchbase.UnitTests.Diagnostics
 
             //act
 
-            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null,
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null, bucketName: null,
                 new PingOptions { ServiceTypesValue = new[] { ServiceType.Query } });
 
             //assert
@@ -301,7 +301,7 @@ namespace Couchbase.UnitTests.Diagnostics
 
             //act
 
-            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null,
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null, bucketName: null,
                 new PingOptions { ServiceTypesValue = new[] { ServiceType.Query } });
 
             //assert

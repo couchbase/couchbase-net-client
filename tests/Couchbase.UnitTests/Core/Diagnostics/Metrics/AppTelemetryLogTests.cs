@@ -44,8 +44,22 @@ public class AppTelemetryLogTests
         var loggerFactory = new CapturingLoggerFactory();
         using var collector = CreateCollector(loggerFactory);
 
-        collector.OnConfigUpdated(CreateConfig(1, hasPath: false));
-        collector.OnConfigUpdated(CreateConfig(2, hasPath: false));
+        collector.OnClusterConfigUpdated(CreateConfig(1, hasPath: false));
+        collector.OnClusterConfigUpdated(CreateConfig(2, hasPath: false));
+
+        Assert.Equal(new[] { "App telemetry is off: the cluster does not advertise a telemetry endpoint" },
+            InfoAndAbove(loggerFactory));
+    }
+
+    // The cluster config and the bucket configs have their own handlers, and each must log the line.
+    [Fact]
+    public void NoEndpointAdvertisedByABucketConfig_LogsOffOnce()
+    {
+        var loggerFactory = new CapturingLoggerFactory();
+        using var collector = CreateCollector(loggerFactory);
+
+        collector.OnBucketConfigUpdated(CreateBucketConfig(1));
+        collector.OnBucketConfigUpdated(CreateBucketConfig(2));
 
         Assert.Equal(new[] { "App telemetry is off: the cluster does not advertise a telemetry endpoint" },
             InfoAndAbove(loggerFactory));
@@ -57,7 +71,7 @@ public class AppTelemetryLogTests
         var loggerFactory = new CapturingLoggerFactory();
         using var collector = CreateCollector(loggerFactory);
 
-        collector.OnConfigUpdated(CreateConfig(1, hasPath: true));
+        collector.OnClusterConfigUpdated(CreateConfig(1, hasPath: true));
 
         Assert.Empty(InfoAndAbove(loggerFactory));
     }
@@ -267,20 +281,34 @@ public class AppTelemetryLogTests
             .Select(e => e.Message)
             .ToList();
 
-    private static BucketConfig CreateConfig(ulong rev, bool hasPath)
+    private static ClusterConfig CreateConfig(ulong rev, bool hasPath) =>
+        JsonSerializer.Deserialize(ConfigJson(rev, hasPath), InternalSerializationContext.Default.ClusterConfig)!;
+
+    private static BucketConfig CreateBucketConfig(ulong rev) =>
+        JsonSerializer.Deserialize(ConfigJson(rev, hasPath: false, "default"),
+            InternalSerializationContext.Default.BucketConfig)!;
+
+    private static string ConfigJson(ulong rev, bool hasPath, string? bucketName = null)
     {
-        var nodesExt = new[]
+        var config = new Dictionary<string, object>
         {
-            new Dictionary<string, object?>
+            ["rev"] = rev,
+            ["nodesExt"] = new[]
             {
-                ["hostname"] = "127.0.0.1",
-                ["services"] = new Dictionary<string, int> { ["mgmt"] = 1, ["kv"] = 11210 },
-                ["appTelemetryPath"] = hasPath ? "/_appTelemetry" : null,
+                new Dictionary<string, object?>
+                {
+                    ["hostname"] = "127.0.0.1",
+                    ["services"] = new Dictionary<string, int> { ["mgmt"] = 1, ["kv"] = 11210 },
+                    ["appTelemetryPath"] = hasPath ? "/_appTelemetry" : null,
+                },
             },
         };
-        var json = JsonSerializer.Serialize(new Dictionary<string, object>
-            { ["rev"] = rev, ["name"] = BucketConfig.GlobalBucketName, ["nodesExt"] = nodesExt });
-        return JsonSerializer.Deserialize(json, InternalSerializationContext.Default.BucketConfig)!;
+        if (bucketName is not null)
+        {
+            config["name"] = bucketName;
+        }
+
+        return JsonSerializer.Serialize(config);
     }
 
     #endregion
