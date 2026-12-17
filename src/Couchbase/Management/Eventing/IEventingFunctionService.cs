@@ -15,7 +15,7 @@ namespace Couchbase.Management.Eventing
         /// <summary>
         /// Counts a failed request in the periodic stats (RFC 0087).
         /// </summary>
-        void RecordError(Type errorType);
+        void RecordError(Exception error, CancellationToken callerToken, bool readOnly);
 
         /// <summary>
         /// Sends a GET request to the eventing management service for a specific eventing function.

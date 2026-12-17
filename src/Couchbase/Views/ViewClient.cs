@@ -215,7 +215,7 @@ namespace Couchbase.Views
             UpdateLastActivity();
             rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             success = true;
-            viewResult.Stats = HttpClientFactory;
+            viewResult.Stats = RowErrorStats;
             return viewResult;
 
             }

@@ -126,7 +126,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Eventing,
@@ -207,7 +207,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Eventing,
@@ -296,7 +296,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: true);
                 tracker.SetError(e);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
@@ -380,7 +380,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Eventing,
@@ -460,7 +460,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(AppTelemetryServiceType.Eventing, e, options.Timeout, operationElapsed, eventingNode.NodesAdapter.CanonicalHostname, eventingNode.NodesAdapter.AlternateHostname, eventingNode.NodeUuid);
                 tracker.SetError(e);
@@ -532,7 +532,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Eventing,
@@ -611,7 +611,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Eventing,
@@ -690,7 +690,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Eventing,
@@ -758,7 +758,7 @@ namespace Couchbase.Management.Eventing
             }
             catch (Exception e)
             {
-                _service.RecordError(e.GetType());
+                _service.RecordError(e, options.Token, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Eventing,

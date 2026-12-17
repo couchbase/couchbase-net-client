@@ -32,7 +32,8 @@ namespace Couchbase.Management.Eventing
         }
 
         /// <inheritdoc />
-        public void RecordError(Type errorType) => HttpClientFactory.RecordError(StatsService, errorType);
+        public void RecordError(Exception error, CancellationToken callerToken, bool readOnly) =>
+            HttpClientFactory.RecordError(StatsService, error, callerToken, readOnly);
 
         /// <inheritdoc />
         public Task<HttpResponseMessage> GetAsync(Uri requestUri, IRequestSpan parentSpan, IRequestSpan encodeSpan, CancellationToken token)

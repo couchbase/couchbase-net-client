@@ -36,6 +36,12 @@ namespace Couchbase.Core.Retry
         /// </summary>
         internal List<Uri>? ExcludedNodes { get; set; }
 
+        /// <summary>
+        /// An error that is a normal answer to this request, so the periodic stats do not count it. A view ping asks
+        /// for a view that does not exist, and a healthy node answers that it is not found.
+        /// </summary>
+        internal Type? ExpectedErrorType { get; set; }
+
         #region Tracing and Metrics
 
         /// <inheritdoc />

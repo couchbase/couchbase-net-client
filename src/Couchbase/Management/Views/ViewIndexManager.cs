@@ -101,7 +101,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Views, exception, options.TokenValue, readOnly: true);
                 _logger.LogError(exception, "Failed to get design document {_bucketName}/{designDocName} - {uri}",
                     _redactor.MetaData(_bucketName), _redactor.MetaData(designDocName), _redactor.SystemData(uri));
 
@@ -167,7 +167,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Views, exception, options.TokenValue, readOnly: true);
                 _logger.LogError(exception, "Failed to get all design documents for bucket {_bucketName} - {uri}",
                     _redactor.MetaData(_bucketName), _redactor.SystemData(uri));
 
@@ -207,7 +207,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Views, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to upsert design document {_bucketName}/{designDocument.Name} - {uri} - {json}",
                     _redactor.MetaData(_bucketName), _redactor.MetaData(designDocument.Name), _redactor.SystemData(uri), _redactor.MetaData(json));
@@ -251,7 +251,7 @@ namespace Couchbase.Management.Views
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Views, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to drop design document {_bucketName}/{designDocName} - {uri}",
                     _redactor.MetaData(_bucketName), _redactor.MetaData(designDocName), _redactor.SystemData(uri));
@@ -309,7 +309,7 @@ namespace Couchbase.Management.Views
                 // GetDesignDocumentAsync counts its own errors.
                 if (publishing)
                 {
-                    _httpClientFactory.RecordError(StatsService.Views, exception.GetType());
+                    _httpClientFactory.RecordError(StatsService.Views, exception, options.TokenValue, readOnly: false);
                 }
 
                 tracker.SetError(exception);

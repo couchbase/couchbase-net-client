@@ -255,6 +255,7 @@ namespace Couchbase
             query.Timeout = options.TimeoutValue ?? Context.ClusterOptions.ViewTimeout;
             query.Serializer = options.SerializerValue;
             query.RetryStrategy = options.RetryStrategyValue ?? RetryStrategy;
+            query.ExpectedErrorType = options.ExpectedErrorValue;
             query.RequestSpan(options.RequestSpanValue);
 
             if (options.ViewOrderingValue == ViewOrdering.Decesending)
