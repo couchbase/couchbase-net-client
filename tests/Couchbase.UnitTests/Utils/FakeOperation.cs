@@ -140,7 +140,8 @@ namespace Couchbase.UnitTests.Utils
             return Task.CompletedTask;
         }
 
-        public BucketConfig ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector)
+        public BucketConfig ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector,
+            ConfigReceiptLog receiptLog, ConfigSource source)
         {
             throw new NotImplementedException();
         }

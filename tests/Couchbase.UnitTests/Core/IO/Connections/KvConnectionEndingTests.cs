@@ -239,7 +239,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Equal("write failed: bad frame", withContext.Reason);
         }
 
-        private (LogLevel Level, string Message)[] Lines() =>
+        private LogEntry[] Lines() =>
             _logger.Entries.Where(e => e.Level >= LogLevel.Information).ToArray();
 
         // A connection that dies between select bucket and OnReady was logged as connected, so it must log its end.

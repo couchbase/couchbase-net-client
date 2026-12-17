@@ -358,7 +358,7 @@ public class NetworkSelectorPickTests
         Assert.False(seedMatched);
     }
 
-    private static BucketConfig CreatePrivateLinkConfig(bool withManagerPorts)
+    private static ClusterConfig CreatePrivateLinkConfig(bool withManagerPorts)
     {
         var kvPorts = new[] { 11210, 11209, 11208 };
         return CreateConfig(kvPorts.Select((kvPort, i) => Node($"node-{i}.example.com",
@@ -448,7 +448,8 @@ public class NetworkSelectorPickTests
         var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
         selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10"))));
 
-        var config = CreateConfig(
+        // A newer revision: a config at the revision the selector has seen logs nothing.
+        var config = CreateConfig(2,
             Node("node-0.example.com", External("203.0.113.10")),
             Node("node-1.example.com"),
             Node("node-2.example.com"));
@@ -466,7 +467,7 @@ public class NetworkSelectorPickTests
         var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
         selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10"))));
 
-        Assert.Null(selector.Select(CreateConfig(Node("node-0.example.com"))));
+        Assert.Null(selector.Select(CreateConfig(2, Node("node-0.example.com"))));
         Assert.Equal(NetworkResolution.External, selector.Selected);
         Assert.Equal(1, logger.Count(LogLevel.Error));
     }
@@ -541,7 +542,7 @@ public class NetworkSelectorPickTests
             // The seed matches the external address of one config and nothing in the other, which has no
             // external address, so the first picks external and the second picks default.
             var selector = CreateSelector(NetworkResolution.Auto, "couchbase://203.0.113.10");
-            var configs = new BucketConfig[threadCount];
+            var configs = new ClusterConfig[threadCount];
             var results = new string?[threadCount];
             using var gate = new ManualResetEventSlim(false);
             var released = 0;
@@ -614,7 +615,8 @@ public class NetworkSelectorPickTests
             selector.SelectAgain(CreateConfig(Node("node-0.example.com", External("203.0.113.10")))));
         Assert.Equal(NetworkResolution.External, selector.Selected);
         var info = logger.Messages(LogLevel.Information).Last();
-        Assert.Contains("external again, in place of default", info);
+        Assert.Contains("Using the cluster's \"external\" addresses", info);
+        Assert.Contains("in place of \"default\"", info);
     }
 
     [Fact]
@@ -640,8 +642,8 @@ public class NetworkSelectorPickTests
         Assert.Equal(NetworkResolution.Default, selector.SelectAgain(CreateConfig(Node("node-9.example.com"))));
 
         Assert.Null(selector.Selected);
-        Assert.Equal(1, logger.Count(LogLevel.Warning));
-        Assert.Contains("none again, in place of external", logger.Messages(LogLevel.Information).Last());
+        var warning = Assert.Single(logger.Messages(LogLevel.Warning));
+        Assert.Contains("in place of \"external\"", warning);
     }
 
     [Fact]
@@ -762,6 +764,8 @@ public class NetworkSelectorPickTests
 
     #region Logs
 
+    // RFC 0087 "Network type selection": the selection is logged once, with the network, the setting, the reason
+    // and the networks in the config.
     [Fact]
     public void Select_PickIsLoggedOnce()
     {
@@ -772,28 +776,75 @@ public class NetworkSelectorPickTests
         selector.Select(CreateConfig(2, Node("node-0.example.com", External("203.0.113.10"))));
 
         var info = Assert.Single(logger.Messages(LogLevel.Information));
-        Assert.Contains("external", info);
-        Assert.Contains("auto", info);
+        Assert.Equal(
+            "Using the cluster's \"external\" addresses to connect (network=auto): a seed node matched one of them." +
+            "  Available: \"default\", \"external\"", info);
+    }
+
+    [Theory]
+    [InlineData(NetworkResolution.Auto, "couchbase://node-0.example.com", "default",
+        "a seed node matched one of them")]
+    [InlineData(NetworkResolution.Auto, "couchbase://lb.example.com", "external",
+        "no seed node matched any address, so using \"external\" as a node has addresses on it")]
+    [InlineData(NetworkResolution.External, "couchbase://node-0.example.com", "external",
+        "the network was set in the options")]
+    [InlineData(NetworkResolution.Default, "couchbase://203.0.113.10", "default",
+        "the network was set in the options")]
+    public void Select_PickLine_GivesTheReason(string requested, string connectionString, string picked,
+        string reason)
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(requested, connectionString, logger);
+
+        selector.Select(CreateConfig(Node("node-0.example.com", External("203.0.113.10"))));
+
+        var info = Assert.Single(logger.Messages(LogLevel.Information));
+        Assert.StartsWith($"Using the cluster's \"{picked}\" addresses to connect (network={requested}): {reason}.",
+            info);
     }
 
     [Fact]
-    public void Select_MissingRequestedNetwork_WarnsOncePerVersion()
+    public void Select_PickLine_NoSeedMatchAndNoAlternate_UsesTheDefault()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.Auto, "couchbase://lb.example.com", logger);
+
+        selector.Select(CreateConfig(Node("node-0.example.com")));
+
+        Assert.Equal(
+            "Using the cluster's \"default\" addresses to connect (network=auto): no seed node matched any address, " +
+            "so using the default.  Available: \"default\"", Assert.Single(logger.Messages(LogLevel.Information)));
+    }
+
+    [Fact]
+    public void Available_ListsDefaultThenEachNetworkOnce()
+    {
+        var config = CreateConfig(
+            Node("node-0.example.com", External("203.0.113.10")),
+            Node("node-1.example.com", External("203.0.113.11")),
+            Node("node-2.example.com", (Custom, Alternate("198.51.100.12"))));
+
+        Assert.Equal($"\"default\", \"external\", \"{Custom}\"", NetworkSelector.Available(config));
+    }
+
+    // RFC 0087: a network name that is not in the config is one WARN line, and not one for each config.
+    [Fact]
+    public void Select_MissingRequestedNetwork_WarnsOnce()
     {
         var logger = new CountingLogger();
         var selector = CreateSelector(Custom, "couchbase://node-0.example.com", logger);
 
-        for (var i = 0; i < 3; i++)
+        for (ulong rev = 1; rev <= 3; rev++)
         {
-            selector.Select(CreateConfig(5, Node("node-0.example.com")));
+            selector.Select(CreateConfig(rev, Node("node-0.example.com", External("203.0.113.10"))));
         }
 
-        Assert.Equal(1, logger.Count(LogLevel.Warning));
-
-        selector.Select(CreateConfig(4, Node("node-0.example.com")));
-        Assert.Equal(1, logger.Count(LogLevel.Warning));
-
-        selector.Select(CreateConfig(6, Node("node-0.example.com")));
-        Assert.Equal(2, logger.Count(LogLevel.Warning));
+        var warning = Assert.Single(logger.Messages(LogLevel.Warning));
+        Assert.Equal(
+            $"Using the cluster's \"default\" addresses to connect (network={Custom}): no addresses named " +
+            $"\"{Custom}\" are in the config, so using the default until a config has them." +
+            "  Available: \"default\", \"external\"", warning);
+        Assert.Empty(logger.Messages(LogLevel.Information));
     }
 
     [Fact]
@@ -814,25 +865,101 @@ public class NetworkSelectorPickTests
         Assert.Equal(2, logger.Count(LogLevel.Error));
     }
 
+    // NCBC-4459: a node can lack the address for many revisions, as during a rebalance, so the error is logged when
+    // the set of such nodes changes and not on each revision.
     [Fact]
-    public void Select_NodesWithoutAddress_LogsErrorOncePerVersion()
+    public void Select_NodesWithoutAddress_LogsErrorWhenTheSetChanges()
     {
         var logger = new CountingLogger();
         var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        var withExternal = Node("node-0.example.com", External("203.0.113.10"));
 
-        for (var i = 0; i < 3; i++)
+        for (ulong rev = 5; rev <= 7; rev++)
         {
-            selector.Select(CreateConfig(5,
-                Node("node-0.example.com", External("203.0.113.10")),
-                Node("node-1.example.com")));
+            selector.Select(CreateConfig(rev, withExternal, Node("node-1.example.com")));
         }
 
         Assert.Equal(1, logger.Count(LogLevel.Error));
 
-        selector.Select(CreateConfig(6,
-            Node("node-0.example.com", External("203.0.113.10")),
-            Node("node-1.example.com")));
+        selector.Select(CreateConfig(8, withExternal, Node("node-1.example.com"), Node("node-2.example.com")));
         Assert.Equal(2, logger.Count(LogLevel.Error));
+
+        // All nodes have the address, then one lacks it again: that is a change.
+        selector.Select(CreateConfig(9, withExternal));
+        selector.Select(CreateConfig(10, withExternal, Node("node-1.example.com")));
+        Assert.Equal(3, logger.Count(LogLevel.Error));
+    }
+
+    // NCBC-4459: the parse runs before the SDK drops an older config, so an older config also reaches the selector.
+    // An older and a newer config with other sets, arriving in turn, must not log the error each time.
+    [Fact]
+    public void Select_NodesWithoutAddress_OlderConfigWithAnotherSet_LogsNothing()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        var withExternal = Node("node-0.example.com", External("203.0.113.10"));
+        var setA = new[] { withExternal, Node("node-1.example.com") };
+        var setB = new[] { withExternal, Node("node-1.example.com"), Node("node-2.example.com") };
+
+        selector.Select(CreateConfig(10, setA));
+        selector.Select(CreateConfig(12, setB));
+        Assert.Equal(2, logger.Count(LogLevel.Error));
+
+        selector.Select(CreateConfig(11, setA));
+        selector.Select(CreateConfig(12, setB));
+        selector.Select(CreateConfig(11, setA));
+
+        Assert.Equal(2, logger.Count(LogLevel.Error));
+    }
+
+    // An older config that the selector would ignore is dropped by the SDK anyway, so it logs nothing.
+    [Fact]
+    public void Select_IgnoredConfigOlderThanTheNewest_LogsNothing()
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        selector.Select(CreateConfig(10, Node("node-0.example.com", External("203.0.113.10"))));
+
+        Assert.Null(selector.Select(CreateConfig(8, Node("node-0.example.com"))));
+
+        Assert.Equal(0, logger.Count(LogLevel.Error));
+    }
+
+    // NCBC-4459: revisions of the cluster config and of a bucket config cannot be compared, so a higher revision
+    // logged for one config must not hide the error of another.
+    [Theory]
+    [InlineData("travel-sample")]
+    [InlineData("CLUSTER")]
+    public void Select_IgnoredConfig_IsLoggedForTheClusterAndForTheBucket(string bucketName)
+    {
+        var logger = new CountingLogger();
+        var selector = CreateSelector(NetworkResolution.External, "couchbase://node-0.example.com", logger);
+        selector.Select(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
+
+        Assert.Null(selector.Select(CreateConfig(100, Node("node-0.example.com"))));
+        Assert.Null(selector.Select(CreateBucketConfig(bucketName, 80, Node("node-0.example.com"))));
+
+        Assert.Equal(2, logger.Count(LogLevel.Error));
+    }
+
+    [Fact]
+    public void Select_ErrorLines_NameTheConfigAndTheRevision()
+    {
+        var logger = new CountingLogger();
+        var selector = new NetworkSelector(
+            new ClusterOptions { NetworkResolution = NetworkResolution.External },
+            logger, new Redactor(RedactionLevel.Full));
+        selector.Select(CreateConfig(1, Node("node-0.example.com", External("203.0.113.10"))));
+
+        selector.Select(CreateBucketConfig("travel-sample", 5,
+            Node("node-0.example.com", External("203.0.113.10")), Node("node-1.example.com")));
+        selector.Select(CreateBucketConfig("travel-sample", 6, Node("node-0.example.com")));
+        selector.Select(CreateConfig(7, Node("node-0.example.com")));
+
+        Assert.Collection(logger.Messages(LogLevel.Error),
+            m => Assert.Contains("in the config for bucket [<md>travel-sample</md>] at revision 0.5.", m),
+            m => Assert.StartsWith("No node in the config for bucket [<md>travel-sample</md>] at revision 0.6 has", m),
+            m => Assert.StartsWith("No node in the cluster-level config at revision 0.7 has", m));
     }
 
     [Fact]
@@ -860,11 +987,18 @@ public class NetworkSelectorPickTests
     private static IReadOnlyList<NetworkSeed> Seeds(string connectionString, bool tls = false) =>
         NetworkSeed.FromConnectionString(ConnectionString.Parse(connectionString), tls);
 
-    private static BucketConfig CreateConfig(params NodesExt[] nodes) => CreateConfig(1, nodes);
+    private static ClusterConfig CreateConfig(params NodesExt[] nodes) => CreateConfig(1, nodes);
 
-    private static BucketConfig CreateConfig(ulong rev, params NodesExt[] nodes)
+    private static ClusterConfig CreateConfig(ulong rev, params NodesExt[] nodes)
     {
-        var config = new BucketConfig { Rev = rev, NodesExt = nodes.ToList() };
+        var config = new ClusterConfig { Rev = rev, NodesExt = nodes.ToList() };
+        config.OnDeserialized();
+        return config;
+    }
+
+    private static BucketConfig CreateBucketConfig(string name, ulong rev, params NodesExt[] nodes)
+    {
+        var config = new BucketConfig { Name = name, Rev = rev, NodesExt = nodes.ToList() };
         config.OnDeserialized();
         return config;
     }

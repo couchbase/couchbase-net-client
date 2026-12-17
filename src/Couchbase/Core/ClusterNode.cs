@@ -387,19 +387,35 @@ namespace Couchbase.Core
         /// <inheritdoc />
         public Task<ClusterConfig> GetClusterConfig(ConfigVersion? latestVersionOnClient = default,
             TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
-            FetchConfigAsync(new ClusterConfigOperation { NetworkSelector = _context.NetworkSelector },
+            FetchConfigAsync(
+                new ClusterConfigOperation
+                {
+                    NetworkSelector = _context.NetworkSelector,
+                    ReceiptLog = _context.ConfigReceiptLog
+                },
                 latestVersionOnClient, timeout, cancellationToken);
 
         /// <inheritdoc />
         public Task<ClusterConfig> GetClusterConfigAndPickNetwork(CancellationToken cancellationToken) =>
             FetchConfigAsync(
-                new ClusterConfigOperation { NetworkSelector = _context.NetworkSelector, PickNetworkAgain = true },
+                new ClusterConfigOperation
+                {
+                    NetworkSelector = _context.NetworkSelector,
+                    ReceiptLog = _context.ConfigReceiptLog,
+                    PickNetworkAgain = true
+                },
                 latestVersionOnClient: null, timeout: null, cancellationToken);
 
         /// <inheritdoc />
         public Task<BucketConfig> GetBucketConfig(ConfigVersion? latestVersionOnClient = default,
             TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
-            FetchConfigAsync(new BucketConfigOperation { NetworkSelector = _context.NetworkSelector },
+            FetchConfigAsync(
+                new BucketConfigOperation
+                {
+                    NetworkSelector = _context.NetworkSelector,
+                    ReceiptLog = _context.ConfigReceiptLog,
+                    ConfigBucketName = FixedBucketName
+                },
                 latestVersionOnClient, timeout, cancellationToken);
 
         private async Task<TConfig> FetchConfigAsync<TConfig>(ConfigOperation<TConfig> configOp,
@@ -465,11 +481,13 @@ namespace Couchbase.Core
             BucketConfig config;
             try
             {
-                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector);
+                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector,
+                    _context.ConfigReceiptLog, new ConfigSource(EndPoint, ConfigSourceKind.NotMyVBucket));
             }
             catch (Exception e)
             {
-                if (_logger.IsEnabled(LogLevel.Warning))
+                // The config log gave the WARN with the body, so this only adds the op at DEBUG.
+                if (_logger.IsEnabled(LogLevel.Debug))
                 {
                     LogNotMyVBucketConfigUnreadable(e, op.OpCode, _redactor.SystemData(EndPoint), op.Opaque);
                 }
@@ -1110,7 +1128,7 @@ namespace Couchbase.Core
         [LoggerMessage(305, LogLevel.Warning, "Failed to refill connection pool after JWT re-authentication on {endpoint}. The scale controller will retry.")]
         private partial void LogPoolRefillAfterReauthFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);
 
-        [LoggerMessage(106, LogLevel.Warning, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
+        [LoggerMessage(106, LogLevel.Debug, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
         private partial void LogNotMyVBucketConfigUnreadable(Exception ex, OpCode opCode, Redacted<HostEndpointWithPort> endpoint, uint opaque);
 
         [LoggerMessage(500, LogLevel.Debug, "The first connect to {endpoint} failed. The node keeps trying in the background.")]
