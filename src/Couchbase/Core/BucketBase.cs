@@ -230,11 +230,7 @@ namespace Couchbase.Core
             try
             {
                 await WaitUntilReadyEvaluator.PollAsync(Context, options, Name,
-                    () =>
-                    {
-                        var config = CurrentConfig;
-                        return (config, WaitUntilReadyEvaluator.HasCouchApi(config));
-                    },
+                    () => CurrentConfig,
                     _ => new ValueTask<bool>(WaitUntilReadyEvaluator.HasTopology(CurrentConfig, Nodes)),
                     state => _clusterState = state,
                     _logger, token).ConfigureAwait(false);
