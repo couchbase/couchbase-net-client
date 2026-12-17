@@ -42,7 +42,8 @@ public static class QueryHelper
         {
             result.Initiated = Timestamp.FromDateTime(DateTime.UtcNow);
             var sw = Stopwatch.StartNew();
-            _ = cluster != null
+            // We dispose the result, as an unread result keeps its HTTP connection out of the pool until garbage collection.
+            using var unread = cluster != null
                 ? await cluster.QueryAsync<dynamic>(statement, options).ConfigureAwait(false)
                 : await scope.QueryAsync<dynamic>(statement, options).ConfigureAwait(false);
             sw.Stop();
