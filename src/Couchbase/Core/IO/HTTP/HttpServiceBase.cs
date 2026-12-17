@@ -33,6 +33,12 @@ namespace Couchbase.Core.IO.HTTP
         protected ICouchbaseHttpClientFactory HttpClientFactory { get; set; }
 
         /// <summary>
+        /// Counts the errors that arrive while the application reads the rows. Null when the periodic stats are
+        /// disabled, so that a result does not wrap its rows for nothing.
+        /// </summary>
+        protected ICouchbaseHttpClientFactory? RowErrorStats => HttpClientFactory.CountsErrors ? HttpClientFactory : null;
+
+        /// <summary>
         /// Gets or sets the last activity.
         /// </summary>
         public DateTime? LastActivity { get; private set; }

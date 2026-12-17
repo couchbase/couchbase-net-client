@@ -30,6 +30,8 @@ namespace Couchbase.UnitTests.Helpers
         void ICouchbaseHttpClientFactory.RecordError(StatsService service, Type errorType) =>
             PeriodicStats?.RecordError(service, errorType);
 
+        bool ICouchbaseHttpClientFactory.CountsErrors => PeriodicStats is not null;
+
         public HttpCompletionOption DefaultCompletionOption { get; set; } = HttpCompletionOption.ResponseContentRead;
         public HttpMessageHandler Handler { get; }
         Couchbase.Core.SdkInstanceId ICouchbaseHttpClientFactory.InstanceId { get; } = new();

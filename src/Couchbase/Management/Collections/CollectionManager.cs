@@ -255,7 +255,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -388,7 +388,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -489,7 +489,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -550,7 +550,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 _logger.LogError(exception, "Failed to drop collection {ScopeName}/{Name} - {Uri}",
                     spec.ScopeName,
                     spec.Name, _redactor.SystemData(uri));
@@ -639,7 +639,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -741,7 +741,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -860,7 +860,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,

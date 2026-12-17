@@ -92,6 +92,9 @@ namespace Couchbase.Core.IO.HTTP
         public void RecordError(StatsService service, Type errorType) =>
             _context.PeriodicStats?.RecordError(service, errorType);
 
+        /// <inheritdoc />
+        public bool CountsErrors => _context.PeriodicStats is not null;
+
         private HttpClient CreateClient(StatsService? service)
         {
             var authenticator = _context.ClusterOptions.GetEffectiveAuthenticator();

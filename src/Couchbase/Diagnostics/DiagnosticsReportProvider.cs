@@ -130,7 +130,7 @@ namespace Couchbase.Diagnostics
                                 catch (Exception e)
                                 {
                                     // The ping does not go through the RetryOrchestrator, which counts the other errors.
-                                    context.PeriodicStats?.RecordError(StatsService.Kv, PingErrorType(e, token));
+                                    context.PeriodicStats?.RecordError(StatsService.Kv, RequestErrors.TypeOf(e, token, readOnly: true));
                                     throw;
                                 }
                                 finally
@@ -157,7 +157,8 @@ namespace Couchbase.Diagnostics
                         {
                             pingTasks.Add(RecordLatencyAsync(endPointDiagnostics,
 #pragma warning disable CS0618 // Type or member is obsolete
-                                () => bucket.ViewQueryAsync<object, object>("p", "p"), token));
+                                () => bucket.ViewQueryAsync<object, object>("p", "p",
+                                    new ViewOptions { ExpectedErrorValue = typeof(ViewNotFoundException) }), token));
 #pragma warning restore CS0618 // Type or member is obsolete
                         }
 
@@ -336,17 +337,10 @@ namespace Couchbase.Diagnostics
             }
             catch (Exception e) when (service is not null)
             {
-                httpClientFactory.RecordError(service.Value, PingErrorType(e, token));
+                httpClientFactory.RecordError(service.Value, e, token, readOnly: true);
                 throw;
             }
         }
-
-        // RFC 0087: the error the stats count for a failed ping. A cancel that the caller did not ask for is the
-        // timeout of the service, and a ping changes nothing, so it is unambiguous.
-        private static Type PingErrorType(Exception error, CancellationToken callerToken) =>
-            error is OperationCanceledException && !callerToken.IsCancellationRequested
-                ? typeof(UnambiguousTimeoutException)
-                : error.GetType();
 
         internal static EndpointDiagnostics CreateEndpointHealth(string? bucketName, DateTime createdAt, IConnection connection, bool ping)
         {

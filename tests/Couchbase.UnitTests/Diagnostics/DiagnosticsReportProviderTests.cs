@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -7,14 +8,23 @@ using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.PeriodicStats;
+using Couchbase.Core.Diagnostics.Tracing;
+using Couchbase.Core.Exceptions;
+using Couchbase.Core.Exceptions.View;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.HTTP;
 using Couchbase.Core.IO.Operations;
+using Couchbase.Core.Logging;
+using Couchbase.Core.Retry;
+using Couchbase.Core.Sharding;
 using Couchbase.Diagnostics;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Couchbase.Utils;
+using Couchbase.Views;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
@@ -235,6 +245,43 @@ namespace Couchbase.UnitTests.Diagnostics
             Assert.Equal(ServiceState.Error, Assert.Single(report.Services["kv"]).State);
             Assert.Equal(expected, Errors(context.PeriodicStats, StatsService.Kv));
         }
+
+#pragma warning disable CS0618 // The view service is deprecated, but it is still pinged.
+        // The ping asks for a view that does not exist, so "not found" is the answer of a healthy node.
+        [Theory]
+        [InlineData(true, ServiceState.Ok, "")]
+        [InlineData(false, ServiceState.Error, "InvalidArgument=1")]
+        public async Task CreatePingReportAsync_ViewPing_CountsOnlyARealError(bool notFound, ServiceState state, string expected)
+        {
+            var viewClient = new Mock<IViewClient>();
+            viewClient.Setup(c => c.ExecuteAsync<object, object>(It.IsAny<IViewQuery>()))
+                .ThrowsAsync(notFound ? new ViewNotFoundException("x") : new InvalidArgumentException("x"));
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.AddClusterService<TimeProvider>(new FakeTimeProvider());
+            options.AddClusterService(viewClient.Object);
+            using var context = new ClusterContext(null, options);
+            var bucket = new CouchbaseBucket("default", context, Mock.Of<IScopeFactory>(),
+                context.ServiceProvider.GetRequiredService<IRetryOrchestrator>(), Mock.Of<IVBucketKeyMapperFactory>(),
+                NullLogger<CouchbaseBucket>.Instance, new Redactor(RedactionLevel.None), NoopRequestTracer.Instance,
+                Mock.Of<IOperationConfigurator>(), new BestEffortRetryStrategy(), new BucketConfig(),
+                context.ServiceProvider.GetRequiredService<IConfigRefresherFactory>());
+            var node = new Mock<IClusterNode>();
+            node.SetupGet(n => n.HasViews).Returns(true);
+            node.SetupGet(n => n.Owner).Returns(bucket);
+            node.SetupGet(n => n.KeyEndPoints).Returns(new ReadOnlyObservableCollection<HostEndpointWithPort>(
+                new ObservableCollection<HostEndpointWithPort>()));
+            node.SetupGet(n => n.EndPoint).Returns(new HostEndpointWithPort("node1", 11210));
+            node.SetupGet(n => n.ViewsUri).Returns(new Uri("http://node1:8092"));
+            bucket.Nodes.Add(node.Object);
+            context.RegisterBucket(bucket);
+
+            var report = await DiagnosticsReportProvider.CreatePingReportAsync(context, null, null,
+                new PingOptions { ServiceTypesValue = new[] { ServiceType.Views } }).WaitAsync(Backstop);
+
+            Assert.Equal(state, Assert.Single(report.Services["view"]).State);
+            Assert.Equal(expected, Errors(context.PeriodicStats, StatsService.Views));
+        }
+#pragma warning restore CS0618
 
         private static Task PingQuery(MockHttpClientFactory factory, TimeSpan timeout, CancellationToken token = default) =>
             DiagnosticsReportProvider.PingHttpServiceAsync(factory, new Uri("http://node1:8093/admin/ping"), timeout,

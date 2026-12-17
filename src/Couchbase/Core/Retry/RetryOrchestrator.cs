@@ -184,6 +184,7 @@ namespace Couchbase.Core.Retry
 
                 // RFC 0087: a request that fails is one error.
                 if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
+                    && outcomeErrorType != (request as RequestBase)?.ExpectedErrorType
                     && ServiceOf(request) is { } service)
                 {
                     stats.RecordError(service, outcomeErrorType);

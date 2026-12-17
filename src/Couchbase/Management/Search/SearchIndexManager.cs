@@ -149,7 +149,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to allow querying for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -189,7 +189,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to disallow querying for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -229,7 +229,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to drop index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -269,7 +269,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to freeze index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -328,7 +328,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: true);
                 var operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Search,
@@ -379,7 +379,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: true);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to get index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -423,7 +423,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: true);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to get index document count with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -463,7 +463,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to pause ingest for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -503,7 +503,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to resume ingest for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -543,7 +543,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to unfreeze index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -587,7 +587,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Search, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to upsert index with name {indexDefinition.Name} - {baseUri}",
                     _redactor.MetaData(indexDefinition.Name), _redactor.SystemData(baseUri));

@@ -90,7 +90,7 @@ namespace Couchbase.Analytics
                 }
                 else
                 {
-                    result.Stats = HttpClientFactory;
+                    result.Stats = RowErrorStats;
                 }
             }
             else if (request is null)

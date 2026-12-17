@@ -35,6 +35,10 @@ namespace Couchbase.Views
         internal DesignDocumentNamespace @NamespaceValue { get; set; } = DesignDocumentNamespace.Production;
         internal ITypeSerializer? SerializerValue { get; set; }
         internal IRetryStrategy? RetryStrategyValue { get; set; }
+
+        /// <inheritdoc cref="Couchbase.Core.Retry.RequestBase.ExpectedErrorType"/>
+        internal Type? ExpectedErrorValue { get; set; }
+
         internal IRequestSpan? RequestSpanValue { get; private set; }
 
         /// <summary>

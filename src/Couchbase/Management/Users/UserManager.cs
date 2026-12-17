@@ -150,7 +150,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -215,7 +215,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -277,7 +277,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(AppTelemetryServiceType.Management, exception, options.TimeoutValue, operationElapsed, mgmtNode.NodesAdapter.CanonicalHostname, mgmtNode.NodesAdapter.AlternateHostname, mgmtNode.NodeUuid);
                 tracker.SetError(exception);
@@ -338,7 +338,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -415,7 +415,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -483,7 +483,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -560,7 +560,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -629,7 +629,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -693,7 +693,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,
@@ -761,7 +761,7 @@ namespace Couchbase.Management.Users
             }
             catch (Exception exception)
             {
-                _httpClientFactory.RecordError(StatsService.Management, exception.GetType());
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Management,

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.HTTP;
@@ -44,6 +45,10 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             return next.IsCompletedSuccessfully ? new ValueTask<bool>(Read(next.Result)) : Await(next);
         }
 
+#if NET6_0_OR_GREATER
+        // A read waits for the network once for each buffer of rows, so reuse the state machine.
+        [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+#endif
         private async ValueTask<bool> Await(ValueTask<bool> next)
         {
             try

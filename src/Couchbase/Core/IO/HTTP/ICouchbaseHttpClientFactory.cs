@@ -39,6 +39,11 @@ namespace Couchbase.Core.IO.HTTP
         void RecordError(StatsService service, Type errorType);
 
         /// <summary>
+        /// False when the periodic stats are disabled, so <see cref="RecordError"/> does nothing.
+        /// </summary>
+        bool CountsErrors { get; }
+
+        /// <summary>
         /// The SDK instance, for the connection ID header (RFC 0087).
         /// </summary>
         SdkInstanceId InstanceId { get; }
