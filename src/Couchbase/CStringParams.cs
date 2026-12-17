@@ -48,6 +48,15 @@ namespace Couchbase
         [InterfaceStability(Level.Volatile)]
         public const string AppTelemetryPingTimeout = "app_telemetry_ping_timeout";
 
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsMode = "periodic_stats_mode";
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsInterval = "periodic_stats_interval";
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsSubWindows = "periodic_stats_sub_windows";
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsSampleEvery = "periodic_stats_sample_every";
+
         [InterfaceStability(Level.Uncommitted)]
         public const string RandomSeedNodes = "random_seed_nodes";
     }

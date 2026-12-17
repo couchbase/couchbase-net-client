@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Core.IO.HTTP;
 using Couchbase.Core.Retry;
 using Couchbase.Utils;
 
@@ -130,6 +131,11 @@ namespace Couchbase.Views
         public RetryReason RetryReason { get; protected set; } = RetryReason.NoRetry;
 
         public Exception? NoRetryException { get; set; }
+
+        /// <summary>
+        /// Counts an error that arrives while the application reads the rows (RFC 0087), or null to count none.
+        /// </summary>
+        internal ICouchbaseHttpClientFactory? Stats { get; set; }
 
         /// <summary>
         /// Initializes the reader, and reads all attributes until result rows are encountered.

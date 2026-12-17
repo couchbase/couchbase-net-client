@@ -1,4 +1,5 @@
 #nullable enable
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -37,6 +38,9 @@ namespace Couchbase.Search
     /// <seealso cref="ISearchClient" />
     internal sealed class SearchClient : HttpServiceBase, ISearchClient
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Search;
+
         internal const string SearchRequiresUnreferencedMembersWarning =
             "Couchbase FTS might require types that cannot be statically analyzed. Make sure all required types are preserved.";
         internal const string SearchRequiresDynamicCodeWarning =

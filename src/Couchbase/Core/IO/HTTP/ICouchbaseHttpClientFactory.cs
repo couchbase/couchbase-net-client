@@ -1,6 +1,7 @@
 using System;
 using System.Net.Http;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 
 #nullable enable
 
@@ -23,6 +24,24 @@ namespace Couchbase.Core.IO.HTTP
         /// It is safe to dispose this after every use. It reuses the inner HttpMessageHandler.
         /// </remarks>
         HttpClient Create();
+
+        /// <summary>
+        /// Creates a client whose requests count in the periodic stats of <paramref name="service"/> (RFC 0087): the
+        /// service that receives them. Use <see cref="Create()"/> for config and other housekeeping requests, which
+        /// the stats do not count.
+        /// </summary>
+        HttpClient Create(StatsService service);
+
+        /// <summary>
+        /// Counts a failed request in the periodic stats of <paramref name="service"/> (RFC 0087). Only for a request
+        /// that does not go through the retry orchestrator, which counts its own.
+        /// </summary>
+        void RecordError(StatsService service, Type errorType);
+
+        /// <summary>
+        /// False when the periodic stats are disabled, so <see cref="RecordError"/> does nothing.
+        /// </summary>
+        bool CountsErrors { get; }
 
         /// <summary>
         /// The SDK instance, for the connection ID header (RFC 0087).

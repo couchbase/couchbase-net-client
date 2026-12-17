@@ -120,6 +120,8 @@ namespace Couchbase.Core.IO
             var response = MemoryPool<byte>.Shared.RentAndSlice(24);
             var responseSpan = response.Memory.Span;
 
+            // Pooled memory can hold old bytes, which would be read as the lengths in the header.
+            responseSpan.Clear();
             ByteConverter.FromUInt32(opaque, responseSpan.Slice(HeaderOffsets.Opaque));
             ByteConverter.FromInt16((short)status, responseSpan.Slice(HeaderOffsets.Status));
 

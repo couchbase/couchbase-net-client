@@ -27,6 +27,7 @@ using Couchbase.Core.Retry;
 using Couchbase.Client.Transactions.Config;
 using Couchbase.Core.Diagnostics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.IO.Authentication.Authenticators;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -185,6 +186,22 @@ namespace Couchbase
                     if (ConnectionStringValue.TryGetParameter(CStringParams.AppTelemetryPingTimeout, out TimeSpan appTelemetryPingTimeout))
                     {
                         AppTelemetry.PingTimeout = appTelemetryPingTimeout;
+                    }
+                    if (ConnectionStringValue.TryGetParameter(CStringParams.PeriodicStatsMode, out string periodicStatsMode))
+                    {
+                        PeriodicStats.Mode = PeriodicStatsOptions.ParseMode(periodicStatsMode);
+                    }
+                    if (ConnectionStringValue.TryGetParameter(CStringParams.PeriodicStatsInterval, out TimeSpan periodicStatsInterval))
+                    {
+                        PeriodicStats.Interval = periodicStatsInterval;
+                    }
+                    if (ConnectionStringValue.TryGetParameter(CStringParams.PeriodicStatsSubWindows, out int periodicStatsSubWindows))
+                    {
+                        PeriodicStats.SubWindows = periodicStatsSubWindows;
+                    }
+                    if (ConnectionStringValue.TryGetParameter(CStringParams.PeriodicStatsSampleEvery, out int periodicStatsSampleEvery))
+                    {
+                        PeriodicStats.SampleEvery = periodicStatsSampleEvery;
                     }
                     if (ConnectionStringValue.TryGetParameter(CStringParams.PreferredServerGroup, out string serverGroup))
                     {
@@ -1157,6 +1174,10 @@ namespace Couchbase
 
         public AppTelemetryOptions AppTelemetry { get; set; } = new();
 
+        /// <inheritdoc cref="PeriodicStatsOptions"/>
+        [InterfaceStability(Level.Volatile)]
+        public PeriodicStatsOptions PeriodicStats { get; set; } = new();
+
         /// <summary>
         /// Provides a default implementation of <see cref="ClusterOptions"/>.
         /// </summary>
@@ -1325,6 +1346,11 @@ namespace Couchbase
             if (!_services.ContainsKey(typeof(Couchbase.Core.SdkInstanceId)))
             {
                 this.AddClusterService(new Couchbase.Core.SdkInstanceId());
+            }
+
+            if (!_services.ContainsKey(typeof(PeriodicStatsSource)))
+            {
+                this.AddClusterService(new PeriodicStatsSource());
             }
 
 #region Tracing & Metrics

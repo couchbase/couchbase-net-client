@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
@@ -8,6 +9,7 @@ using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO;
 using Couchbase.Core.IO.Connections;
@@ -264,12 +266,14 @@ namespace Couchbase.UnitTests.Core
 
         public void Dispose() => _cleanup?.Invoke();
 
-        // An operation that App Telemetry does not record, such as a NOOP, is not timed, so it reads no clock.
+        // An operation that App Telemetry does not record, such as a NOOP, is not timed when the periodic stats are
+        // disabled, so it reads no clock.
         [Fact]
         public async Task SendAsync_OperationAppTelemetryDoesNotRecord_IsNotTimed()
         {
             var clock = new FakeTimeProvider();
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.PeriodicStats.Mode = PeriodicStatsMode.Disabled;
             options.AddClusterService<TimeProvider>(clock);
             using var context = new ClusterContext(null, options);
 
@@ -292,6 +296,87 @@ namespace Couchbase.UnitTests.Core
 
             Assert.Equal(ResponseStatus.Success, await send.WaitAsync(Deadline));
             Assert.Null(op.DispatchLatency);
+        }
+
+        // RFC 0087 periodic stats: every attempt is timed and counted, except connection and config housekeeping.
+        [Fact]
+        public async Task SendAsync_WithPeriodicStats_TimesAndCountsANoop()
+        {
+            var (context, clock) = CreateStatsContext();
+            using var _ = context;
+            var collector = context.PeriodicStats;
+            collector.Collect();
+
+            var op = await SendAndCompleteAsync(context, clock, new Noop());
+
+            Assert.Equal(TimeSpan.FromMilliseconds(50), op.DispatchLatency);
+            var kv = collector.Collect().Services.Single(s => s.Service == StatsService.Kv);
+            Assert.Equal(1, kv.Attempts.Count);
+            Assert.Equal(50_000, kv.Attempts.Max);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SendAsync_WithPeriodicStats_DoesNotCountAConfigFetch(bool bucketConfig)
+        {
+            var (context, clock) = CreateStatsContext();
+            using var _ = context;
+            var collector = context.PeriodicStats;
+            collector.Collect();
+
+            await SendAndCompleteAsync(context, clock,
+                bucketConfig ? (OperationBase)new BucketConfigOperation() : new ClusterConfigOperation());
+
+            Assert.Equal(0, collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Attempts.Count);
+        }
+
+        [Fact]
+        public async Task SendAsync_WithPeriodicStatsSampling_CountsButDoesNotTimeTheOthers()
+        {
+            var (context, clock) = CreateStatsContext(sampleEvery: 1000);
+            using var _ = context;
+            var collector = context.PeriodicStats;
+            collector.Collect();
+
+            // The sample count is per thread, so the first of two may be timed, but not both. A get is timed for App
+            // Telemetry, so it has a latency, but the stats leave it out when they do not sample it.
+            await SendAndCompleteAsync(context, clock, new Get<object> { Key = "a" });
+            await SendAndCompleteAsync(context, clock, new Get<object> { Key = "b" });
+
+            var kv = collector.Collect().Services.Single(s => s.Service == StatsService.Kv);
+            Assert.Equal(2, kv.Attempts.Count);
+            Assert.InRange(kv.Attempts.Recorded, 0, 1);
+        }
+
+        private static (ClusterContext Context, FakeTimeProvider Clock) CreateStatsContext(int sampleEvery = 1)
+        {
+            var clock = new FakeTimeProvider();
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            options.PeriodicStats.SampleEvery = sampleEvery;
+            options.AddClusterService<TimeProvider>(clock);
+            return (new ClusterContext(null, options), clock);
+        }
+
+        private async Task<T> SendAndCompleteAsync<T>(ClusterContext context, FakeTimeProvider clock, T op)
+            where T : OperationBase
+        {
+            var connection = new Mock<IConnection>();
+            connection.SetupGet(c => c.ServerFeatures).Returns(ServerFeatureSet.Empty);
+            MarkDispatchedOnWrite(connection);
+            var pool = new Mock<IConnectionPool>();
+            pool.Setup(p => p.SendAsync(It.IsAny<IOperation>(), It.IsAny<CancellationToken>()))
+                .Returns((IOperation o, CancellationToken ct) => o.SendAsync(connection.Object, ct));
+            using var clusterNode = CreateClusterNode(context, pool.Object, host: TestNode);
+
+            op.OperationBuilderPool = new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy());
+            var send = clusterNode.SendAsync(op);
+
+            clock.Advance(TimeSpan.FromMilliseconds(50));
+            new AsyncState(op).Complete(AsyncState.BuildErrorResponse(op.Opaque, ResponseStatus.Success));
+
+            Assert.Equal(ResponseStatus.Success, await send.WaitAsync(Deadline));
+            return op;
         }
 
         // As MultiplexingConnection does, after any wait for capacity and immediately before the write.

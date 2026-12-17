@@ -9,6 +9,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Authentication;
 using Couchbase.Core.IO.Authentication.Authenticators;
@@ -82,7 +83,19 @@ namespace Couchbase.Core.IO.HTTP
         public SdkInstanceId InstanceId => _context.InstanceId;
 
         /// <inheritdoc />
-        public HttpClient Create()
+        public HttpClient Create() => CreateClient(null);
+
+        /// <inheritdoc />
+        public HttpClient Create(StatsService service) => CreateClient(service);
+
+        /// <inheritdoc />
+        public void RecordError(StatsService service, Type errorType) =>
+            _context.PeriodicStats?.RecordError(service, errorType);
+
+        /// <inheritdoc />
+        public bool CountsErrors => _context.PeriodicStats is not null;
+
+        private HttpClient CreateClient(StatsService? service)
         {
             var authenticator = _context.ClusterOptions.GetEffectiveAuthenticator();
 
@@ -92,13 +105,11 @@ namespace Couchbase.Core.IO.HTTP
                 RecreateHandler(authenticator);
             }
 
-            var httpClient = new HttpClient(_sharedHandler, false)
-            {
-                DefaultRequestHeaders =
-                {
-                    ExpectContinue = _context.ClusterOptions.EnableExpect100Continue
-                }
-            };
+            var shared = _sharedHandler;
+            var httpClient = service is { } counted && _context.PeriodicStats is { } stats
+                ? new HttpClient(new PeriodicStatsHttpHandler(shared, stats, counted), true)
+                : new HttpClient(shared, false);
+            httpClient.DefaultRequestHeaders.ExpectContinue = _context.ClusterOptions.EnableExpect100Continue;
 
 #if NET5_0_OR_GREATER
             //experimental support for HTTP V.2

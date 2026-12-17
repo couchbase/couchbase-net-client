@@ -11,6 +11,7 @@ using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
@@ -37,6 +38,7 @@ namespace Couchbase.Core
         private readonly Guid _id = Guid.NewGuid();
         private readonly ClusterContext _context;
         private readonly TimeProvider _timeProvider;
+        private readonly PeriodicStatsCollector _periodicStats;
         private readonly ILogger<ClusterNode> _logger;
         private readonly Redactor _redactor;
         private readonly IRequestTracer _tracer;
@@ -65,6 +67,7 @@ namespace Couchbase.Core
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
             _timeProvider = TimeProviderOf(context);
+            _periodicStats = context?.PeriodicStats;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _circuitBreaker = circuitBreaker ?? throw new ArgumentException(nameof(circuitBreaker));
             _operationBuilderPool =
@@ -112,6 +115,7 @@ namespace Couchbase.Core
         {
             _context = context;
             _timeProvider = TimeProviderOf(context);
+            _periodicStats = context?.PeriodicStats;
             _operationBuilderPool = operationBuilderPool;
             _circuitBreaker = circuitBreaker;
             _operationConfigurator = operationConfigurator;
@@ -630,8 +634,12 @@ namespace Couchbase.Core
             TimeSpan? operationLatency;
             var appTelemetryRequestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(op);
 
-            // Only time the ops that App Telemetry records, so the others read no clock.
-            op.BeginAttempt(appTelemetryRequestType is null ? null : _timeProvider);
+            // RFC 0087 periodic stats count every attempt except connection and config housekeeping, and time the
+            // sampled ones. Ops that neither App Telemetry nor the stats time read no clock.
+            var stats = _periodicStats;
+            var counted = stats is not null && !PeriodicStatsCollector.IsHousekeeping(op.OpCode);
+            var timed = counted && stats!.ShouldTime();
+            op.BeginAttempt(appTelemetryRequestType is null && !timed ? null : _timeProvider);
             op.OrphanLatencyRecorder = this;
             try
             {
@@ -805,6 +813,14 @@ namespace Couchbase.Core
                 LogKvOperationFailed(e, op.OpCode,_redactor.SystemData(EndPoint),_redactor.OperationKey(op), op.Opaque, op.Header.Status, EffectiveConfigVersion(op));
 
                 throw;
+            }
+            finally
+            {
+                if (counted)
+                {
+                    stats!.Kv.RecordAttempt(timed ? op.DispatchLatency : null, timed ? op.LastServerDuration : null,
+                        stats);
+                }
             }
         }
 

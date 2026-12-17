@@ -254,6 +254,19 @@ namespace Couchbase.Core.Logging
             w.Time(nameof(appTelemetry.PingTimeout), appTelemetry.PingTimeout);
             w.End();
 
+            var stats = o.PeriodicStats;
+            w.Object(nameof(o.PeriodicStats));
+            w.Text(nameof(stats.Mode), stats.Mode.ToString());
+            w.Time(nameof(stats.Interval), stats.Interval);
+            w.Int(nameof(stats.SubWindows), stats.SubWindows);
+            w.Int(nameof(stats.SampleEvery), stats.SampleEvery);
+            w.Int(nameof(stats.BreakdownOnRequestErrors), stats.BreakdownOnRequestErrors);
+            w.Int(nameof(stats.BreakdownOnRequestTimeouts), stats.BreakdownOnRequestTimeouts);
+            w.Int(nameof(stats.BreakdownOnUnexpectedDisconnects), stats.BreakdownOnUnexpectedDisconnects);
+            w.Int(nameof(stats.BreakdownOnAvgProcessCpuPercent), stats.BreakdownOnAvgProcessCpuPercent);
+            w.Kind(nameof(stats.OnReport), stats.OnReport);
+            w.End();
+
             var tracing = o.TracingOptions;
             w.Object(nameof(o.TracingOptions));
             w.Bool(nameof(tracing.Enabled), tracing.Enabled);

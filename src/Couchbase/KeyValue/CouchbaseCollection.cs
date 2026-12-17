@@ -9,6 +9,7 @@ using Couchbase.Core;
 using Couchbase.Core.Compatibility;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
@@ -1470,7 +1471,16 @@ namespace Couchbase.KeyValue
             if (RequiresCid())
             {
                 //Get the collection ID
-                await PopulateCidAsync(parentSpan: parentSpan).ConfigureAwait(false);
+                try
+                {
+                    await PopulateCidAsync(parentSpan: parentSpan).ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    // The request fails before it is sent, so the RetryOrchestrator does not count it (RFC 0087).
+                    _bucket.Context?.PeriodicStats?.RecordError(StatsService.Kv, e.GetType());
+                    throw;
+                }
             }
         }
 

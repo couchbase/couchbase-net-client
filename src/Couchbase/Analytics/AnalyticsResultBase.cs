@@ -5,6 +5,8 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
+using Couchbase.Core.Exceptions.Analytics;
+using Couchbase.Core.IO.HTTP;
 using Couchbase.Core.Retry;
 using Couchbase.Query;
 using Couchbase.Utils;
@@ -86,6 +88,19 @@ namespace Couchbase.Analytics
         public RetryReason RetryReason { get; internal set; } = RetryReason.NoRetry;
 
         public Exception? NoRetryException { get; set; }
+
+        /// <summary>
+        /// Counts an error that arrives while the application reads the rows (RFC 0087), or null to count none.
+        /// </summary>
+        internal ICouchbaseHttpClientFactory? Stats { get; set; }
+
+        /// <summary>
+        /// The type of exception for the errors in the response, or null when it has none. The SDK does not throw for an
+        /// error that comes with HTTP 200 or after the rows, but the periodic stats count it.
+        /// </summary>
+        internal Type? ErrorType() =>
+            Errors.Count == 0 ? null : AnalyticsClient.CreateExceptionForError(this,
+                new AnalyticsErrorContext { HttpStatus = HttpStatusCode, Errors = Errors }, true)!.GetType();
 
         /// <summary>
         /// Initializes the reader, and reads all attributes until result rows are encountered.
