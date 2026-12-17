@@ -31,7 +31,7 @@ using Microsoft.Extensions.ObjectPool;
 
 namespace Couchbase.Core
 {
-    [DebuggerDisplay("{EndPoint}-{_bucketName}-Rev#{NodesAdapter?.ConfigVersion}")]
+    [DebuggerDisplay("{_cachedToString}-Rev#{NodesAdapter?.ConfigVersion}")]
     internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IOrphanLatencyRecorder, IEquatable<ClusterNode>
     {
         private readonly Guid _id = Guid.NewGuid();
@@ -53,7 +53,7 @@ namespace Couchbase.Core
         private readonly string _cachedToString;
         private readonly ObservableCollection<HostEndpointWithPort> _keyEndPoints = new();
         private volatile bool _disposed;
-        private string _bucketName = BucketConfig.GlobalBucketName;
+        private string _bucketName;
         private IBucket _owner;
         private readonly IOperationConfigurator _operationConfigurator;
         private readonly KvConnectionInitializer _connectionInitializer;
@@ -85,7 +85,7 @@ namespace Couchbase.Core
                 _bucketName = bucketName;
             }
 
-            _cachedToString = $"{EndPoint}-{_bucketName}";
+            _cachedToString = _bucketName is null ? EndPoint.ToString() : $"{EndPoint}-{_bucketName}";
 
             KeyEndPoints = new ReadOnlyObservableCollection<HostEndpointWithPort>(_keyEndPoints);
             UpdateKeyEndPoints();
@@ -159,7 +159,7 @@ namespace Couchbase.Core
         /// <remarks>
         /// Cluster and bucket configs share one revision space, so the newest config has the newest view.
         /// The node keeps its adapter when the new adapter comes from an older config, unless that config has
-        /// <see cref="BucketConfig.IgnoreRev"/> set, as on a rebootstrap. An adapter from an equal or newer config
+        /// <see cref="ConfigBase.IgnoreRev"/> set, as on a rebootstrap. An adapter from an equal or newer config
         /// replaces it. After <see cref="ForgetNodesAdapterVersion"/>, the next adapter replaces it whatever its version.
         /// </remarks>
         public NodeAdapter NodesAdapter
@@ -380,29 +380,36 @@ namespace Couchbase.Core
             return manifestOp.GetValue();
         }
 
-        public Task<BucketConfig> GetClusterMap(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
-            CancellationToken cancellationToken = default) =>
-            FetchClusterMapAsync(latestVersionOnClient, timeout, pickNetworkAgain: false, cancellationToken);
+        /// <inheritdoc />
+        public Task<ClusterConfig> GetClusterConfig(ConfigVersion? latestVersionOnClient = default,
+            TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
+            FetchConfigAsync(new ClusterConfigOperation { NetworkSelector = _context.NetworkSelector },
+                latestVersionOnClient, timeout, cancellationToken);
 
         /// <inheritdoc />
-        public Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken) =>
-            FetchClusterMapAsync(latestVersionOnClient: null, timeout: null, pickNetworkAgain: true, cancellationToken);
+        public Task<ClusterConfig> GetClusterConfigAndPickNetwork(CancellationToken cancellationToken) =>
+            FetchConfigAsync(
+                new ClusterConfigOperation { NetworkSelector = _context.NetworkSelector, PickNetworkAgain = true },
+                latestVersionOnClient: null, timeout: null, cancellationToken);
 
-        private async Task<BucketConfig> FetchClusterMapAsync(ConfigVersion? latestVersionOnClient, TimeSpan? timeout,
-            bool pickNetworkAgain, CancellationToken cancellationToken)
+        /// <inheritdoc />
+        public Task<BucketConfig> GetBucketConfig(ConfigVersion? latestVersionOnClient = default,
+            TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
+            FetchConfigAsync(new BucketConfigOperation { NetworkSelector = _context.NetworkSelector },
+                latestVersionOnClient, timeout, cancellationToken);
+
+        private async Task<TConfig> FetchConfigAsync<TConfig>(ConfigOperation<TConfig> configOp,
+            ConfigVersion? latestVersionOnClient, TimeSpan? timeout, CancellationToken cancellationToken)
+            where TConfig : ConfigBase
         {
             // TODO: we should address implicit usage of default cancellation token.
             using var rootSpan = _tracer.KvRootSpan(OuterRequestSpans.ServiceSpan.Internal.GetClusterMap);
-            using var configOp = new Config
-            {
-                OperationBuilderPool = _operationBuilderPool,
-                Opaque = SequenceGenerator.GetNext(),
-                EndPoint = EndPoint,
-                Span = rootSpan,
-                Timeout = timeout ?? _context.ClusterOptions.KvTimeout,
-                NetworkSelector = _context.NetworkSelector,
-                PickNetworkAgain = pickNetworkAgain
-            };
+            using var ownedOp = configOp;
+            configOp.OperationBuilderPool = _operationBuilderPool;
+            configOp.Opaque = SequenceGenerator.GetNext();
+            configOp.EndPoint = EndPoint;
+            configOp.Span = rootSpan;
+            configOp.Timeout = timeout ?? _context.ClusterOptions.KvTimeout;
 
             //This is necessary for compression
             _operationConfigurator.Configure(configOp);

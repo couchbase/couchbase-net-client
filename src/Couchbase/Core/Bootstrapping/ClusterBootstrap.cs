@@ -31,14 +31,14 @@ namespace Couchbase.Core.Bootstrapping
         private readonly ClusterLifetime _lifetime;
         private readonly Func<IDnsResolver> _getDnsResolver;
         private readonly Func<List<IClusterNode>> _getAllNodes;
-        private readonly Action<BucketConfig> _updateAppTelemetryConfig;
+        private readonly Action<ClusterConfig> _updateAppTelemetryConfig;
         private readonly Action _subscribeToConfigUpdates;
         private readonly NetworkSelector _networkSelector;
 
         internal ClusterBootstrap(ClusterOptions clusterOptions, ClusterLifetime lifetime,
             Func<IDnsResolver> getDnsResolver, IClusterNodeFactory clusterNodeFactory, ClusterTopology topology,
             GlobalConfigRefresher globalConfigRefresher, Func<List<IClusterNode>> getAllNodes,
-            Action<BucketConfig> updateAppTelemetryConfig, Action subscribeToConfigUpdates,
+            Action<ClusterConfig> updateAppTelemetryConfig, Action subscribeToConfigUpdates,
             NetworkSelector networkSelector, ILogger<ClusterBootstrap> logger, Redactor redactor)
         {
             _networkSelector = networkSelector;
@@ -63,7 +63,7 @@ namespace Couchbase.Core.Bootstrapping
         /// <param name="cancellationToken">Cancels the bootstrap.</param>
         /// <returns>The cluster config that the bootstrap stored and the host that returned it, or null when it stored
         /// none, as with a server before 6.5.</returns>
-        internal async Task<(BucketConfig Config, HostEndpointWithPort Host)?> RunAsync(bool rebootstrap,
+        internal async Task<(ClusterConfig Config, HostEndpointWithPort Host)?> RunAsync(bool rebootstrap,
             CancellationToken cancellationToken)
         {
             if (_clusterOptions.ConnectionStringValue == null)
@@ -130,8 +130,8 @@ namespace Couchbase.Core.Bootstrapping
                 //if this is non null that means and we haven't bootstrapped
                 //then bootstrapping has failed and we can throw the agg exception
                 List<ExceptionDispatchInfo> exceptions = null;
-                BucketConfig config = null;
-                (BucketConfig Config, HostEndpointWithPort Host)? stored = null;
+                ClusterConfig config = null;
+                (ClusterConfig Config, HostEndpointWithPort Host)? stored = null;
 
                 //Try to bootstrap each node in the servers list - either from DNS-SRV lookup or from client configuration
                 foreach (var server in _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions
@@ -148,8 +148,8 @@ namespace Couchbase.Core.Bootstrapping
                             .ConfigureAwait(false);
 
                         config = rebootstrap && bootstrappedFromDnsSrv
-                            ? await node.GetClusterMapAndPickNetwork(cts.Token).ConfigureAwait(false)
-                            : await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                            ? await node.GetClusterConfigAndPickNetwork(cts.Token).ConfigureAwait(false)
+                            : await node.GetClusterConfig(cancellationToken: cts.Token).ConfigureAwait(false);
                         if (config is null)
                         {
                             // The selector ignored the config, as no node has an address on the picked network.
@@ -162,7 +162,6 @@ namespace Couchbase.Core.Bootstrapping
                         {
                             existingNode.ForgetNodesAdapterVersion();
                         }
-                        config.Name = BucketConfig.GlobalBucketName;
 
                         // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
                         await _topology.StoreBootstrapConfigAsync(config).ConfigureAwait(false);

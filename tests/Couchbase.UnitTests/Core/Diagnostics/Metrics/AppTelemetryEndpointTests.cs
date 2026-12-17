@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
@@ -39,7 +40,7 @@ public class AppTelemetryEndpointTests
     public void Initialize_Without_Paths_Pauses_And_Records_Nothing()
     {
         using var collector = CreateCollector();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, false)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, false)));
 
         collector.Initialize();
 
@@ -53,10 +54,10 @@ public class AppTelemetryEndpointTests
     public void Newer_Config_With_Paths_Pushes_Remotes_And_Resumes()
     {
         using var collector = CreateCollector();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, false)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, false)));
         collector.Initialize();
 
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 2, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(2, (PortA, true)));
 
         Assert.False(collector.IsPaused);
         AssertRemotes(collector, NodeA);
@@ -70,18 +71,18 @@ public class AppTelemetryEndpointTests
         var loggerFactory = new CountingLoggerFactory();
         using var collector = CreateCollector(options => options.WithLogging(loggerFactory));
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 5, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(5, (PortA, true)));
 
         // Building URIs for this config throws, so it proves the version check runs first.
-        var sameRev = CreatePoisonConfig(BucketConfig.GlobalBucketName, 5);
-        var olderRev = CreatePoisonConfig(BucketConfig.GlobalBucketName, 4);
+        var sameRev = CreatePoisonConfig(5);
+        var olderRev = CreatePoisonConfig(4);
         Assert.ThrowsAny<Exception>(() => sameRev.GetAppTelemetryUris(false));
 
         // The collector logs the errors it catches, so no log means no URIs were built.
-        collector.OnConfigUpdated(sameRev);
-        collector.OnConfigUpdated(olderRev);
+        collector.OnClusterConfigUpdated(sameRev);
+        collector.OnClusterConfigUpdated(olderRev);
         Assert.Equal(0, loggerFactory.Count("could not process config"));
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 5, (PortB, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(5, (PortB, true)));
 
         AssertRemotes(collector, NodeA);
     }
@@ -92,12 +93,11 @@ public class AppTelemetryEndpointTests
     {
         using var collector = CreateCollector();
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 5, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(5, (PortA, true)));
 
         var config = Deserialize(new Dictionary<string, object>
         {
             ["rev"] = 5,
-            ["name"] = BucketConfig.GlobalBucketName,
             ["nodesExt"] = new[]
             {
                 new Dictionary<string, object>
@@ -115,9 +115,9 @@ public class AppTelemetryEndpointTests
                     }
                 }
             }
-        });
+        }, InternalSerializationContext.Default.ClusterConfig);
         config.ApplyNetwork(NetworkResolution.External);
-        collector.OnConfigUpdated(config);
+        collector.OnClusterConfigUpdated(config);
 
         AssertRemotes(collector, NodeB);
     }
@@ -127,11 +127,11 @@ public class AppTelemetryEndpointTests
     {
         using var collector = CreateCollector();
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketName, 5, (PortA, true)));
+        collector.OnBucketConfigUpdated(CreateConfig(BucketName, 5, (PortA, true)));
 
         var config = CreateConfig(BucketName, 5, (PortB, true));
         config.IgnoreRev = true;
-        collector.OnConfigUpdated(config);
+        collector.OnBucketConfigUpdated(config);
 
         AssertRemotes(collector, NodeB);
     }
@@ -142,10 +142,10 @@ public class AppTelemetryEndpointTests
         using var collector = CreateCollector();
         collector.Initialize();
 
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true), (PortB, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true), (PortB, true)));
         AssertRemotes(collector, NodeA, NodeB);
 
-        collector.OnConfigUpdated(CreateConfig(BucketName, 1, (PortA, true), (PortB, false)));
+        collector.OnBucketConfigUpdated(CreateConfig(BucketName, 1, (PortA, true), (PortB, false)));
         AssertRemotes(collector, NodeA);
     }
 
@@ -154,11 +154,11 @@ public class AppTelemetryEndpointTests
     {
         using var collector = CreateCollector();
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
         TrackOperation(collector);
         Assert.NotEmpty(collector.MetricSets);
 
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 2, (PortA, false)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(2, (PortA, false)));
 
         Assert.True(collector.IsPaused);
         Assert.Empty(collector.MetricSets);
@@ -171,10 +171,10 @@ public class AppTelemetryEndpointTests
     {
         using var collector = CreateCollector();
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
-        collector.OnConfigUpdated(CreateConfig(BucketName, 1, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
+        collector.OnBucketConfigUpdated(CreateConfig(BucketName, 1, (PortA, true)));
 
-        collector.OnConfigUpdated(CreateConfig(BucketName, 2, (PortA, false)));
+        collector.OnBucketConfigUpdated(CreateConfig(BucketName, 2, (PortA, false)));
 
         Assert.True(collector.IsPaused);
         Assert.Empty(collector.WebSocketClientHandler!.Remotes);
@@ -185,8 +185,8 @@ public class AppTelemetryEndpointTests
     {
         using var collector = CreateCollector();
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
-        collector.OnConfigUpdated(CreateConfig(BucketName, 1, (PortA, true), (PortB, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
+        collector.OnBucketConfigUpdated(CreateConfig(BucketName, 1, (PortA, true), (PortB, true)));
         AssertRemotes(collector, NodeA, NodeB);
 
         collector.OnConfigRemoved(BucketName);
@@ -200,9 +200,9 @@ public class AppTelemetryEndpointTests
         const string otherBucket = "other";
         using var collector = CreateCollector();
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
-        collector.OnConfigUpdated(CreateConfig(BucketName, 1, (PortA, true), (PortB, true)));
-        collector.OnConfigUpdated(CreateConfig(otherBucket, 1, (PortA, true), (PortB, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
+        collector.OnBucketConfigUpdated(CreateConfig(BucketName, 1, (PortA, true), (PortB, true)));
+        collector.OnBucketConfigUpdated(CreateConfig(otherBucket, 1, (PortA, true), (PortB, true)));
 
         collector.OnConfigRemoved(BucketName);
         AssertRemotes(collector, NodeA, NodeB);
@@ -211,12 +211,27 @@ public class AppTelemetryEndpointTests
         AssertRemotes(collector, NodeA);
     }
 
+    // A bucket can have the name CLUSTER. Its config is tracked apart from the cluster config.
+    [Fact]
+    public void Bucket_Named_CLUSTER_Is_Tracked_Apart_From_The_Cluster_Config()
+    {
+        const string bucketNamedCluster = "CLUSTER";
+        using var collector = CreateCollector();
+        collector.Initialize();
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
+        collector.OnBucketConfigUpdated(CreateConfig(bucketNamedCluster, 1, (PortB, true)));
+        AssertRemotes(collector, NodeB);
+
+        collector.OnConfigRemoved(bucketNamedCluster);
+        AssertRemotes(collector, NodeA);
+    }
+
     [Fact]
     public void Configs_Before_Initialize_Are_Kept()
     {
         using var collector = CreateCollector();
 
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true), (PortB, false)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true), (PortB, false)));
         collector.Initialize();
 
         Assert.False(collector.IsPaused);
@@ -230,8 +245,8 @@ public class AppTelemetryEndpointTests
         using var collector = CreateCollector(options => options.WithAppTelemetryEndpoint(endpoint));
 
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
-        collector.OnConfigUpdated(CreateConfig(BucketName, 1, (PortB, false)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
+        collector.OnBucketConfigUpdated(CreateConfig(BucketName, 1, (PortB, false)));
 
         Assert.False(collector.IsPaused);
         AssertRemotes(collector, endpoint);
@@ -245,7 +260,7 @@ public class AppTelemetryEndpointTests
         using var collector = CreateCollector(options => options.WithAppTelemetryEnabled(false));
 
         collector.Initialize();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
 
         Assert.Null(collector.WebSocketClientHandler);
     }
@@ -254,7 +269,7 @@ public class AppTelemetryEndpointTests
     public void Initialize_Twice_Keeps_One_Handler()
     {
         using var collector = CreateCollector();
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
 
         collector.Initialize();
         var handler = collector.WebSocketClientHandler;
@@ -270,7 +285,7 @@ public class AppTelemetryEndpointTests
         using var collector = CreateCollector(options => options.EnableTls = true);
         collector.Initialize();
 
-        collector.OnConfigUpdated(CreateConfig(BucketConfig.GlobalBucketName, 1, (PortA, true)));
+        collector.OnClusterConfigUpdated(CreateClusterConfig(1, (PortA, true)));
 
         AssertRemotes(collector, new Uri("wss://127.0.0.1:101/_appTelemetry"));
     }
@@ -416,21 +431,26 @@ public class AppTelemetryEndpointTests
         collector.IncrementMetrics(TimeSpan.FromMilliseconds(5), "node1", null, "uuid1",
             AppTelemetryServiceType.Query, AppTelemetryCounterType.Total, AppTelemetryRequestType.Query);
 
-    private static BucketConfig CreateConfig(string name, ulong rev, params (int Port, bool HasPath)[] nodes)
-    {
-        var nodesExt = nodes.Select(n => new Dictionary<string, object>
+    private static BucketConfig CreateConfig(string name, ulong rev, params (int Port, bool HasPath)[] nodes) =>
+        Deserialize(new Dictionary<string, object> { ["rev"] = rev, ["name"] = name, ["nodesExt"] = NodesExt(nodes) },
+            InternalSerializationContext.Default.BucketConfig);
+
+    private static ClusterConfig CreateClusterConfig(ulong rev, params (int Port, bool HasPath)[] nodes) =>
+        Deserialize(new Dictionary<string, object> { ["rev"] = rev, ["nodesExt"] = NodesExt(nodes) },
+            InternalSerializationContext.Default.ClusterConfig);
+
+    private static IEnumerable<Dictionary<string, object>> NodesExt((int Port, bool HasPath)[] nodes) =>
+        nodes.Select(n => new Dictionary<string, object>
         {
             ["hostname"] = "127.0.0.1",
             ["services"] = new Dictionary<string, int> { ["mgmt"] = n.Port, ["mgmtSSL"] = n.Port + 100, ["kv"] = 11210 },
             ["appTelemetryPath"] = n.HasPath ? "/_appTelemetry" : null
         });
-        return Deserialize(new Dictionary<string, object> { ["rev"] = rev, ["name"] = name, ["nodesExt"] = nodesExt });
-    }
 
     /// <summary>
     /// A config whose alternate address cannot be resolved, so building its URIs throws.
     /// </summary>
-    private static BucketConfig CreatePoisonConfig(string name, ulong rev)
+    private static ClusterConfig CreatePoisonConfig(ulong rev)
     {
         // A host name with a space is not a valid URI host, so building the URI of this node throws.
         var nodeExt = new Dictionary<string, object>
@@ -439,12 +459,12 @@ public class AppTelemetryEndpointTests
             ["services"] = new Dictionary<string, int> { ["mgmt"] = 8091 },
             ["appTelemetryPath"] = "/_appTelemetry"
         };
-        return Deserialize(new Dictionary<string, object>
-            { ["rev"] = rev, ["name"] = name, ["nodesExt"] = new[] { nodeExt } });
+        return Deserialize(new Dictionary<string, object> { ["rev"] = rev, ["nodesExt"] = new[] { nodeExt } },
+            InternalSerializationContext.Default.ClusterConfig);
     }
 
-    private static BucketConfig Deserialize(Dictionary<string, object> config) =>
-        JsonSerializer.Deserialize(JsonSerializer.Serialize(config), InternalSerializationContext.Default.BucketConfig);
+    private static TConfig Deserialize<TConfig>(Dictionary<string, object> config, JsonTypeInfo<TConfig> typeInfo) =>
+        JsonSerializer.Deserialize(JsonSerializer.Serialize(config), typeInfo);
 
     private static async Task AssertCompletesAsync(Task task)
     {

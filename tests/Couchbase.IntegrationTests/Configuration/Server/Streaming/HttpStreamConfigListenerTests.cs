@@ -35,7 +35,7 @@ namespace Couchbase.IntegrationTests.Configuration.Server.Streaming
             _fixture.Log("START");
             var handler = new Mock<IConfigHandler>();
             handler
-                .Setup(m => m.Publish(It.IsAny<BucketConfig>()))
+                .Setup(m => m.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback((BucketConfig config) =>
                 {
                     // ReSharper disable once AccessToDisposedClosure

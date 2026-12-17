@@ -423,7 +423,7 @@ namespace Couchbase
             options ??= new PingOptions();
 
             return await DiagnosticsReportProvider.
-               CreatePingReportAsync(_context, _context.GlobalConfig, options).
+               CreatePingReportAsync(_context, _context.GlobalConfig, bucketName: null, options).
                ConfigureAwait(false);
         }
 
@@ -452,7 +452,7 @@ namespace Couchbase
             var bootstrappable = (IBootstrappable)this;
             try
             {
-                await WaitUntilReadyEvaluator.PollAsync(_context, options, bucketLevel: false,
+                await WaitUntilReadyEvaluator.PollAsync(_context, options, bucketName: null,
                     () => _context.GlobalConfig,
                     async cancellationToken =>
                     {
@@ -467,7 +467,7 @@ namespace Couchbase
                             }
                         }
 
-                        if (!_context.IsGlobal)
+                        if (_context.GlobalConfig is null)
                             throw new NotSupportedException(
                                 "Cluster level WaitUntilReady is only supported by Couchbase Server 6.5 or greater. " +
                                 "If you think this exception is caused by another error, please check your SDK logs for detail.");

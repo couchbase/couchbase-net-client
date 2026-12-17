@@ -23,7 +23,7 @@ using System.Threading.Tasks;
 
 namespace Couchbase.Core
 {
-    internal class ClusterContext : IDisposable, IConfigUpdateEventSink
+    internal class ClusterContext : IDisposable
     {
         /// <summary>
         /// Transcoder for use on internal key/value operations.
@@ -95,16 +95,16 @@ namespace Couchbase.Core
                 ServiceProvider.GetRequiredService<ILogger<ConfigPushHandler>>(), _redactor);
             _clusterBootstrap = new ClusterBootstrap(options, _lifetime,
                 () => ServiceProvider.GetRequiredService<IDnsResolver>(), clusterNodeFactory, Topology,
-                GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
+                GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryClusterConfig, () => _configHandler.SubscribeCluster(),
                 NetworkSelector, ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
             var timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             var openBuckets = new OpenBucketsView(Buckets);
             var httpClusterMap = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>().Create(this);
             _bucketOpener = new BucketOpener(options, _lifetime, openBuckets, RegisterBucket,
-                UpdateAppTelemetryConfig, Topology, clusterNodeFactory,
+                UpdateAppTelemetryBucketConfig, Topology, clusterNodeFactory,
                 () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, NetworkSelector,
                 timeProvider, ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
-            Rebootstrapper = new Rebootstrapper(options, _lifetime, openBuckets, UpdateAppTelemetryConfig, Topology,
+            Rebootstrapper = new Rebootstrapper(options, _lifetime, openBuckets, UpdateAppTelemetryBucketConfig, Topology,
                 _clusterBootstrap, clusterNodeFactory, timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(), _redactor);
 
@@ -157,9 +157,9 @@ namespace Couchbase.Core
         /// </summary>
         public ICouchbaseServiceProvider ServiceProvider { get; }
 
-        public BucketConfig GlobalConfig => Topology.GlobalConfig;
+        public ClusterConfig GlobalConfig => Topology.GlobalConfig;
 
-        internal BucketConfig ClusterCapsConfig => Topology.ClusterCapsConfig;
+        internal ConfigBase ClusterCapsConfig => Topology.ClusterCapsConfig;
 
         internal event Action ClusterCapsChanged { add => Topology.ClusterCapsChanged += value; remove => Topology.ClusterCapsChanged -= value; }
 
@@ -172,8 +172,6 @@ namespace Couchbase.Core
         /// Handles the config pushes that the server sends on the KV connections of every node.
         /// </summary>
         internal ConfigPushHandler ConfigPushHandler { get; }
-
-        public bool IsGlobal => GlobalConfig != null && GlobalConfig.IsGlobal;
 
         internal bool HasOpenBuckets => !Buckets.IsEmpty;
 
@@ -257,21 +255,20 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Feeds a config to App Telemetry. Skips configs of closed buckets, because they can still be queued.
+        /// Feeds a cluster config to App Telemetry.
         /// </summary>
-        internal void UpdateAppTelemetryConfig(BucketConfig config)
+        internal void UpdateAppTelemetryClusterConfig(ClusterConfig config) =>
+            ServiceProvider.GetService<IAppTelemetryCollector>()?.OnClusterConfigUpdated(config);
+
+        /// <summary>
+        /// Feeds a bucket config to App Telemetry. Skips configs of closed buckets, because they can still be queued.
+        /// </summary>
+        internal void UpdateAppTelemetryBucketConfig(BucketConfig config)
         {
-            var collector = ServiceProvider.GetService<IAppTelemetryCollector>();
-
-            // A config with no name comes from a connection with no bucket, so it is the cluster config.
-            if (config.Name is null || config.IsGlobal)
-            {
-                collector?.OnConfigUpdated(config);
-                return;
-            }
-
             if (!Buckets.ContainsKey(config.Name)) return;
-            collector?.OnConfigUpdated(config);
+
+            var collector = ServiceProvider.GetService<IAppTelemetryCollector>();
+            collector?.OnBucketConfigUpdated(config);
 
             // The bucket can close during the update, after RemoveBucket dropped its endpoints. Drop them again.
             if (!Buckets.ContainsKey(config.Name))
@@ -284,7 +281,7 @@ namespace Couchbase.Core
         {
             //Ignore any null configs if config deduping is enabled
             if (bucketConfig == null) return;
-            _configHandler.Publish(bucketConfig);
+            _configHandler.PublishBucketConfig(bucketConfig);
         }
 
         public IClusterNode GetRandomNodeForService(ServiceType service, string bucketName = null)
@@ -368,7 +365,7 @@ namespace Couchbase.Core
         /// </summary>
         public IEnumerable<IClusterNode> GetNodes(string bucketName)
         {
-            if (bucketName is null or BucketConfig.GlobalBucketName)
+            if (bucketName is null)
             {
                 return GetAllNodes();
             }
@@ -464,7 +461,10 @@ namespace Couchbase.Core
 
         public Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config) => Topology.ProcessClusterMapAsync(bucket, config);
 
-        public async Task ConfigUpdatedAsync(BucketConfig globalConfig)
+        /// <summary>
+        /// Applies a cluster config from the config handler.
+        /// </summary>
+        internal async Task ClusterConfigUpdatedAsync(ClusterConfig globalConfig)
         {
 #if DEBUG
             _logger.LogDebug("Global nodes: {nodes}", this.Nodes.Count);
@@ -477,8 +477,10 @@ namespace Couchbase.Core
             await Topology.ApplyClusterConfigAsync(globalConfig).ConfigureAwait(false);
         }
 
-        public string Name => BucketConfig.GlobalBucketName;
-        public IEnumerable<IClusterNode> ClusterNodes => Nodes;
+        /// <summary>
+        /// Applies the cluster capabilities and the cluster labels of a bucket config from the config handler.
+        /// </summary>
+        internal void BucketConfigUpdated(BucketConfig bucketConfig) => Topology.ApplyClusterPart(bucketConfig);
 
         public void Dispose()
         {

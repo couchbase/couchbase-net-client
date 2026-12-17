@@ -37,14 +37,25 @@ namespace Couchbase.Diagnostics
             ServiceType.Analytics
         };
 
-        internal static async Task<IPingReport> CreatePingReportAsync(ClusterContext context, BucketConfig? config, PingOptions options)
+        /// <param name="context">The cluster context.</param>
+        /// <param name="config">The config of the bucket or of the cluster, for the revision.</param>
+        /// <param name="bucketName">The name of the bucket, or null for the cluster.</param>
+        /// <param name="options">The ping options.</param>
+        internal static async Task<IPingReport> CreatePingReportAsync(ClusterContext context, ConfigBase? config,
+            string? bucketName, PingOptions options)
         {
-            var bucketNodes = context.GetNodes(config?.Name ?? BucketConfig.GlobalBucketName);
+            var bucketNodes = context.GetNodes(NodesName(config, bucketName));
             var endpoints =
                 await GetEndpointDiagnosticsAsync(context, bucketNodes, context.Nodes, true, options.ServiceTypesValue,
                    options.Token).ConfigureAwait(false);
             return new PingReport(options.ReportIdValue ?? Guid.NewGuid().ToString(), config?.Rev ?? 0, endpoints);
         }
+
+        /// <summary>
+        /// The name to read the KV nodes of. A bucket with no config yet reads every node of the client.
+        /// </summary>
+        internal static string? NodesName(ConfigBase? config, string? bucketName) =>
+            config is null ? null : bucketName;
 
         internal static async Task<IDiagnosticsReport> CreateDiagnosticsReportAsync(ClusterContext context, string reportId)
         {
