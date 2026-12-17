@@ -9,7 +9,7 @@ using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Logging;
-using Couchbase.UnitTests.Utils;
+using Couchbase.UnitTests.Helpers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -28,7 +28,7 @@ public class AppTelemetryLogTests
     [Fact]
     public void DisabledByTheUser_LogsOffOnce()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory, options => options.WithAppTelemetryEnabled(false));
 
         collector.Initialize();
@@ -41,7 +41,7 @@ public class AppTelemetryLogTests
     [Fact]
     public void NoEndpointAdvertised_LogsOffOnce()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory);
 
         collector.OnClusterConfigUpdated(CreateConfig(1, hasPath: false));
@@ -55,7 +55,7 @@ public class AppTelemetryLogTests
     [Fact]
     public void NoEndpointAdvertisedByABucketConfig_LogsOffOnce()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory);
 
         collector.OnBucketConfigUpdated(CreateBucketConfig(1));
@@ -68,7 +68,7 @@ public class AppTelemetryLogTests
     [Fact]
     public void EndpointAdvertised_LogsNoOffLine()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory);
 
         collector.OnClusterConfigUpdated(CreateConfig(1, hasPath: true));
@@ -84,7 +84,7 @@ public class AppTelemetryLogTests
     [Fact]
     public async Task ConnectFailed_IsAWarningWithTheErrorAndTheNextAttempt()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory);
         using var handler = new WebSocketClientHandler(collector,
             (_, _) => Task.FromException(new InvalidOperationException("Connection refused")), new FakeTimeProvider());
@@ -103,7 +103,7 @@ public class AppTelemetryLogTests
     [Fact]
     public async Task ConnectedThenClosedByTheServer_LogsBothWithTheUptime()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         var time = new FakeTimeProvider();
         using var collector = CreateCollector(loggerFactory);
         WebSocketClientHandler handler = null!;
@@ -132,7 +132,7 @@ public class AppTelemetryLogTests
     [Fact]
     public async Task ConnectFailed_AfterAClosedConnection_IsAWarning()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory);
         var sessions = 0;
         WebSocketClientHandler handler = null!;
@@ -166,7 +166,7 @@ public class AppTelemetryLogTests
     [Fact]
     public async Task Connected_ToTheUserEndpoint_GivesItsSource()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory, options => options.WithAppTelemetryEndpoint(NodeA));
         WebSocketClientHandler handler = null!;
         handler = new WebSocketClientHandler(collector, (remote, token) =>
@@ -196,7 +196,7 @@ public class AppTelemetryLogTests
     public async Task Endpoint_IsLoggedWithoutItsSecrets(bool connects)
     {
         var endpoint = new Uri("ws://alice:S3cret@127.0.0.1:1/path?token=T0ken");
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory, options => options.WithAppTelemetryEndpoint(endpoint));
         WebSocketClientHandler handler = null!;
         handler = new WebSocketClientHandler(collector, (remote, token) =>
@@ -239,7 +239,7 @@ public class AppTelemetryLogTests
     [Fact]
     public async Task Endpoint_IsRedactedAsSystemData()
     {
-        var loggerFactory = new CapturingLoggerFactory();
+        var loggerFactory = new ListLoggerFactory();
         using var collector = CreateCollector(loggerFactory, options => options.RedactionLevel = RedactionLevel.Full);
         using var handler = new WebSocketClientHandler(collector,
             (_, _) => Task.FromException(new InvalidOperationException("Connection refused")), new FakeTimeProvider());
@@ -266,7 +266,7 @@ public class AppTelemetryLogTests
 
     #region Helpers
 
-    private static AppTelemetryCollector CreateCollector(CapturingLoggerFactory loggerFactory,
+    private static AppTelemetryCollector CreateCollector(ListLoggerFactory loggerFactory,
         Action<ClusterOptions>? configure = null)
     {
         var options = new ClusterOptions().WithPasswordAuthentication("username", "password").WithLogging(loggerFactory);
@@ -276,7 +276,7 @@ public class AppTelemetryLogTests
             new Logger<AppTelemetryCollector>(loggerFactory));
     }
 
-    private static IReadOnlyList<string> InfoAndAbove(CapturingLoggerFactory loggerFactory) =>
+    private static IReadOnlyList<string> InfoAndAbove(ListLoggerFactory loggerFactory) =>
         loggerFactory.Entries.Where(e => e.Level >= LogLevel.Information && e.Category.Contains(".AppTelemetry."))
             .Select(e => e.Message)
             .ToList();
