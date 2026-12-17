@@ -27,6 +27,9 @@ namespace Couchbase.Query
         private IAsyncEnumerator<T>? _resultEnumerator;
         private bool _hasReadResult;
         private bool _hasFinishedReading;
+        private readonly CancellationToken _rowsToken;
+        private CancellationTokenSource? _rowsSource;
+        private CancellationTokenRegistration _attemptRegistration;
 
         /// <summary>
         /// Creates a new StreamingQueryResult.
@@ -35,8 +38,10 @@ namespace Couchbase.Query
         /// <param name="deserializer"><see cref="ITypeSerializer"/> used to deserialize objects.</param>
         /// <param name="errorContextFactory">Factory to create an error context if there is an error found after the results array.</param>
         /// <param name="ownedForCleanup">Additional object to dispose when complete.</param>
+        /// <param name="rowsToken">The caller's token, which cancels the row reads.</param>
         public StreamingQueryResult(Stream responseStream, IStreamingTypeDeserializer deserializer,
-            Func<QueryResultBase<T>, HttpStatusCode, QueryErrorContext> errorContextFactory, IDisposable? ownedForCleanup = null)
+            Func<QueryResultBase<T>, HttpStatusCode, QueryErrorContext> errorContextFactory, IDisposable? ownedForCleanup = null,
+            CancellationToken rowsToken = default)
             : base(responseStream, ownedForCleanup)
         {
             // ReSharper disable ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
@@ -52,6 +57,7 @@ namespace Couchbase.Query
 
             _deserializer = deserializer;
             _errorContextFactory = errorContextFactory;
+            _rowsToken = rowsToken;
         }
 
         /// <inheritdoc />
@@ -59,13 +65,21 @@ namespace Couchbase.Query
         {
             _reader = _deserializer.CreateJsonStreamReader(ResponseStream);
 
-            if (!await _reader.InitializeAsync(cancellationToken).ConfigureAwait(false))
+            try
             {
-                return;
-            }
+                if (!await _reader.InitializeAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    return;
+                }
 
-            // Read the attributes until we reach the end of the object or the "results" attribute
-            await ReadResponseAttributes(cancellationToken).ConfigureAwait(false);
+                // Read the attributes until we reach the end of the object or the "results" attribute
+                await ReadResponseAttributes(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                // The token of an attempt can be reused by another request once the attempt returns.
+                _attemptRegistration.Dispose();
+            }
 
             if (!_hasFinishedReading)
             {
@@ -118,7 +132,7 @@ namespace Couchbase.Query
             row = default(T);
 
             // Yield the remaining results
-            while (await _resultEnumerator.MoveNextAsync().ConfigureAwait(false))
+            while (await MoveNextRowAsync().ConfigureAwait(false))
             {
                 row = _resultEnumerator.Current;
                 yield return row;
@@ -130,6 +144,7 @@ namespace Couchbase.Query
 
             await _resultEnumerator.DisposeAsync().ConfigureAwait(false);
             _resultEnumerator = null;
+            DisposeRowsSource();
             _hasReadResult = true;
 
             // Read any remaining attributes after the results
@@ -221,7 +236,13 @@ namespace Couchbase.Query
                     case "results":
                         if (this.Success)
                         {
-                            _resultEnumerator = _reader.ReadObjectsAsync<T>(cancellationToken).GetAsyncEnumerator(cancellationToken);
+                            // The rows are read after the attempt returns, so they get a source of their own
+                            // that follows the caller's token. Only init reaches this point, and until it
+                            // returns the attempt token also cancels the source, as the first row is read here.
+                            _rowsSource = CancellationTokenSource.CreateLinkedTokenSource(_rowsToken);
+                            _attemptRegistration = cancellationToken.Register(
+                                static s => ((CancellationTokenSource)s!).Cancel(), _rowsSource);
+                            _resultEnumerator = _reader.ReadObjectsAsync<T>(_rowsSource.Token).GetAsyncEnumerator(_rowsSource.Token);
 
                             if (await _resultEnumerator.MoveNextAsync().ConfigureAwait(false))
                             {
@@ -232,6 +253,7 @@ namespace Couchbase.Query
                             // Result set was empty, cleanup
                             await _resultEnumerator.DisposeAsync().ConfigureAwait(false);
                             _resultEnumerator = null;
+                            DisposeRowsSource();
                         }
 
                         // In non-success situations or when the result set is empty, we want to populate all the error and warning fields.
@@ -259,11 +281,33 @@ namespace Couchbase.Query
             _hasFinishedReading = true;
         }
 
+        private async ValueTask<bool> MoveNextRowAsync()
+        {
+            try
+            {
+                return await _resultEnumerator!.MoveNextAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException e) when (e.NeedsCallerToken(_rowsToken, default))
+            {
+                // The rows read with a source linked to the caller's token, so give the caller their own token.
+                throw e.WithCallerToken(_rowsToken, default);
+            }
+        }
+
+        // The registration goes first, as the attempt token must not cancel a disposed source.
+        private void DisposeRowsSource()
+        {
+            _attemptRegistration.Dispose();
+            _rowsSource?.Dispose();
+            _rowsSource = null;
+        }
+
         /// <inheritdoc />
         public override void Dispose()
         {
             _reader?.Dispose(); // also closes underlying stream
             _reader = null;
+            DisposeRowsSource();
 
             base.Dispose();
         }

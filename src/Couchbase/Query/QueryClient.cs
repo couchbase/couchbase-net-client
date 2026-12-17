@@ -105,11 +105,17 @@ namespace Couchbase.Query
         }
 
         /// <inheritdoc />
-        public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
+        public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null,
+            CancellationToken attemptToken = default)
         {
             //It's possible to reuse the QueryOptions which may cause odd threading behaviour
             //So we'll clone it if it has already been used
             options = options.CloneIfUsedAlready();
+
+            var hasRetryLogic = HasRetryLogic(attemptToken);
+            using var deadline = CreateDeadline(attemptToken, options.TimeoutValue ?? ClusterOptions.Default.QueryTimeout,
+                options.Token);
+            attemptToken = deadline.FallbackToToken(attemptToken);
 
             if (options.UseReplicaHasValue && !UseReplicaEnabled)
             {
@@ -139,7 +145,7 @@ namespace Couchbase.Query
                 {
                     // don't use prepared plan, execute query directly
                     options.Statement(statement);
-                    var resultAdhoc = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request).ConfigureAwait(false);
+                    var resultAdhoc = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request, attemptToken, hasRetryLogic).ConfigureAwait(false);
                     rootSpan.SetStatus(RequestSpanStatusCode.Ok);
                     success = true;
                     return resultAdhoc;
@@ -155,7 +161,7 @@ namespace Couchbase.Query
 
                         // plan is valid, execute query with it
                         options.Prepared(queryPlan, statement);
-                        var resultCached = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request).ConfigureAwait(false);
+                        var resultCached = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request, attemptToken, hasRetryLogic).ConfigureAwait(false);
                         rootSpan.SetStatus(RequestSpanStatusCode.Ok);
                         success = true;
                         return resultCached;
@@ -181,7 +187,7 @@ namespace Couchbase.Query
                     _logger.LogDebug("Using enhanced prepared statement behavior for request {currentContextId}", options.CurrentContextId);
                     // execute combined prepare & execute query
                     options.AutoExecute(true);
-                    var result = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan).ConfigureAwait(false);
+                    var result = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, null, attemptToken, hasRetryLogic).ConfigureAwait(false);
 
                     // add/replace query plan name in query cache
                     if (result is StreamingQueryResult<T> streamingResult) // NOTE: hack to not make 'PreparedPlanName' property public
@@ -198,15 +204,15 @@ namespace Couchbase.Query
                 _logger.LogDebug("Using legacy prepared statement behavior for request {currentContextId}", options.CurrentContextId);
 
                 // older style, prepare then execute
-                var preparedResult = await ExecuteQuery<QueryPlan>(options, _queryPlanSerializer, rootSpan).ConfigureAwait(false);
-                queryPlan = await preparedResult.FirstAsync().ConfigureAwait(false);
+                using var preparedResult = await ExecuteQuery<QueryPlan>(options, _queryPlanSerializer, rootSpan, null, attemptToken, hasRetryLogic).ConfigureAwait(false);
+                queryPlan = await preparedResult.FirstAsync(attemptToken).ConfigureAwait(false);
 
                 // add plan to cache and execute
                 _queryCache.TryAdd(statement, queryPlan);
                 options.Prepared(queryPlan, statement);
 
                 // execute query using plan
-                var finalResult = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request).ConfigureAwait(false);
+                var finalResult = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request, attemptToken, hasRetryLogic).ConfigureAwait(false);
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
                 success = true;
                 return finalResult;
@@ -220,10 +226,9 @@ namespace Couchbase.Query
             }
         }
 
-        private async Task<IQueryResult<T>> ExecuteQuery<T>(QueryOptions options, ITypeSerializer serializer, IRequestSpan span, IRequest? request = null)
+        private async Task<IQueryResult<T>> ExecuteQuery<T>(QueryOptions options, ITypeSerializer serializer, IRequestSpan span,
+            IRequest? request, CancellationToken attemptToken, bool hasRetryLogic)
         {
-            using var cts = options.Token.FallbackToTimeout(options.TimeoutValue ?? ClusterOptions.Default.QueryTimeout);
-
             var currentContextId = options.CurrentContextId ?? DefaultClientContextId;
 
             QueryErrorContext ErrorContextFactory(QueryResultBase<T> failedQueryResult, HttpStatusCode statusCode)
@@ -271,7 +276,7 @@ namespace Couchbase.Query
 
             _logger.LogDebug("Sending query {contextId} to node {endpoint}.", options.CurrentContextId, queryUri);
 
-            QueryResultBase<T> queryResult;
+            QueryResultBase<T>? queryResult = null;
             try
             {
                 using var dispatchSpan = span.DispatchSpan(options)
@@ -281,7 +286,7 @@ namespace Couchbase.Query
                     .WithLocalId(options.CurrentContextId)
                     .WithLocalPort((uint)queryUri.Port);
 
-                var httpClient = CreateHttpClient(options.TimeoutValue ?? ClusterOptions.Default.QueryTimeout);
+                var httpClient = CreateHttpClient(Timeout.InfiniteTimeSpan);
                 try
                 {
                     var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, queryUri)
@@ -297,21 +302,22 @@ namespace Couchbase.Query
 
                     requestStopwatch.Restart();
 
-                    var response = await httpClient.SendAsync(httpRequestMessage,
+                    var response = await SendAsync(httpClient, httpRequestMessage,
                         options.StreamResultsInternal
                             ? HttpCompletionOption.ResponseHeadersRead
                             : HttpClientFactory.DefaultCompletionOption,
-                        cts.FallbackToToken(options.Token)).ConfigureAwait(false);
+                        attemptToken).ConfigureAwait(false);
 
                     operationElapsed = requestStopwatch.Elapsed;
 
                     dispatchSpan.Dispose();
 
-                    var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                    var stream = await response.Content.ReadAsStreamAsync(attemptToken).ConfigureAwait(false);
 
                     if (serializer is IStreamingTypeDeserializer streamingDeserializer)
                     {
-                        queryResult = new StreamingQueryResult<T>(stream, streamingDeserializer, ErrorContextFactory, ownedForCleanup: httpClient);
+                        queryResult = new StreamingQueryResult<T>(stream, streamingDeserializer, ErrorContextFactory, ownedForCleanup: httpClient,
+                            rowsToken: options.Token);
                     }
                     else
                     {
@@ -322,7 +328,7 @@ namespace Couchbase.Query
                     queryResult.Success = response.StatusCode == HttpStatusCode.OK;
 
                     //read the header and stop when we reach the queried rows
-                    await queryResult.InitializeAsync(cts?.Token ?? options.Token).ConfigureAwait(false);
+                    await queryResult.InitializeAsync(attemptToken).ConfigureAwait(false);
 
                     if (response.StatusCode != HttpStatusCode.OK || queryResult.MetaData?.Status != QueryStatus.Success)
                     {
@@ -385,6 +391,7 @@ namespace Couchbase.Query
                     // disposes of the returned IQueryResult. HttpClient is not simply disposed in every case because doing so
                     // causes exceptions in .NET 4 when using HttpCompletionOption.ResponseHeadersRead because it closes the socket
                     // before the body is fully read.
+                    queryResult?.Dispose();
                     httpClient.Dispose();
                     throw;
                 }
@@ -450,12 +457,22 @@ namespace Couchbase.Query
                     QueryStatus = QueryStatus.Fatal
                 };
 
+                var canceled = new RequestCanceledException("The query was canceled.", e)
+                {
+                    Context = context
+                };
+
                 // Retriable transport error → exclude this node and let the orchestrator re-dispatch
                 // A request with a target node keeps that node, so the retry goes to the same node.
                 if (targetNodeUuid is null
                         ? e.TryExcludeFailedNode(options.IsIdempotent, requestBase, queryUri)
                         : e.IsRetriableTransportError(options.IsIdempotent))
                 {
+                    if (!hasRetryLogic)
+                    {
+                        throw canceled;
+                    }
+
                     _logger.LogDebug(LoggingEvents.QueryEvent,
                         "Request {currentContextId} hit a retriable transport error on node {endpoint}, will retry.",
                         currentContextId, queryUri);
@@ -470,17 +487,11 @@ namespace Couchbase.Query
                     // NoRetryException is surfaced only if the retry strategy decides not to retry.
                     var failResult = new BlockQueryResult<T>(Stream.Null, serializer);
                     failResult.RetryReason = RetryReason.ServiceNotAvailable;
-                    failResult.NoRetryException = new RequestCanceledException("The query was canceled.", e)
-                    {
-                        Context = context
-                    };
+                    failResult.NoRetryException = canceled;
                     return failResult;
                 }
 
-                throw new RequestCanceledException("The query was canceled.", e)
-                {
-                    Context = context
-                };
+                throw canceled;
             }
 
             MetricTracker.AppTelemetry.TrackOperation(

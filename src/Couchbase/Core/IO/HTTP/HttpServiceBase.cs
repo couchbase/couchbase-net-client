@@ -1,6 +1,8 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
@@ -42,6 +44,27 @@ namespace Couchbase.Core.IO.HTTP
         public ulong ConnectionId { get; } = SequenceGenerator.GetRandomLong();
 
         /// <summary>
+        /// Clock for the deadline that <see cref="CreateDeadline"/> makes. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
+        /// <summary>
+        /// Makes the deadline for a call that has no attempt token. The source ends at the timeout or
+        /// when the caller's token is cancelled. Returns null when an attempt token is set.
+        /// </summary>
+        protected CancellationTokenSource? CreateDeadline(CancellationToken attemptToken, TimeSpan timeout,
+            CancellationToken callerToken) =>
+            HasRetryLogic(attemptToken) ? null : TimeProvider.CreateCancellationTokenPairSource(timeout, callerToken);
+
+        /// <summary>
+        /// Tells if the caller retries the request when the client returns a result flagged for retry.
+        /// </summary>
+        protected static bool HasRetryLogic(CancellationToken attemptToken) =>
+            // The retry logic always passes a token that can be cancelled, so a token that cannot means
+            // the caller has no retry logic, such as an index manager.
+            attemptToken.CanBeCanceled;
+
+        /// <summary>
         /// The clusterOptions context for this instance.
         /// </summary>
        // protected ConfigHandlerBase Context { get; set; }
@@ -72,6 +95,35 @@ namespace Couchbase.Core.IO.HTTP
 
             return httpClient;
         }
+
+        /// <summary>
+        /// Sends the request of one attempt. When the HTTP handler does not set up a new connection within
+        /// <see cref="ClusterOptions.HttpConnectTimeout"/>, it throws <see cref="HttpConnectTimeoutException"/>.
+        /// </summary>
+#if NETCOREAPP3_1_OR_GREATER
+        internal static async Task<HttpResponseMessage> SendAsync(HttpClient httpClient, HttpRequestMessage request,
+            HttpCompletionOption completionOption, CancellationToken attemptToken)
+        {
+            try
+            {
+                return await httpClient.SendAsync(request, completionOption, attemptToken).ConfigureAwait(false);
+            }
+            // The handler fails a connect that passes its limit with a cancel that wraps a TimeoutException.
+            // HttpClient.Timeout makes the same shape, so it must be infinite. A cancelled attempt token means
+            // the deadline or the caller ended the attempt, so only a live token with this shape is the connect limit.
+            catch (OperationCanceledException e) when (e.InnerException is System.TimeoutException
+                                                       && !attemptToken.IsCancellationRequested
+                                                       && httpClient.Timeout == Timeout.InfiniteTimeSpan)
+            {
+                throw new HttpConnectTimeoutException(e);
+            }
+        }
+#else
+        // The netstandard handler has no connect limit.
+        internal static Task<HttpResponseMessage> SendAsync(HttpClient httpClient, HttpRequestMessage request,
+            HttpCompletionOption completionOption, CancellationToken attemptToken) =>
+            httpClient.SendAsync(request, completionOption, attemptToken);
+#endif
 
         protected Exception HandleHttpException<TErrorContext>(
             Exception ex,

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.Operations;
 
@@ -7,6 +8,12 @@ namespace Couchbase.Core.Retry
     internal interface IRetryOrchestrator
     {
         Task<T> RetryAsync<T>(Func<Task<T>> send, IRequest request) where T : IServiceResult;
+
+        /// <summary>
+        /// Retries <paramref name="send"/> and passes it a token that ends at the request deadline
+        /// or when the caller's token is cancelled. Each attempt gets the same token.
+        /// </summary>
+        Task<T> RetryAsync<T>(Func<CancellationToken, Task<T>> send, IRequest request) where T : IServiceResult;
 
         Task<ResponseStatus> RetryAsync(BucketBase bucket, IOperation operation, CancellationTokenPair tokenPair = default);
     }

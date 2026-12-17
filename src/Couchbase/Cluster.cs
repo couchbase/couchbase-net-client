@@ -523,12 +523,12 @@ namespace Couchbase
                 RetryStrategy =  options.RetryStrategyValue ?? _retryStrategy
             };
 
-            async Task<IQueryResult<T>> Func()
+            async Task<IQueryResult<T>> Func(CancellationToken attemptToken)
             {
                 var client1 = LazyQueryClient.GetValueOrThrow();
                 var statement1 = statement;
                 var options1 = options!;
-                return await client1.QueryAsync<T>(statement1, options1, request).ConfigureAwait(false);
+                return await client1.QueryAsync<T>(statement1, options1, request, attemptToken).ConfigureAwait(false);
             }
 
             return await _retryOrchestrator.RetryAsync(Func, request).ConfigureAwait(false);
@@ -573,11 +573,11 @@ namespace Couchbase
 
             var request = AnalyticsRequest.Create(statement, options);
 
-            async Task<IAnalyticsResult<T>> Func()
+            async Task<IAnalyticsResult<T>> Func(CancellationToken attemptToken)
             {
                 var client1 = LazyAnalyticsClient.GetValueOrThrow();
                 var options1 = options;
-                return await client1.QueryAsync<T>(statement, options1, request).ConfigureAwait(false);
+                return await client1.QueryAsync<T>(statement, options1, request, attemptToken).ConfigureAwait(false);
             }
 
             return await _retryOrchestrator.RetryAsync(Func, request).ConfigureAwait(false);
@@ -600,7 +600,6 @@ namespace Couchbase
         {
             options ??= new SearchOptions();
             options.TimeoutValue ??= _context.ClusterOptions.SearchTimeout;
-            options.Token = options.Token.FallbackToTimeout(options.TimeoutValue.Value)?.Token ?? options.Token;
 
             // Both write the top-level "score" field, so this is checked before the capability check
             // below, and so raises the same error against any server version.
@@ -642,10 +641,10 @@ namespace Couchbase
                 RetryStrategy = options.RetryStrategyValue ?? _retryStrategy
             };
 
-            async Task<ISearchResult> Func()
+            async Task<ISearchResult> Func(CancellationToken attemptToken)
             {
                 var client1 = LazySearchClient.GetValueOrThrow();
-                return await client1.QueryAsync(indexName, ftsSearchRequest, searchRequest.VectorSearch, searchRequest.Scope, options.Token).ConfigureAwait(false);
+                return await client1.QueryAsync(indexName, ftsSearchRequest, searchRequest.VectorSearch, searchRequest.Scope, attemptToken).ConfigureAwait(false);
             }
 
             return await _retryOrchestrator.RetryAsync(Func, ftsSearchRequest).ConfigureAwait(false);

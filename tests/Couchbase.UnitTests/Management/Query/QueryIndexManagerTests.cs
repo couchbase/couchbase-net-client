@@ -421,7 +421,8 @@ namespace Couchbase.UnitTests.Management.Query
             }
 
             public DateTime? LastActivity { get; }
-            public Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
+            public Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null,
+                CancellationToken attemptToken = default)
             {
                 options.Statement("SELECT 1;");
                 FormValues = options.GetFormValues();
