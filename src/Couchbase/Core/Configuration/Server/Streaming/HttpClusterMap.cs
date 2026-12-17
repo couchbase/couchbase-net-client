@@ -50,7 +50,10 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             {
                 response.EnsureSuccessStatusCode();
                 var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                return await ConfigParser.ParseBucketConfigAsync(stream, uri.Host, _context.NetworkSelector, cancellationToken).ConfigureAwait(false);
+                return await ConfigParser.ParseBucketConfigAsync(stream, uri.Host, _context.NetworkSelector,
+                    _context.ConfigReceiptLog,
+                    new ConfigSource(new HostEndpointWithPort(uri.Host, uri.Port), ConfigSourceKind.HttpFetch),
+                    bucketName, cancellationToken).ConfigureAwait(false);
             }
         }
     }

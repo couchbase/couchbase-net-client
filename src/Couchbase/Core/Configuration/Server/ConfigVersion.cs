@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Couchbase.Core.Configuration.Server;
@@ -19,7 +20,13 @@ internal readonly struct ConfigVersion : IEquatable<ConfigVersion>, IComparable<
     {
         Epoch = epoch;
         Revision = revision;
-        _configVersionToString = $"{Epoch}/{Revision}";
+        // RFC 0087 writes a revision as epoch.rev.
+#if NET6_0_OR_GREATER
+        _configVersionToString = string.Create(CultureInfo.InvariantCulture, $"{epoch}.{revision}");
+#else
+        _configVersionToString = epoch.ToString(CultureInfo.InvariantCulture) + "." +
+                                 revision.ToString(CultureInfo.InvariantCulture);
+#endif
     }
 
     /// <summary>

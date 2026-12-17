@@ -14,6 +14,7 @@ using Couchbase.Core.IO.Compression;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
+using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -48,6 +49,15 @@ public class ConfigParserTests
 
     private static readonly NetworkSelector Selector = TestNetworkSelector.Create();
 
+    // Logs nothing, for the tests that do not check the config log.
+    private static readonly ConfigReceiptLog NoLog = TestConfigReceiptLog.Create();
+
+    private static readonly ConfigSource KvSource = new(new HostEndpointWithPort(OriginHost, 11210), ConfigSourceKind.KvFetch);
+
+    private static readonly ConfigSource HttpSource = new(new HostEndpointWithPort(OriginHost, 8091), ConfigSourceKind.HttpStreaming);
+
+    private static readonly ConfigSource HttpFetchSource = new(new HostEndpointWithPort(OriginHost, 8091), ConfigSourceKind.HttpFetch);
+
     // Bounds each wait on a parse, so a regression fails instead of hanging.
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
@@ -62,7 +72,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath));
 
         var config = ConfigParser.ParseBucketConfig(body, DataType.Json, OriginHost, Transcoder, Compressor,
-            NoopRequestSpan.Instance, Selector);
+            NoopRequestSpan.Instance, Selector, NoLog, KvSource);
 
         Assert.NotNull(config);
         Assert.Equal("default", config.Name);
@@ -77,7 +87,7 @@ public class ConfigParserTests
         using var compressed = new SnappierCompression().Compress(json);
 
         var config = ConfigParser.ParseBucketConfig(compressed.Memory, DataType.Json | DataType.Snappy, OriginHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, Selector);
+            Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource);
 
         Assert.NotNull(config);
         Assert.Equal("default", config.Name);
@@ -91,7 +101,7 @@ public class ConfigParserTests
         using var compressed = new SnappierCompression().Compress(json);
 
         var config = ConfigParser.ParseBucketConfig(compressed.Memory, DataType.Json | DataType.Snappy, OriginHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, Selector);
+            Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource);
 
         AssertHostsAreTheOriginHost(config);
     }
@@ -103,14 +113,14 @@ public class ConfigParserTests
         using var compressed = new SnappierCompression().Compress(json);
 
         Assert.Throws<InvalidOperationException>(() => ConfigParser.ParseBucketConfig(compressed.Memory,
-            DataType.Json | DataType.Snappy, OriginHost, Transcoder, null, NoopRequestSpan.Instance, Selector));
+            DataType.Json | DataType.Snappy, OriginHost, Transcoder, null, NoopRequestSpan.Instance, Selector, NoLog, KvSource));
     }
 
     [Fact]
     public void ParseBucketConfig_EmptyBody_GivesNull()
     {
         Assert.Null(ConfigParser.ParseBucketConfig(ReadOnlyMemory<byte>.Empty, DataType.Json, OriginHost, Transcoder, Compressor,
-            NoopRequestSpan.Instance, Selector));
+            NoopRequestSpan.Instance, Selector, NoLog, KvSource));
     }
 
     [Fact]
@@ -119,7 +129,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes("not a config");
 
         Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(body, DataType.Json, OriginHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, Selector));
+            Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource));
     }
 
     [Fact]
@@ -128,7 +138,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ConfigWithNoNodesExt);
 
         var e = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(body, DataType.Json, OriginHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, Selector));
+            Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource));
 
         Assert.Contains("nodesExt", e.Message);
     }
@@ -142,13 +152,13 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath));
 
         Assert.Throws<ArgumentException>(() => ConfigParser.ParseBucketConfig(body, DataType.Json, originHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, Selector));
+            Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource));
     }
 
     [Fact]
     public void ParseBucketConfig_JsonTextWithAHostPlaceholder_GivesTheOriginHost()
     {
-        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigLocalhostPath), OriginHost, Selector);
+        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigLocalhostPath), OriginHost, Selector, NoLog, HttpSource);
 
         AssertHostsAreTheOriginHost(config);
     }
@@ -158,7 +168,7 @@ public class ConfigParserTests
     {
         var expected = ResourceHelper.ReadResource(ConfigPath, InternalSerializationContext.Default.BucketConfig);
 
-        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigPath), OriginHost, Selector);
+        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigPath), OriginHost, Selector, NoLog, HttpSource);
 
         Assert.Equal(expected, config);
     }
@@ -166,13 +176,13 @@ public class ConfigParserTests
     [Fact]
     public void ParseBucketConfig_JsonTextNull_Throws()
     {
-        Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig("null", OriginHost, Selector));
+        Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig("null", OriginHost, Selector, NoLog, HttpSource));
     }
 
     [Fact]
     public void ParseBucketConfig_JsonTextWithNoNodesExt_Throws()
     {
-        var e = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(ConfigWithNoNodesExt, OriginHost, Selector));
+        var e = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(ConfigWithNoNodesExt, OriginHost, Selector, NoLog, HttpSource));
 
         Assert.Contains("nodesExt", e.Message);
     }
@@ -182,7 +192,7 @@ public class ConfigParserTests
     [InlineData("")]
     public void ParseBucketConfig_JsonTextAndNoOriginHost_Throws(string originHost)
     {
-        Assert.Throws<ArgumentException>(() => ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigPath), originHost, Selector));
+        Assert.Throws<ArgumentException>(() => ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigPath), originHost, Selector, NoLog, HttpSource));
     }
 
     [Fact]
@@ -190,7 +200,8 @@ public class ConfigParserTests
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigLocalhostPath)));
 
-        var config = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, CancellationToken.None);
+        var config = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, NoLog, HttpFetchSource, null,
+            CancellationToken.None);
 
         AssertHostsAreTheOriginHost(config);
     }
@@ -200,8 +211,8 @@ public class ConfigParserTests
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ConfigWithNoNodesExt));
 
-        var e = await Assert.ThrowsAsync<JsonException>(() => ConfigParser.ParseBucketConfigAsync(stream, OriginHost,
-            Selector, CancellationToken.None));
+        var e = await Assert.ThrowsAsync<JsonException>(() => ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, NoLog, HttpFetchSource, null,
+            CancellationToken.None));
 
         Assert.Contains("nodesExt", e.Message);
     }
@@ -213,8 +224,8 @@ public class ConfigParserTests
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath)));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => ConfigParser.ParseBucketConfigAsync(stream, originHost,
-            Selector, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => ConfigParser.ParseBucketConfigAsync(stream, originHost, Selector, NoLog, HttpFetchSource, null,
+            CancellationToken.None));
     }
 
     [Fact]
@@ -223,7 +234,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ClusterConfigWithAPlaceholder);
 
         var config = ConfigParser.ParseClusterConfig(body, DataType.Json, OriginHost, Transcoder, Compressor,
-            NoopRequestSpan.Instance, TestNetworkSelector.Create(NetworkResolution.External));
+            NoopRequestSpan.Instance, TestNetworkSelector.Create(NetworkResolution.External), NoLog, KvSource);
 
         Assert.IsType<ClusterConfig>(config);
         Assert.Equal(new ConfigVersion(1, 3), config.ConfigVersion);
@@ -239,7 +250,7 @@ public class ConfigParserTests
         using var compressed = new SnappierCompression().Compress(Encoding.UTF8.GetBytes(ClusterConfigWithAPlaceholder));
 
         var config = ConfigParser.ParseClusterConfig(compressed.Memory, DataType.Json | DataType.Snappy, OriginHost,
-            Transcoder, Compressor, NoopRequestSpan.Instance, Selector);
+            Transcoder, Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource);
 
         Assert.NotNull(config);
         Assert.Equal(new ConfigVersion(1, 3), config.ConfigVersion);
@@ -254,7 +265,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath));
 
         var config = ConfigParser.ParseClusterConfig(body, DataType.Json, OriginHost, Transcoder, Compressor,
-            NoopRequestSpan.Instance, Selector);
+            NoopRequestSpan.Instance, Selector, NoLog, KvSource);
 
         Assert.IsType<ClusterConfig>(config);
         Assert.Equal(bucketConfig.ConfigVersion, config.ConfigVersion);
@@ -266,7 +277,7 @@ public class ConfigParserTests
     public void ParseClusterConfig_EmptyBody_GivesNull()
     {
         Assert.Null(ConfigParser.ParseClusterConfig(ReadOnlyMemory<byte>.Empty, DataType.Json, OriginHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, Selector));
+            Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource));
     }
 
     [Fact]
@@ -275,7 +286,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ConfigWithNoNodesExt);
 
         var e = Assert.Throws<JsonException>(() => ConfigParser.ParseClusterConfig(body, DataType.Json, OriginHost,
-            Transcoder, Compressor, NoopRequestSpan.Instance, Selector));
+            Transcoder, Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource));
 
         Assert.Contains("nodesExt", e.Message);
     }
@@ -286,7 +297,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ClusterConfigWithAPlaceholder);
 
         Assert.Throws<ArgumentNullException>(() => ConfigParser.ParseClusterConfig(body, DataType.Json, OriginHost,
-            Transcoder, Compressor, NoopRequestSpan.Instance, null));
+            Transcoder, Compressor, NoopRequestSpan.Instance, null, NoLog, KvSource));
     }
 
     // A bucket can be named CLUSTER. Each bucket entry reads it as that bucket.
@@ -300,9 +311,10 @@ public class ConfigParserTests
         var configs = new[]
         {
             ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost, Transcoder,
-                Compressor, NoopRequestSpan.Instance, Selector),
-            ConfigParser.ParseBucketConfig(json, OriginHost, Selector),
-            await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, CancellationToken.None)
+                Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource),
+            ConfigParser.ParseBucketConfig(json, OriginHost, Selector, NoLog, HttpSource),
+            await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, NoLog,
+                HttpFetchSource, null, CancellationToken.None)
                 .WaitAsync(Deadline)
         };
 
@@ -327,10 +339,11 @@ public class ConfigParserTests
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
 
         var fromBody = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json),
-            DataType.Json, OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector));
-        var fromText = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(json, OriginHost, Selector));
+            DataType.Json, OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource));
+        var fromText = Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(json, OriginHost, Selector, NoLog, HttpSource));
         var fromStream = await Assert.ThrowsAsync<JsonException>(() =>
-            ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, CancellationToken.None).WaitAsync(Deadline));
+            ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, NoLog,
+                HttpFetchSource, null, CancellationToken.None).WaitAsync(Deadline));
 
         Assert.All(new[] { fromBody, fromText, fromStream }, e => Assert.Contains("no bucket name", e.Message));
     }
@@ -358,9 +371,10 @@ public class ConfigParserTests
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
 
         var fromBody = ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost,
-            Transcoder, Compressor, NoopRequestSpan.Instance, Selector);
-        var fromText = ConfigParser.ParseBucketConfig(json, OriginHost, Selector);
-        var fromStream = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, CancellationToken.None)
+            Transcoder, Compressor, NoopRequestSpan.Instance, Selector, NoLog, KvSource);
+        var fromText = ConfigParser.ParseBucketConfig(json, OriginHost, Selector, NoLog, HttpSource);
+        var fromStream = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector, NoLog,
+                HttpFetchSource, null, CancellationToken.None)
             .WaitAsync(Deadline);
 
         Assert.NotNull(fromBody);
@@ -376,7 +390,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(PrivateLinkPath));
 
         var config = ConfigParser.ParseBucketConfig(body, DataType.Json, OriginHost, Transcoder, Compressor,
-            NoopRequestSpan.Instance, TestNetworkSelector.Create(NetworkResolution.External));
+            NoopRequestSpan.Instance, TestNetworkSelector.Create(NetworkResolution.External), NoLog, KvSource);
 
         AssertOnPrivateLinkExternal(config);
     }
@@ -384,8 +398,7 @@ public class ConfigParserTests
     [Fact]
     public void ParseBucketConfig_JsonText_MapsTheConfigOnTheNetworkOfTheSelector()
     {
-        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(PrivateLinkPath), OriginHost,
-            TestNetworkSelector.Create(NetworkResolution.External));
+        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(PrivateLinkPath), OriginHost, TestNetworkSelector.Create(NetworkResolution.External), NoLog, HttpSource);
 
         AssertOnPrivateLinkExternal(config);
     }
@@ -395,8 +408,8 @@ public class ConfigParserTests
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(PrivateLinkPath)));
 
-        var config = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost,
-            TestNetworkSelector.Create(NetworkResolution.External), CancellationToken.None).WaitAsync(Deadline);
+        var config = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, TestNetworkSelector.Create(NetworkResolution.External), NoLog, HttpFetchSource, null,
+            CancellationToken.None).WaitAsync(Deadline);
 
         AssertOnPrivateLinkExternal(config);
     }
@@ -407,7 +420,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath));
 
         var config = ConfigParser.ParseBucketConfig(body, DataType.Json, OriginHost, Transcoder, Compressor,
-            NoopRequestSpan.Instance, TestNetworkSelector.PickedExternal());
+            NoopRequestSpan.Instance, TestNetworkSelector.PickedExternal(), NoLog, KvSource);
 
         Assert.Null(config);
     }
@@ -415,8 +428,7 @@ public class ConfigParserTests
     [Fact]
     public void ParseBucketConfig_JsonTextWithNoNodeOnThePickedNetwork_GivesNull()
     {
-        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigPath), OriginHost,
-            TestNetworkSelector.PickedExternal());
+        var config = ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigPath), OriginHost, TestNetworkSelector.PickedExternal(), NoLog, HttpSource);
 
         Assert.Null(config);
     }
@@ -426,7 +438,7 @@ public class ConfigParserTests
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath)));
 
-        var config = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, TestNetworkSelector.PickedExternal(),
+        var config = await ConfigParser.ParseBucketConfigAsync(stream, OriginHost, TestNetworkSelector.PickedExternal(), NoLog, HttpFetchSource, null,
             CancellationToken.None).WaitAsync(Deadline);
 
         Assert.Null(config);
@@ -438,7 +450,7 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ConfigWithNoNodesExt);
 
         Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(body, DataType.Json, OriginHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, TestNetworkSelector.PickedExternal()));
+            Compressor, NoopRequestSpan.Instance, TestNetworkSelector.PickedExternal(), NoLog, KvSource));
     }
 
     [Fact]
@@ -447,9 +459,22 @@ public class ConfigParserTests
         var body = Encoding.UTF8.GetBytes(ResourceHelper.ReadResource(ConfigPath));
 
         Assert.Throws<ArgumentNullException>(() => ConfigParser.ParseBucketConfig(body, DataType.Json, OriginHost, Transcoder,
-            Compressor, NoopRequestSpan.Instance, null));
+            Compressor, NoopRequestSpan.Instance, null, NoLog, KvSource));
         Assert.Throws<ArgumentNullException>(() => ConfigParser.ParseBucketConfig(ResourceHelper.ReadResource(ConfigPath),
-            OriginHost, null));
+            OriginHost, null, NoLog, HttpSource));
+    }
+
+    [Fact]
+    public async Task Parse_NoReceiptLog_Throws()
+    {
+        var json = ResourceHelper.ReadResource(ConfigPath);
+
+        Assert.Throws<ArgumentNullException>(() => ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json), DataType.Json,
+            OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, null, KvSource));
+        Assert.Throws<ArgumentNullException>(() => ConfigParser.ParseBucketConfig(json, OriginHost, Selector, null, HttpSource));
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector,
+            null, HttpFetchSource, null, CancellationToken.None));
     }
 
     private static void AssertOnPrivateLinkExternal(BucketConfig config)
@@ -470,4 +495,223 @@ public class ConfigParserTests
         Assert.Equal(new[] { $"{OriginHost}:11210" }, config.VBucketServerMap.ServerList);
         Assert.Equal(OriginHost, config.GetNodes().Single().Hostname);
     }
+
+    #region Receipt log (NCBC-4459, RFC 0087)
+
+
+    // The log gives the JSON as the server sent it: with $HOST, before the parser replaces it.
+    [Fact]
+    public void Parse_KvBody_LogsTheJsonAsReceived()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        var config = ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost, Transcoder,
+            Compressor, NoopRequestSpan.Instance, Selector, ReceiptLog(logger), KvSource);
+
+        Assert.NotNull(config);
+        Assert.Contains("$HOST", json);
+        Assert.Equal(
+            $"Saw config for bucket [default] for the first time, at revision 0.59, from {OriginHost}:11210 (KV fetch): {json}",
+            Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Parse_SnappyBody_LogsTheDecompressedJson()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        using var compressed = new SnappierCompression().Compress(Encoding.UTF8.GetBytes(json));
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        ConfigParser.ParseBucketConfig(compressed.Memory, DataType.Json | DataType.Snappy, OriginHost, Transcoder, Compressor,
+            NoopRequestSpan.Instance, Selector, ReceiptLog(logger), KvSource);
+
+        Assert.EndsWith($"(KV fetch): {json}", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Parse_HttpStreamingLine_Logs()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        var config = ConfigParser.ParseBucketConfig(json, OriginHost, Selector, ReceiptLog(logger),
+            HttpSource, "default");
+
+        Assert.Equal(ConfigParser.ParseBucketConfig(json, OriginHost, Selector, NoLog, HttpSource), config);
+        Assert.EndsWith($"from {OriginHost}:8091 (HTTP streaming): {json}", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public async Task ParseAsync_HttpFetch_LogsAndGivesTheSameConfig()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ListLogger<ConfigReceiptLog>();
+        using var logged = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        using var plain = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+        var config = await ConfigParser.ParseBucketConfigAsync(logged, OriginHost, Selector, ReceiptLog(logger),
+            HttpFetchSource, "default", CancellationToken.None)
+            .WaitAsync(Deadline);
+
+        Assert.Equal(await ConfigParser.ParseBucketConfigAsync(plain, OriginHost, Selector, NoLog, HttpFetchSource, null,
+            CancellationToken.None)
+            .WaitAsync(Deadline), config);
+        Assert.EndsWith($"(HTTP fetch): {json}", Assert.Single(logger.Entries).Message);
+    }
+
+    [Theory]
+    [InlineData("{\"rev\":2,\"name\":\"default\",\"nodesExt\":[")]
+    [InlineData(ConfigWithNoNodesExt)]
+    public void Parse_ConfigTheSdkCannotRead_LogsAWarningAndStillThrows(string body)
+    {
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        Assert.ThrowsAny<JsonException>(() => ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(body), DataType.Json,
+            OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, ReceiptLog(logger),
+            KvSource, bucketName: "default"));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+        Assert.StartsWith($"Ignored config for bucket [default] from {OriginHost}:11210 (KV fetch), as it could not be parsed (", entry.Message);
+        Assert.EndsWith(body, entry.Message);
+    }
+
+    // The body is binary, so the line gives the start of it as base64.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(10_000)]
+    public void Parse_SnappyBodyThatCannotBeDecompressed_LogsAWarningAndStillThrows(int length)
+    {
+        var body = Enumerable.Repeat((byte)0xFF, length).ToArray();
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        var error = Assert.ThrowsAny<Exception>(() => ConfigParser.ParseBucketConfig(body, DataType.Json | DataType.Snappy,
+            OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, ReceiptLog(logger),
+            KvSource, bucketName: "default"));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+        Assert.Equal(
+            $"Ignored config for bucket [default] from {OriginHost}:11210 (KV fetch), as it could not be parsed ({error.Message}): " +
+            $"Snappy body as base64: {Convert.ToBase64String(body.Take(3000).ToArray())}", entry.Message);
+    }
+
+    // RFC 0087 logs a config as early as possible, so a config that the network selector then ignores is still logged.
+    [Fact]
+    public void Parse_ConfigIgnoredForItsNetwork_IsStillLogged()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        var config = ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost, Transcoder,
+            Compressor, NoopRequestSpan.Instance, TestNetworkSelector.PickedExternal(), ReceiptLog(logger),
+            KvSource);
+
+        Assert.Null(config);
+        Assert.StartsWith("Saw config for bucket [default]", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Parse_HttpStreamingConfigIgnoredForItsNetwork_IsStillLogged()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        Assert.Null(ConfigParser.ParseBucketConfig(json, OriginHost, TestNetworkSelector.PickedExternal(), ReceiptLog(logger),
+            HttpSource, "default"));
+
+        Assert.StartsWith("Saw config for bucket [default]", Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void Forget_NextConfigIsLoggedAsTheFirst()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ListLogger<ConfigReceiptLog>();
+        var log = ReceiptLog(logger);
+        ConfigParser.ParseBucketConfig(json, OriginHost, Selector, log, KvSource);
+
+        log.Forget();
+        ConfigParser.ParseBucketConfig(json, OriginHost, Selector, log, KvSource);
+
+        Assert.Equal(2, logger.Entries.Count(e => e.Message.StartsWith("Saw config for bucket [default] for the first time")));
+    }
+
+    // A DNS SRV rebootstrap can lead to another cluster with lower revisions. The config on which the selector picks
+    // the network again is logged as the first, even after a config of the old cluster at a higher revision.
+    [Fact]
+    public void Parse_PickNetworkAgain_LogsTheConfigAsTheFirst()
+    {
+        var json = ResourceHelper.ReadResource(ConfigLocalhostPath);
+        var logger = new ListLogger<ConfigReceiptLog>();
+        var log = ReceiptLog(logger);
+        var higher = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        higher["rev"] = 1000;
+        ConfigParser.ParseClusterConfig(Encoding.UTF8.GetBytes(higher.ToJsonString()), DataType.Json, OriginHost,
+            Transcoder, Compressor, NoopRequestSpan.Instance, Selector, log, KvSource);
+        logger.Clear();
+
+        ConfigParser.ParseClusterConfig(Encoding.UTF8.GetBytes(json), DataType.Json, OriginHost, Transcoder, Compressor,
+            NoopRequestSpan.Instance, TestNetworkSelector.Create(), log, KvSource, pickNetworkAgain: true);
+
+        Assert.StartsWith("Saw cluster-level config for the first time, at revision 0.59",
+            Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void ParseClusterConfig_LogsTheClusterConfigAsReceived()
+    {
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        ConfigParser.ParseClusterConfig(Encoding.UTF8.GetBytes(ClusterConfigWithAPlaceholder), DataType.Json,
+            OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, ReceiptLog(logger), KvSource);
+
+        Assert.Equal(
+            $"Saw cluster-level config for the first time, at revision 1.3, from {OriginHost}:11210 (KV fetch): {ClusterConfigWithAPlaceholder}",
+            Assert.Single(logger.Entries).Message);
+    }
+
+    [Fact]
+    public void ParseClusterConfig_ConfigTheSdkCannotRead_LogsAWarningAndStillThrows()
+    {
+        var logger = new ListLogger<ConfigReceiptLog>();
+
+        Assert.Throws<JsonException>(() => ConfigParser.ParseClusterConfig(Encoding.UTF8.GetBytes(ConfigWithNoNodesExt),
+            DataType.Json, OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, ReceiptLog(logger),
+            KvSource));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+        Assert.StartsWith($"Ignored config from {OriginHost}:11210 (KV fetch), as it could not be parsed (", entry.Message);
+    }
+
+    // A bucket config with no name is a parse error, so it is not logged as a cluster-level config.
+    [Fact]
+    public async Task ParseBucketConfig_NoBucketName_EachEntryLogsOnlyAWarning()
+    {
+        var json = WithName(ResourceHelper.ReadResource(ConfigPath), null);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var logger = new ListLogger<ConfigReceiptLog>();
+        var log = ReceiptLog(logger);
+
+        Assert.Throws<JsonException>(() => ConfigParser.ParseBucketConfig(Encoding.UTF8.GetBytes(json), DataType.Json,
+            OriginHost, Transcoder, Compressor, NoopRequestSpan.Instance, Selector, log, KvSource, "default"));
+        Assert.Throws<JsonException>(() =>
+            ConfigParser.ParseBucketConfig(json, OriginHost, Selector, log, HttpSource, "default"));
+        await Assert.ThrowsAsync<JsonException>(() => ConfigParser.ParseBucketConfigAsync(stream, OriginHost, Selector,
+            log, HttpFetchSource, "default", CancellationToken.None).WaitAsync(Deadline));
+
+        Assert.Equal(3, logger.Entries.Count);
+        Assert.All(logger.Entries, e =>
+        {
+            Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, e.Level);
+            Assert.StartsWith("Ignored config for bucket [default] from ", e.Message);
+            Assert.Contains("no bucket name", e.Message);
+        });
+    }
+
+    private static ConfigReceiptLog ReceiptLog(ListLogger<ConfigReceiptLog> logger) => new(logger, TestRedactor.None);
+
+    #endregion
 }
