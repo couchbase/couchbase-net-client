@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +13,7 @@ namespace Couchbase.Core.Configuration.Server;
 /// <summary>
 /// Keeps the config of a Couchbase or Ephemeral bucket up to date from the bucket nodes.
 /// </summary>
-internal sealed class BucketConfigRefresher : ConfigRefresher
+internal sealed class BucketConfigRefresher : ConfigRefresher<BucketConfig>
 {
     /// <summary>
     /// The longest poll interval of a bucket with a forward vbucket map. The map changes often during a rebalance,
@@ -50,6 +52,12 @@ internal sealed class BucketConfigRefresher : ConfigRefresher
             return rebalancing && interval > RebalancePollInterval ? RebalancePollInterval : interval;
         }
     }
+
+    protected override Task<BucketConfig?> FetchFromNodeAsync(IClusterNode node, ConfigVersion? knownVersion,
+        TimeSpan timeout, CancellationToken token) =>
+        node.GetBucketConfig(knownVersion, timeout, token);
+
+    protected override void Publish(BucketConfig config) => ConfigHandler.PublishBucketConfig(config);
 
     protected override void StartHttpStreaming() => ConfigHandler.StartHttpStreaming(Name);
 }

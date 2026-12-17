@@ -315,15 +315,18 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(50_000, kv.Attempts.Max);
         }
 
-        [Fact]
-        public async Task SendAsync_WithPeriodicStats_DoesNotCountAConfigFetch()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SendAsync_WithPeriodicStats_DoesNotCountAConfigFetch(bool bucketConfig)
         {
             var (context, clock) = CreateStatsContext();
             using var _ = context;
             var collector = context.PeriodicStats;
             collector.Collect();
 
-            await SendAndCompleteAsync(context, clock, new Config());
+            await SendAndCompleteAsync(context, clock,
+                bucketConfig ? (OperationBase)new BucketConfigOperation() : new ClusterConfigOperation());
 
             Assert.Equal(0, collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Attempts.Count);
         }

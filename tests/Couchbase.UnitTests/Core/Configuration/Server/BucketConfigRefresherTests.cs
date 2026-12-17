@@ -54,7 +54,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         BucketConfig getClusterMapResult = new BucketConfig() { RevEpoch = 1, Rev = 1 };
         getClusterMapResult.OnDeserialized();
         IReadOnlyCollection<HostEndpointWithPort> endpoints = new List<HostEndpointWithPort>();
-        mockNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        mockNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(getClusterMapResult));
         mockNode.SetupGet(x => x.IsDead).Returns(false);
         mockNode.SetupGet(x => x.HasKv).Returns(true);
@@ -96,12 +96,12 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         // The connected node has nothing newer at first, so the first pass goes on to every node it may ask.
         var fetches = 0;
         var connected = AddNode(mockBucket, "node-0", push: true);
-        connected.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        connected.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(fetches++ == 0 ? null! : newConfig));
         // A node that joined after a refused bucket has never had a connection.
         var connecting = AddNode(mockBucket, "node-1", push: true);
         connecting.SetupGet(x => x.IsAwaitingFirstConnection).Returns(true);
-        connecting.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        connecting.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((BucketConfig)null!);
         var clock = new SteppableClock();
         using var refresher = CreateRefresher(mockBucket, clock);
@@ -109,12 +109,12 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
 
         refresher.RequestRefresh(new ConfigVersion(1, 3));
         await clock.WaitForSleepAsync(ConfigRefresher.InitialNullConfigRetryDelay).WaitAsync(Deadline);
-        connecting.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        connecting.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Never);
         clock.Advance(ConfigRefresher.InitialNullConfigRetryDelay);
 
         Assert.Equal(newConfig.ConfigVersion, (await publishTcs.Task.WaitAsync(Deadline))!.ConfigVersion);
-        connecting.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        connecting.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -133,7 +133,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         newConfig.OnDeserialized();
         IReadOnlyCollection<HostEndpointWithPort> endpoints = new List<HostEndpointWithPort>();
         var fetches = new AsyncCounter();
-        mockNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        mockNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult<BucketConfig>(fetches.Count < 3 ? null! : newConfig))
             .Callback(() => fetches.Increment());
         mockNode.SetupGet(x => x.IsDead).Returns(false);
@@ -176,13 +176,13 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
 
         var failingNode = new Mock<IClusterNode>();
         var failingFetches = new AsyncCounter();
-        failingNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        failingNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromException<BucketConfig>(new UnambiguousTimeoutException("The request has timed out.")))
             .Callback(() => failingFetches.Increment());
 
         var workingNode = new Mock<IClusterNode>();
         var workingFetches = new AsyncCounter();
-        workingNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        workingNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(workingFetches.Count < 1 ? null! : newConfig))
             .Callback(() => workingFetches.Increment());
 
@@ -227,7 +227,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         newConfig.OnDeserialized();
         IReadOnlyCollection<HostEndpointWithPort> endpoints = new List<HostEndpointWithPort>();
         var fetches = new AsyncCounter();
-        mockNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        mockNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => fetches.Count < 1
                 ? Task.FromException<BucketConfig>(new UnambiguousTimeoutException("The request has timed out."))
                 : Task.FromResult(newConfig))
@@ -266,7 +266,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         for (var i = 0; i < 2; i++)
         {
             var mockNode = new Mock<IClusterNode>();
-            mockNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            mockNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .Returns(async (ConfigVersion? _, TimeSpan? _, CancellationToken token) =>
                 {
                     try
@@ -311,7 +311,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using ClusterContext mockContext = mockBucket.Context;
         IReadOnlyCollection<HostEndpointWithPort> endpoints = new List<HostEndpointWithPort>();
         var mockNode = new Mock<IClusterNode>();
-        mockNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        mockNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((BucketConfig)null!);
         mockNode.SetupGet(x => x.IsDead).Returns(false);
         mockNode.SetupGet(x => x.HasKv).Returns(true);
@@ -418,7 +418,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: bc => publishTcs.TrySetResult(bc));
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Version(3));
         using var refresher = CreateRefresher(bucket, clock);
         refresher.Start();
@@ -426,7 +426,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
 
         refresher.Reschedule();
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
-        node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
         refresher.RequestRefresh(new ConfigVersion(1, 3));
@@ -452,7 +452,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         getClusterMapResult.OnDeserialized();
         IReadOnlyCollection<HostEndpointWithPort> endpoints =
             new List<HostEndpointWithPort>();
-        mockNode.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+        mockNode.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
                 It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(getClusterMapResult));
         mockNode.SetupGet(x => x.IsDead).Returns(false);
@@ -482,7 +482,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var nodes = new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) };
         foreach (var node in nodes)
         {
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Version(3));
         }
 
@@ -494,7 +494,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
 
         foreach (var node in nodes)
         {
-            node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
                 Times.Once);
         }
     }
@@ -510,7 +510,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var downloads = new AsyncCounter();
         foreach (var node in new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) })
         {
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .Returns((ConfigVersion? known, TimeSpan? _, CancellationToken _) =>
                 {
                     if (known is { } version && version >= held.ConfigVersion)
@@ -541,7 +541,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
         var fetches = new AsyncCounter();
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Callback(() => fetches.Increment())
             .ReturnsAsync((BucketConfig)null!);
         using var refresher = CreateRefresher(bucket, clock);
@@ -556,7 +556,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         // Reaching the next sleep means the pass ran to completion.
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
         Assert.Equal(1, fetches.Count);
-        node.Verify(x => x.GetClusterMap(Version(2).ConfigVersion, It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()));
+        node.Verify(x => x.GetBucketConfig(Version(2).ConfigVersion, It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
@@ -566,7 +566,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var bucket = CreateBucketMock(initialConfig: Version(2));
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Version(3));
         using var refresher = CreateRefresher(bucket, clock);
         refresher.Start();
@@ -588,7 +588,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var bucket = CreateBucketMock(initialConfig: Version(2));
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((BucketConfig)null!);
         using var refresher = CreateRefresher(bucket, clock);
         refresher.Start();
@@ -610,7 +610,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var bucket = CreateBucketMock(initialConfig: Version(2));
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new UnambiguousTimeoutException("The request has timed out."));
         using var refresher = CreateRefresher(bucket, clock);
         refresher.Start();
@@ -633,7 +633,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var nodes = new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) };
         foreach (var node in nodes)
         {
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new UnambiguousTimeoutException("The request has timed out."));
         }
 
@@ -647,7 +647,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         // In either order, one pass asks both nodes.
         foreach (var node in nodes)
         {
-            node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
                 Times.Once);
         }
     }
@@ -666,7 +666,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         foreach (var node in new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) })
         {
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new UnambiguousTimeoutException("The request has timed out."));
         }
 
@@ -737,7 +737,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         }
 
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
-        node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -753,13 +753,13 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             configure: options => options.ConfigPollInterval = TimeSpan.FromMilliseconds(pollIntervalMs));
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Version(3));
         using var refresher = CreateRefresher(bucket, clock);
         refresher.Start();
 
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
-        node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
         refresher.RequestRefresh(Version(3).ConfigVersion);
@@ -778,7 +778,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var fetches = new AsyncCounter();
         foreach (var node in new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: false) })
         {
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .Callback(() => fetches.Increment())
                 .ReturnsAsync((BucketConfig)null!);
         }
@@ -803,7 +803,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
         var fetches = new AsyncCounter();
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Callback(() => fetches.Increment())
             .ReturnsAsync((BucketConfig)null!);
         using var refresher = CreateRefresher(bucket, clock);
@@ -836,7 +836,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             refresherFactory.Object);
         var node = AddNode(bucket, "node-0", push: true);
         var fetches = new AsyncCounter();
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Callback(() => fetches.Increment())
             .ReturnsAsync((BucketConfig)null!);
 
@@ -870,7 +870,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         var node = AddNode(bucket, "node-0", push: true);
         var timeout = new TaskCompletionSource<TimeSpan?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Callback((ConfigVersion? _, TimeSpan? t, CancellationToken _) => timeout.TrySetResult(t))
             .ReturnsAsync((BucketConfig)null!);
         using var refresher = CreateRefresher(bucket, new SteppableClock());
@@ -891,7 +891,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var nodes = new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) };
         foreach (var node in nodes)
         {
-            node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new DocumentNotFoundException());
         }
 
@@ -907,7 +907,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         // The switch comes after every node answered KeyNotFound.
         foreach (var node in nodes)
         {
-            node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
                 Times.Once);
         }
     }
@@ -926,7 +926,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             onStartHttpStreaming: name => streaming.TrySetResult(name));
         using var context = bucket.Context;
         var connected = AddNode(bucket, "node-0", push: true);
-        connected.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        connected.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DocumentNotFoundException());
         var connecting = AddNode(bucket, "node-1", push: true);
         connecting.SetupGet(x => x.IsAwaitingFirstConnection).Returns(true);
@@ -943,9 +943,9 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             Assert.NotSame(streaming.Task, done);
         }
 
-        connected.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        connected.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Exactly(2));
-        connecting.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        connecting.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -965,7 +965,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var nodes = new[] { AddNode(bucket, "node-0", push: true), AddNode(bucket, "node-1", push: true) };
         nodes[0].SetupGet(x => x.IsAwaitingFirstConnection).Returns(() => !connected);
         nodes[0].SetupGet(x => x.HasFailedFirstConnect).Returns(() => !connected);
-        nodes[0].Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        nodes[0].Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Version(3));
         nodes[1].SetupGet(x => x.IsAwaitingFirstConnection).Returns(true);
         nodes[1].SetupGet(x => x.HasFailedFirstConnect).Returns(true);
@@ -984,9 +984,9 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
 
         Assert.Equal(Version(3).ConfigVersion, (await published.Task.WaitAsync(Deadline))!.ConfigVersion);
         await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
-        nodes[0].Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        nodes[0].Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Once);
-        nodes[1].Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        nodes[1].Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Never);
         Assert.Equal(1, dnsLookups.Count);
         Assert.Equal(0, streaming.Count);
@@ -1031,7 +1031,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal(0, dnsLookups.Count);
         foreach (var node in nodes)
         {
-            node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+            node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
                 Times.Never);
         }
     }
@@ -1047,10 +1047,10 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             onStartHttpStreaming: _ => streaming.Increment());
         using var context = bucket.Context;
         AddNode(bucket, "node-0", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DocumentNotFoundException());
         AddNode(bucket, "node-1", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Version(3));
         using var refresher = CreateRefresher(bucket, clock);
         refresher.Start();
@@ -1109,7 +1109,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         }, out var node);
         using var context = bucket.Context;
         var served = Version(100);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(served));
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -1156,7 +1156,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             publishes.Increment();
         }, out var node, storeLogger);
         using var context = bucket.Context;
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(served));
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -1179,7 +1179,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var clock = new SteppableClock();
         var bucket = CreateCouchbaseBucket(NodeMap(5), clock, _ => { }, out var node);
         using var context = bucket.Context;
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(NodeMap(5)));
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -1192,7 +1192,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
 
         // Only the rebootstrap fetched.
-        node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
+        node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -1207,7 +1207,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var bucket = CreateCouchbaseBucket(NodeMap(5), clock, config => published.Add(config.ConfigVersion), out var node);
         using var context = bucket.Context;
         var served = NodeMap(5);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(served));
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -1241,7 +1241,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var node = AddNode(bucket, "node-0", push: true);
         var oldFetch = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
         var fetches = new AsyncCounter();
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => fetches.Count == 0 ? oldFetch.Task : Task.FromResult(Version(5)))
             .Callback(() => fetches.Increment());
         using var refresher = CreateRefresher(bucket, clock);
@@ -1272,7 +1272,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         BucketConfig? served = null;
         AddNode(bucket, "node-0", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(served!));
         using var refresher = CreateRefresher(bucket, clock);
         refresher.Start();
@@ -1298,7 +1298,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var bucket = CreateCouchbaseBucket(NodeMap(99), clock, config => published.Add(config.ConfigVersion), out var node);
         using var context = bucket.Context;
         BucketConfig? served = NodeMap(5);
-        node.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(served!));
         bucket.ConfigRefresher.Start();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -1325,7 +1325,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         var fetches = new AsyncCounter();
         AddNode(bucket, "node-0", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Callback(() => fetches.Increment())
             .ReturnsAsync((BucketConfig)null!);
         using var refresher = CreateRefresher(bucket, clock);
@@ -1360,7 +1360,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         BucketConfigRefresher? refresher = null;
         var fetches = 0;
         AddNode(bucket, "node-0", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() =>
             {
                 var fetch = ++fetches;
@@ -1396,7 +1396,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         var fetches = new AsyncCounter();
         AddNode(bucket, "node-0", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Callback(() => fetches.Increment())
             .ReturnsAsync((BucketConfig)null!);
         using var refresher = CreateRefresher(bucket, clock);
@@ -1428,7 +1428,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         var held = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
         var fetches = new AsyncCounter();
         AddNode(bucket, "node-0", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Returns(() => fetches.Count == 0 ? held.Task : Task.FromResult(Version(60)))
             .Callback(() => fetches.Increment());
         using var refresher = CreateRefresher(bucket, clock);
@@ -1454,7 +1454,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     /// <summary>
     /// Pushes one version from 8 callers at once, as when several connections deliver the same push.
     /// </summary>
-    private static async Task PushFromManyCallersAsync(ConfigRefresher refresher, ConfigVersion version)
+    private static async Task PushFromManyCallersAsync(BucketConfigRefresher refresher, ConfigVersion version)
     {
         var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ready = new AsyncCounter();
@@ -1479,7 +1479,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         using var context = bucket.Context;
         var fetches = new AsyncCounter();
         AddNode(bucket, "node-0", push: true)
-            .Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .Callback(() => fetches.Increment())
             .ReturnsAsync((BucketConfig)null!);
         using var refresher = CreateRefresher(bucket, clock);
@@ -1517,7 +1517,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     /// Pushes a version that no node serves, and steps the clock until the loop gives up on it. Polling is off, so the
     /// loop then sleeps with no due time.
     /// </summary>
-    private static async Task GiveUpOnPushAsync(ConfigRefresher refresher, SteppableClock clock, ConfigVersion version)
+    private static async Task GiveUpOnPushAsync(BucketConfigRefresher refresher, SteppableClock clock, ConfigVersion version)
     {
         refresher.RequestRefresh(version);
         await StepThroughRetriesAsync(clock, ConfigRefresher.MaxNullConfigRetries);
@@ -1528,7 +1528,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     /// Runs one more turn of a loop that sleeps with no due time. A skipped push wakes nothing, so the reschedule
     /// makes sure a turn runs, and the next sleep means it ended.
     /// </summary>
-    private static async Task RunOneTurnAsync(ConfigRefresher refresher, SteppableClock clock)
+    private static async Task RunOneTurnAsync(BucketConfigRefresher refresher, SteppableClock clock)
     {
         refresher.Reschedule();
         await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
@@ -1624,7 +1624,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         Action<BucketConfig> onPublish, out Mock<IClusterNode> node, ILogger<CouchbaseBucket>? bucketLogger = null)
     {
         var configHandler = new Mock<IConfigHandler>();
-        configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>())).Callback(onPublish);
+        configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>())).Callback(onPublish);
         var options = new ClusterOptions().WithConnectionString("couchbase://node-0:11210")
             .WithPasswordAuthentication("username", "password")
             .WithLogging(new TestOutputLoggerFactory(outputHelper));
@@ -1748,7 +1748,7 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
         Action doNothing = () => { };
         var mockCluster = new Mock<ICluster>(MockBehavior.Strict);
         var mockConfigHandler = new Mock<IConfigHandler>(MockBehavior.Strict);
-        mockConfigHandler.Setup(ch => ch.Publish(It.IsAny<BucketConfig>())).Callback(onPublish);
+        mockConfigHandler.Setup(ch => ch.PublishBucketConfig(It.IsAny<BucketConfig>())).Callback(onPublish);
         mockConfigHandler.Setup(ch => ch.Subscribe(It.IsAny<IConfigUpdateEventSink>())).Callback(doNothing);
         mockConfigHandler.Setup(ch => ch.StartHttpStreaming(It.IsAny<string?>())).Callback(onStartHttpStreaming);
         mockConfigHandler.Setup(ch => ch.Dispose()); // the tests dispose the ClusterContext

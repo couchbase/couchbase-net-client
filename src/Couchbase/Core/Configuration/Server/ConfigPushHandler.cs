@@ -44,21 +44,24 @@ namespace Couchbase.Core.Configuration.Server
             MetricTracker.KeyValue.TrackServerRequest(OpCode.ClusterMapChangeNotification);
 
             // The server sends a cluster config push to every connection, also to the ones that selected a bucket.
-            ConfigRefresher? refresher = push.Key.IsEmpty
-                ? _clusterRefresher
-                : bucketRefresher is not null && bucketRefresher.IsFor(push.Key)
-                    ? bucketRefresher
-                    : null;
-            if (refresher is null)
+            if (push.Key.IsEmpty)
             {
-                if (_logger.IsEnabled(LogLevel.Debug))
-                {
-                    LogPushForOtherBucket(_redactor.MetaData(Encoding.UTF8.GetString(push.Key.ToArray())));
-                }
-
-                return;
+                RequestRefresh(_clusterRefresher, in push);
             }
+            else if (bucketRefresher is not null && bucketRefresher.IsFor(push.Key))
+            {
+                RequestRefresh(bucketRefresher, in push);
+            }
+            else if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                LogPushForOtherBucket(_redactor.MetaData(Encoding.UTF8.GetString(push.Key.ToArray())));
+            }
+        }
 
+        private static void RequestRefresh<TConfig>(ConfigRefresher<TConfig> refresher,
+            in ClusterMapChangeNotificationFrame push)
+            where TConfig : ConfigBase
+        {
             if (push.TryGetVersion(out var version))
             {
                 refresher.RequestRefresh(version);
