@@ -25,7 +25,7 @@ namespace Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 #nullable enable
 
 [InterfaceStability(Level.Volatile)]
-internal class WebSocketClientHandler : IDisposable
+internal partial class WebSocketClientHandler : IDisposable
 {
     private const byte GetTelemetryOpcode = 0x00;
     private const byte SuccessOpcode = 0x00;
@@ -43,6 +43,8 @@ internal class WebSocketClientHandler : IDisposable
     private int _attempt;
     private string? _pendingMetrics;
     private bool _warnedPlaintextOverride;
+    // When the session that runs connected, from the TimeProvider, or null while it is not connected.
+    private long? _connectedAt;
 #if NET8_0_OR_GREATER
     private SocketsHttpHandler? _overrideHandler;
 #endif
@@ -101,7 +103,7 @@ internal class WebSocketClientHandler : IDisposable
                 {
                     // Collection is paused, so an unsent payload must not reach a remote that appears later.
                     _pendingMetrics = null;
-                    _logger.LogInformation("App Telemetry has no remotes available.");
+                    _logger.LogDebug("App Telemetry has no remotes available.");
                 }
 
                 var delay = remotes.Count == 0 ? Timeout.InfiniteTimeSpan : BackoffDelay(_attempt, remotes.Count);
@@ -114,8 +116,7 @@ internal class WebSocketClientHandler : IDisposable
 
                 var remote = remotes[_attempt % remotes.Count];
                 _attempt++;
-                await _runSession(remote, cancellationToken).ConfigureAwait(false);
-                _logger.LogDebug("App Telemetry connection to {Remote} closed.", _redactor.SystemData(remote));
+                await RunAndLogSessionAsync(remote, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -123,12 +124,100 @@ internal class WebSocketClientHandler : IDisposable
             }
             catch (Exception ex)
             {
-                _logger.LogDebug("App Telemetry WebSocket connection failed: {Error}", ex.Message);
+                _logger.LogDebug("App Telemetry reporter loop error: {Error}", ex.Message);
             }
         }
 
         _logger.LogDebug("App Telemetry reporter loop stopped.");
     }
+
+    /// <summary>
+    /// Runs a session with <paramref name="remote"/>, and logs how it ended (RFC 0087, "App telemetry"): a WARN when
+    /// it did not connect, or an INFO with the uptime when a connection closed.
+    /// </summary>
+    private async Task RunAndLogSessionAsync(Uri remote, CancellationToken cancellationToken)
+    {
+        _connectedAt = null;
+        string? error = null;
+        try
+        {
+            await _runSession(remote, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (_connectedAt is { } since)
+            {
+                LogDisconnectedAtShutdown(EndpointText(remote), FormatUptime(_timeProvider.GetElapsedTime(since)));
+            }
+
+            throw;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        var next = NextAttempt();
+        if (_connectedAt is { } connectedAt)
+        {
+            LogDisconnected(EndpointText(remote), FormatUptime(_timeProvider.GetElapsedTime(connectedAt)),
+                error ?? "closed by the server", next);
+        }
+        else
+        {
+            LogConnectFailed(EndpointText(remote), error ?? "the connection did not open", next);
+        }
+    }
+
+    /// <summary>
+    /// Records that the session to <paramref name="remote"/> is connected, and logs it. The session calls it.
+    /// </summary>
+    internal void OnConnected(Uri remote)
+    {
+        _connectedAt = _timeProvider.GetTimestamp();
+        LogConnected(EndpointText(remote),
+            IsOverrideEndpoint(remote) ? "from the AppTelemetry.Endpoint setting" : "from cluster config");
+    }
+
+    private object? EndpointText(Uri endpoint) => _redactor.SystemData(AppTelemetryEndpointText.For(endpoint));
+
+    /// <summary>
+    /// When the loop will try the next connection, as text.
+    /// </summary>
+    private string NextAttempt()
+    {
+        var count = _remotes.Count;
+        return count == 0
+            ? "next attempt when the cluster advertises an endpoint"
+            : $"next attempt in {SdkStartupLog.FormatDuration(BackoffDelay(_attempt, count, log: false))}";
+    }
+
+    /// <summary>
+    /// A connection uptime as a short text: "45s", "12m05s" or "3h02m".
+    /// </summary>
+    internal static string FormatUptime(TimeSpan uptime)
+    {
+        if (uptime < TimeSpan.FromMinutes(1))
+        {
+            return SdkStartupLog.FormatDuration(uptime);
+        }
+
+        return uptime < TimeSpan.FromHours(1)
+            ? $"{(int)uptime.TotalMinutes}m{uptime.Seconds:00}s"
+            : $"{(int)uptime.TotalHours}h{uptime.Minutes:00}m";
+    }
+
+    [LoggerMessage(LogLevel.Information, "Connected to app telemetry endpoint {Endpoint} ({Source})")]
+    private partial void LogConnected(object? endpoint, string source);
+
+    [LoggerMessage(LogLevel.Warning, "Failed to connect to app telemetry endpoint {Endpoint}: {Error}; {Next}")]
+    private partial void LogConnectFailed(object? endpoint, string error, string next);
+
+    [LoggerMessage(LogLevel.Information, "Disconnected from app telemetry endpoint {Endpoint} after {Uptime}: {Reason}; {Next}")]
+    private partial void LogDisconnected(object? endpoint, string uptime, string reason, string next);
+
+    [LoggerMessage(LogLevel.Information, "Disconnected from app telemetry endpoint {Endpoint} after {Uptime}: the cluster is closing")]
+    private partial void LogDisconnectedAtShutdown(object? endpoint, string uptime);
 
     /// <summary>
     /// Waits up to <paramref name="delay"/> for the remote set to change. Returns false on timeout.
@@ -169,11 +258,13 @@ internal class WebSocketClientHandler : IDisposable
 
     private async Task ConnectAndReceiveAsync(Uri remote, CancellationToken cancellationToken)
     {
-        _logger.LogDebug("Initializing WebSocket connection to endpoint: {Endpoint}", _redactor.SystemData(remote));
+        _logger.LogDebug("Initializing WebSocket connection to endpoint: {Endpoint}", EndpointText(remote));
         await InitializeWebSocketAsync(remote, cancellationToken).ConfigureAwait(false);
 
         if (_webSocket?.State == WebSocketState.Open)
         {
+            OnConnected(remote);
+
             // Reset the backoff to its first 100ms step, not zero, so a peer that closes at once is not hammered.
             _attempt = _remotes.Count;
             await ReceiveAsync(cancellationToken).ConfigureAwait(false);
@@ -187,7 +278,6 @@ internal class WebSocketClientHandler : IDisposable
 
 #if NET8_0_OR_GREATER
         await _webSocket.ConnectAsync(endpoint, new HttpMessageInvoker(handler!), cancellationToken).ConfigureAwait(false);
-        _logger.LogDebug("Successfully established WebSocket connection to {Endpoint}", _redactor.SystemData(endpoint));
 #else
         await _webSocket.ConnectAsync(endpoint, cancellationToken).ConfigureAwait(false);
 #endif
@@ -220,7 +310,7 @@ internal class WebSocketClientHandler : IDisposable
             _warnedPlaintextOverride = true;
             _logger.LogWarning(
                 "The App Telemetry endpoint {Endpoint} uses ws://, so telemetry is sent unencrypted. Use wss:// outside of development.",
-                _redactor.SystemData(endpoint));
+                EndpointText(endpoint));
         }
 
 #if NET8_0_OR_GREATER
@@ -377,7 +467,7 @@ internal class WebSocketClientHandler : IDisposable
     /// No delay during the first pass over the remotes. After that the delay starts at 100ms
     /// and doubles with each pass up to the configured backoff.
     /// </summary>
-    private TimeSpan BackoffDelay(int attempt, int remoteCount)
+    private TimeSpan BackoffDelay(int attempt, int remoteCount, bool log = true)
     {
         if (attempt < remoteCount) return TimeSpan.Zero;
 
@@ -386,7 +476,11 @@ internal class WebSocketClientHandler : IDisposable
         // Clamp the exponent so the shift cannot overflow. 100ms * 2^30 is above the cap.
         var delayMs = Math.Min(100L << Math.Min(attempt / remoteCount - 1, 30), maxBackoffMs);
         var delay = TimeSpan.FromMilliseconds(delayMs);
-        _logger.LogDebug("App Telemetry connection attempt {Attempt} waiting {Delay} before retry.", attempt, delay);
+        if (log)
+        {
+            _logger.LogDebug("App Telemetry connection attempt {Attempt} waiting {Delay} before retry.", attempt, delay);
+        }
+
         return delay;
     }
 }

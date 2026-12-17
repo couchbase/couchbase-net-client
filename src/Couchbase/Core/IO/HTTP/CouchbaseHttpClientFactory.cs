@@ -119,11 +119,6 @@ namespace Couchbase.Core.IO.HTTP
             var clusterOptions = _context.ClusterOptions;
             var authenticator = clusterOptions.GetEffectiveAuthenticator();
 
-            if (clusterOptions.IsCapella && !clusterOptions.EffectiveEnableTls)
-            {
-                _logger.LogWarning("TLS is required when connecting to Couchbase Capella. Please enable TLS by prefixing the connection string with \"couchbases://\" (note the final 's').");
-            }
-
             // Validate authenticator supports current TLS mode
             if (clusterOptions.EffectiveEnableTls && !authenticator.SupportsTls)
             {

@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Core.Bootstrapping;
 using Couchbase.Utils;
 using DnsClient;
 using DnsClient.Protocol;
@@ -17,10 +18,8 @@ namespace Couchbase
     /// <summary>
     /// Default implementation of <see cref="IDnsResolver"/>.
     /// </summary>
-    internal sealed class DnsClientDnsResolver : IDnsResolver
+    internal sealed class DnsClientDnsResolver : IDnsResolver, IDnsSrvLookup
     {
-        private const string DefaultServicePrefix = "_couchbase._tcp.";
-        private const string TlsServicePrefix = "_couchbases._tcp.";
         private readonly ILookupClient _lookupClient;
         private readonly IDotNetDnsClient _dotNetDnsClient;
         private readonly ILogger<DnsClientDnsResolver> _logger;
@@ -120,24 +119,64 @@ namespace Couchbase
                 return Enumerable.Empty<HostEndpoint>();
             }
 
-            var query = string.Concat(bootstrapUri.Scheme == "couchbases" ? TlsServicePrefix : DefaultServicePrefix, bootstrapUri.Host);
-            var result = await _lookupClient.QueryAsync(query, QueryType.SRV,
+            var (_, targets, _) = await QueryAsync(DnsSrvLookup.RecordName(bootstrapUri), cancellationToken)
+                .ConfigureAwait(false);
+            return targets;
+        }
+
+        /// <inheritdoc />
+        public async Task<DnsSrvLookupResult?> LookupDnsSrvAsync(Uri bootstrapUri, CancellationToken cancellationToken)
+        {
+            if (!EnableDnsSrvResolution)
+            {
+                return null;
+            }
+
+            var recordName = DnsSrvLookup.RecordName(bootstrapUri);
+            var stopwatch = LightweightStopwatch.StartNew();
+            try
+            {
+                var (outcome, targets, detail) = await QueryAsync(recordName, cancellationToken).ConfigureAwait(false);
+                return new DnsSrvLookupResult(outcome, recordName, targets, detail, stopwatch.Elapsed);
+            }
+            catch (DnsResponseException e) when (!cancellationToken.IsCancellationRequested)
+            {
+                var outcome = e.Code == DnsResponseCode.ConnectionTimeout ? DnsSrvOutcome.Timeout : DnsSrvOutcome.Error;
+                return new DnsSrvLookupResult(outcome, recordName, Array.Empty<HostEndpoint>(),
+                    outcome == DnsSrvOutcome.Timeout ? null : e.DnsError ?? e.Message, stopwatch.Elapsed);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return new DnsSrvLookupResult(DnsSrvOutcome.Timeout, recordName, Array.Empty<HostEndpoint>(), null,
+                    stopwatch.Elapsed);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                return new DnsSrvLookupResult(DnsSrvOutcome.Error, recordName, Array.Empty<HostEndpoint>(),
+                    $"{e.GetType().Name}: {e.Message}", stopwatch.Elapsed);
+            }
+        }
+
+        private async Task<(DnsSrvOutcome Outcome, IReadOnlyList<HostEndpoint> Targets, string? Detail)> QueryAsync(
+            string recordName, CancellationToken cancellationToken)
+        {
+            var result = await _lookupClient.QueryAsync(recordName, QueryType.SRV,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (result.HasError)
             {
-                _logger.LogInformation("There was an error attempting to resolve hosts using DNS-SRV - {errorMessage}", result.ErrorMessage);
-                return Enumerable.Empty<HostEndpoint>();
+                return result.Header?.ResponseCode == DnsHeaderResponseCode.NotExistentDomain
+                    ? (DnsSrvOutcome.NoRecord, Array.Empty<HostEndpoint>(), "NXDOMAIN")
+                    : (DnsSrvOutcome.Error, Array.Empty<HostEndpoint>(), result.ErrorMessage);
             }
 
             var records = result.Answers.SrvRecords().ToList();
-            if (!records.Any())
+            if (records.Count == 0)
             {
-                _logger.LogInformation("No DNS SRV records found.");
-                return Enumerable.Empty<HostEndpoint>();
+                return (DnsSrvOutcome.NoRecord, Array.Empty<HostEndpoint>(), "no SRV records");
             }
 
-            return records
+            var targets = records
                 .OrderBy(record => record.Priority)
                 .Select(record =>
                 {
@@ -149,7 +188,9 @@ namespace Couchbase
                     }
 
                     return new HostEndpoint(host, record.Port);
-                });
+                })
+                .ToList();
+            return (DnsSrvOutcome.Found, targets, null);
         }
     }
 }

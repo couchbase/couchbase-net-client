@@ -15,7 +15,7 @@ namespace Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 #nullable enable
 
 [InterfaceStability(Level.Volatile)]
-internal class AppTelemetryCollector : IAppTelemetryCollector
+internal partial class AppTelemetryCollector : IAppTelemetryCollector
 {
     // AppTelemetryOptions.Enabled. When false, App Telemetry stays off for the life of the cluster.
     private readonly bool _enabledInOptions;
@@ -37,6 +37,8 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
     private TrackedConfig? _clusterConfigUris;
     private readonly Dictionary<string, TrackedConfig> _bucketConfigUris = new();
     private IReadOnlyList<Uri> _remotes = Array.Empty<Uri>();
+    // True once the "off" line is logged, so it is logged once (RFC 0087, "App telemetry").
+    private bool _loggedOff;
 
     //Shim for unit tests
     internal ConcurrentDictionary<NodeAndBucket, AppTelemetryMetricSet> MetricSets => _metricSets;
@@ -74,6 +76,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
 
         if (!_enabledInOptions)
         {
+            LogOffOnce("disabled by the user (AppTelemetry.Enabled is false)");
             Disable();
             return;
         }
@@ -107,6 +110,8 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
                         PublishRemotesLocked();
                     }
                 }
+
+                LogOffIfNoEndpointLocked();
             }
             catch (Exception e)
             {
@@ -132,6 +137,8 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
                         PublishRemotesLocked();
                     }
                 }
+
+                LogOffIfNoEndpointLocked();
             }
             catch (Exception e)
             {
@@ -225,6 +232,27 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
             _logger?.LogDebug("App Telemetry endpoints are available. Resuming App Telemetry collection.");
         }
     }
+
+    private void LogOffIfNoEndpointLocked()
+    {
+        if (_remotes.Count == 0)
+        {
+            LogOffOnce("the cluster does not advertise a telemetry endpoint");
+        }
+    }
+
+    /// <summary>
+    /// Logs once that App Telemetry is off, and why.
+    /// </summary>
+    private void LogOffOnce(string reason)
+    {
+        if (_loggedOff || _logger is null) return;
+        _loggedOff = true;
+        LogOff(_logger, reason);
+    }
+
+    [LoggerMessage(LogLevel.Information, "App telemetry is off: {Reason}")]
+    private static partial void LogOff(ILogger logger, string reason);
 
     private void UpdateCollectingLocked() => _collecting = _enabled && !_paused;
 

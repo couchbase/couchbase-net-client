@@ -13,6 +13,7 @@ using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 using Xunit.Abstractions;
@@ -261,6 +262,122 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.DoesNotContain(context.Nodes, node => ReferenceEquals(node, seed.Object));
             seed.Verify(node => node.Dispose(It.Is<KvConnectionEnding>(e => !e.IsUnexpected && e.Reason == "reconnecting to the alternate address")), Times.Once);
             Assert.Equal(2, created.Count);
+        }
+
+        // NCBC-4460. RFC 0087 "DNS SRV": the first lookup is logged as a lookup, the next ones as re-resolutions. A
+        // re-resolution after records were found keeps those seeds, and logs at WARN when it finds none.
+        [Fact]
+        public async Task Bootstrap_DnsSrv_LogsEachLookupAndKnowsAReResolution()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            var lookups = 0;
+            var dnsResolver = new Mock<IDnsResolver>();
+            dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                .Returns(() => ++lookups == 1
+                    ? Task.FromResult<IEnumerable<HostEndpoint>>([new HostEndpoint("node1.example.com", 11210)])
+                    : Task.FromException<IEnumerable<HostEndpoint>>(new InvalidOperationException("SERVFAIL")));
+            var nodeFactory = new Mock<IClusterNodeFactory>();
+            nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("No node in this test."));
+            var options = new ClusterOptions().WithConnectionString("couchbase://cb.example.com")
+                .WithPasswordAuthentication("username", "password")
+                .WithLogging(loggerFactory);
+            options.AddClusterService(dnsResolver.Object);
+            options.AddClusterService(nodeFactory.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            var lines = loggerFactory.Entries.Where(e => e.Message.StartsWith("DNS SRV")).ToList();
+            Assert.Collection(lines,
+                e => Assert.Equal((LogLevel.Information, true), (e.Level, e.Message.StartsWith("DNS SRV lookup for cb.example.com (_couchbase._tcp.cb.example.com) found 1 records in "))),
+                e => Assert.Equal((LogLevel.Warning, true), (e.Level, e.Message.StartsWith("DNS SRV re-resolution for cb.example.com (_couchbase._tcp.cb.example.com): ERROR (InvalidOperationException: SERVFAIL) after "))));
+            Assert.EndsWith("keeping the current seed nodes. An earlier lookup found records, so DNS SRV is in use.", lines[1].Message);
+            Assert.True(context.ClusterOptions.ConnectionStringValue.IsDnsSrv);
+        }
+
+        // NCBC-4460. The lookup ends because the cluster closed, so there is no problem to report.
+        [Fact]
+        public async Task Bootstrap_ClusterClosesDuringTheDnsSrvLookup_LogsNoWarning()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            using var lifetime = new CancellationTokenSource();
+            var dnsResolver = new Mock<IDnsResolver>();
+            dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                .Returns((Uri _, CancellationToken token) =>
+                {
+                    lifetime.Cancel();
+                    return Task.FromCanceled<IEnumerable<HostEndpoint>>(token);
+                });
+            var options = new ClusterOptions().WithConnectionString("couchbase://cb.example.com")
+                .WithPasswordAuthentication("username", "password")
+                .WithLogging(loggerFactory);
+            options.AddClusterService(dnsResolver.Object);
+            options.AddClusterService(Mock.Of<IClusterNodeFactory>());
+            using var context = new ClusterContext(Mock.Of<ICluster>(), lifetime, options);
+
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            dnsResolver.Verify(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()), Times.Once);
+            Assert.DoesNotContain(loggerFactory.Entries, e => e.Message.Contains("DNS SRV"));
+        }
+
+        // NCBC-4460. The TLS setting decides, not the scheme. A re-resolution does not repeat the warning.
+        [Theory]
+        [InlineData("couchbases://_couchbase._tcp.cb.example.com", null, 1)]
+        [InlineData("couchbase://_couchbases._tcp.cb.example.com", null, 1)]
+        [InlineData("couchbase://_couchbases._tcp.cb.example.com", true, 0)]
+        public async Task Bootstrap_RecordNameOfTheOtherService_WarnsOnce(string connectionString, bool? enableTls, int warnings)
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            var dnsResolver = new Mock<IDnsResolver>();
+            dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new HostEndpoint("node1.example.com", 11210)]);
+            var nodeFactory = new Mock<IClusterNodeFactory>();
+            nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("No node in this test."));
+            var options = new ClusterOptions().WithConnectionString(connectionString)
+                .WithPasswordAuthentication("username", "password")
+                .WithLogging(loggerFactory);
+            options.EnableTls = enableTls;
+            options.AddClusterService(dnsResolver.Object);
+            options.AddClusterService(nodeFactory.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            Assert.Equal(warnings, loggerFactory.Entries.Count(e => e.Message.StartsWith("TLS is ")));
+        }
+
+        // NCBC-4460. The first lookup finds no record, so the first lookup that finds records gives the warning.
+        [Fact]
+        public async Task Bootstrap_RecordNameOfTheOtherService_WarnsWhenALaterLookupFindsRecords()
+        {
+            var loggerFactory = new CapturingLoggerFactory();
+            var lookups = 0;
+            var dnsResolver = new Mock<IDnsResolver>();
+            dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => ++lookups == 1 ? [] : [new HostEndpoint("node1.example.com", 11210)]);
+            var nodeFactory = new Mock<IClusterNodeFactory>();
+            nodeFactory.Setup(x => x.CreateAndConnectAsync(It.IsAny<HostEndpointWithPort>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("No node in this test."));
+            var options = new ClusterOptions().WithConnectionString("couchbases://_couchbase._tcp.cb.example.com")
+                .WithPasswordAuthentication("username", "password")
+                .WithLogging(loggerFactory);
+            options.AddClusterService(dnsResolver.Object);
+            options.AddClusterService(nodeFactory.Object);
+            using var context = new ClusterContext(Mock.Of<ICluster>(), new CancellationTokenSource(), options);
+
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+            Assert.DoesNotContain(loggerFactory.Entries, e => e.Message.StartsWith("TLS is "));
+
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+            await Record.ExceptionAsync(() => AssertCompleted(context.BootstrapGlobalAsync()));
+
+            Assert.Equal(3, lookups);
+            Assert.Single(loggerFactory.Entries, e => e.Message.StartsWith("TLS is "));
         }
 
         // The selector picked external before this bootstrap, and the config of the first seed has no node with an
