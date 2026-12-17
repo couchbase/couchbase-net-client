@@ -523,6 +523,114 @@ public class PeriodicStatsReporterTests(ITestOutputHelper output)
         Assert.Contains("issue detected: cpu avg=50%≥50%", Assert.Single(harness.Logged));
     }
 
+    // RFC 0087: in a breakdown, each service line and each of its sub-window lines is followed by a req line.
+    [Fact]
+    public void Breakdown_SdkDelay_AddsReqLines()
+    {
+        using var harness = new Harness();
+        harness.AdvanceTo(At(14, 3, 30));
+        harness.Collector.Kv.RecordAttempt(TimeSpan.FromMilliseconds(62), 300, harness.Collector);
+        harness.Collector.Kv.Requests.Record(new RequestPhaseValues(Sdk: 400, Encode: 800, Queue: 1_500, IoWait: 2_400_000,
+            Net: 61_000, Srv: 300, Stream: 0, Retry: 0));
+        harness.Collector.Kv.Requests.Record(RequestPhase.User, 2_000_000);
+
+        harness.AdvanceTo(At(14, 5));
+
+        var text = Assert.Single(harness.Logged);
+        output.WriteLine(text);
+        var lines = text.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
+        Assert.EndsWith(" · issue detected: kv sdk_delay io_wait=2.4s≥1s", lines[0]);
+        Assert.StartsWith("kv    n=1 ", lines[1]);
+        Assert.Equal(
+            "      req max ms encode=0.8 sdk=0.4 queue=1.5 io_wait=2400 net=61 srv=0.3 retry=0 user=2000", lines[2]);
+        Assert.StartsWith(" └ 14:02:30 kv    n=0 ", lines[3]);
+        Assert.StartsWith(" └ 14:03 kv    n=1 ", lines[4]);
+        Assert.Equal(
+            " └ 14:03 kv    req max ms encode=0.8 sdk=0.4 queue=1.5 io_wait=2400 net=61 srv=0.3 retry=0 user=2000",
+            lines[5]);
+        // No request finished in the other sub-windows, so they have no req line.
+        Assert.StartsWith(" └ 14:04 kv    n=0 ", lines[6]);
+        Assert.StartsWith("net ", lines[7]);
+    }
+
+    [Theory]
+    [InlineData((int) RequestPhase.Sdk, "kv sdk_delay sdk=1s≥1s")]
+    [InlineData((int) RequestPhase.User, "kv sdk_delay user=1s≥1s")]
+    public void Breakdown_SdkDelay_NamesTheLargestOfSdkIoWaitAndUser(int phase, string issue)
+    {
+        using var harness = new Harness();
+        harness.Collector.Kv.RecordAttempt(TimeSpan.FromMilliseconds(1), null, harness.Collector);
+        harness.Collector.Kv.Requests.Record(new RequestPhaseValues(0, 0, 0, IoWait: 999_999, 0, null, 0, 0));
+        harness.Collector.Kv.Requests.Record((RequestPhase) phase, 1_000_000);
+
+        harness.AdvanceTo(At(14, 5));
+
+        Assert.EndsWith("issue detected: " + issue, Assert.Single(harness.Logged).Split('\n')[0].TrimEnd('\r'));
+    }
+
+    [Fact]
+    public void Breakdown_SdkDelay_BelowTheThresholdOrOtherPhases_TriggerNothing()
+    {
+        using var harness = new Harness();
+        harness.Collector.Kv.RecordAttempt(TimeSpan.FromMilliseconds(1), null, harness.Collector);
+        harness.Collector.Kv.Requests.Record(new RequestPhaseValues(Sdk: 999_999, Encode: 5_000_000,
+            Queue: 5_000_000, IoWait: 0, Net: 5_000_000, Srv: 5_000_000, Stream: 0, Retry: 5_000_000));
+
+        harness.AdvanceTo(At(14, 5));
+
+        Assert.DoesNotContain("issue detected", Assert.Single(harness.Logged));
+    }
+
+    [Fact]
+    public void Breakdown_SdkDelayZero_DisablesTheTrigger()
+    {
+        using var harness = new Harness(o => o.BreakdownOnSdkDelay = TimeSpan.Zero);
+        harness.Collector.Kv.RecordAttempt(TimeSpan.FromMilliseconds(1), null, harness.Collector);
+        harness.Collector.Kv.Requests.Record(RequestPhase.User, 60_000_000);
+
+        harness.AdvanceTo(At(14, 5));
+
+        Assert.DoesNotContain("issue detected", Assert.Single(harness.Logged));
+    }
+
+    [Fact]
+    public void Breakdown_HttpReqLine_HasTheHttpPhases_AndSampling()
+    {
+        using var harness = new Harness(o =>
+        {
+            o.SampleEvery = 4;
+            o.BreakdownOnRequestErrors = 1;
+        });
+        harness.Collector.For(StatsService.Query).RecordAttempt(TimeSpan.FromMilliseconds(95), null,
+            harness.Collector);
+        harness.Collector.For(StatsService.Query).Requests.Record(new RequestPhaseValues(Sdk: 1_200, Encode: 0,
+            Queue: 0, IoWait: 0, Net: 12_000, Srv: null, Stream: 83_000, Retry: 0));
+        harness.Collector.RecordError(StatsService.Query, typeof(InternalServerFailureException));
+
+        harness.AdvanceTo(At(14, 5));
+
+        var lines = Assert.Single(harness.Logged).Split('\n').Select(line => line.TrimEnd('\r')).ToList();
+        Assert.Equal("      req samp_max ms sdk=1.2 net=12 retry=0 stream=83", lines[2]);
+    }
+
+    [Fact]
+    public void Report_JsonHasTheReqMaxima()
+    {
+        using var harness = new Harness();
+        harness.Collector.Kv.RecordAttempt(TimeSpan.FromMilliseconds(3), 100, harness.Collector);
+        harness.Collector.Kv.Requests.Record(new RequestPhaseValues(7, 1, 4, 2, 3, null, 0, 0));
+
+        harness.AdvanceTo(At(14, 5));
+
+        using var json = JsonDocument.Parse(Assert.Single(harness.Reports).Json);
+        var req = json.RootElement.GetProperty("services")[0].GetProperty("requestMaxUs");
+        Assert.Equal(7, req.GetProperty("sdk").GetInt64());
+        Assert.Equal(4, req.GetProperty("queue").GetInt64());
+        Assert.Equal(2, req.GetProperty("io_wait").GetInt64());
+        Assert.False(req.TryGetProperty("srv", out _));
+        Assert.False(req.TryGetProperty("user", out _));
+    }
+
     #endregion
 
     #region Delivery

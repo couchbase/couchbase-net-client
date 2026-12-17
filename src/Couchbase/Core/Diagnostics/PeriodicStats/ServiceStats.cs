@@ -54,6 +54,9 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         /// <summary>The attempts, with the latency in microseconds of those that got a response.</summary>
         internal LatencyRecorder Attempts { get; } = new();
 
+        /// <summary>The largest phase times of the requests, for the <c>req</c> lines.</summary>
+        internal RequestPhaseRecorder Requests { get; } = new();
+
         /// <summary>The duration the server reported, in microseconds, or null for a service with none.</summary>
         internal LatencyRecorder? ServerDuration { get; }
 
@@ -140,7 +143,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
                 failures,
                 Interlocked.Exchange(ref _disconnectUnexpected, 0),
                 Interlocked.Exchange(ref _disconnectClosed, 0),
-                Interlocked.Exchange(ref _disconnectIdle, 0));
+                Interlocked.Exchange(ref _disconnectIdle, 0),
+                Requests.Collect());
         }
     }
 
@@ -156,7 +160,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         IReadOnlyDictionary<KvConnectFailureCategory, long> ConnectFailures,
         long DisconnectUnexpected,
         long DisconnectClosed,
-        long DisconnectIdle)
+        long DisconnectIdle,
+        RequestPhaseSnapshot Requests)
     {
         /// <summary>True when the service had attempts or connection activity, so it gets a line.</summary>
         internal bool HasActivity =>
@@ -174,7 +179,8 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
             Sum(ConnectFailures, other.ConnectFailures),
             DisconnectUnexpected + other.DisconnectUnexpected,
             DisconnectClosed + other.DisconnectClosed,
-            DisconnectIdle + other.DisconnectIdle);
+            DisconnectIdle + other.DisconnectIdle,
+            Requests.Add(other.Requests));
 
         private static IReadOnlyDictionary<TKey, long> Sum<TKey>(IReadOnlyDictionary<TKey, long> a,
             IReadOnlyDictionary<TKey, long> b) where TKey : notnull

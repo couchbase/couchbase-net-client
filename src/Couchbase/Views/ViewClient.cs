@@ -86,6 +86,7 @@ namespace Couchbase.Views
                     {
                         Content = content
                     };
+                    HttpRequestPhases.Attach(request, (query as ViewQuery)?.Phases);
 
                     requestStopwatch.Restart();
                     var response = await httpClient.SendAsync(request, HttpClientFactory.DefaultCompletionOption, query.Token)

@@ -103,6 +103,30 @@ namespace Couchbase.UnitTests.Core.Diagnostics.Tracing.Fakes
         {
         }
 
+        public Couchbase.Core.Diagnostics.PeriodicStats.PhaseTiming PhaseTiming => default;
+
+        public void BeginRequestPhases(TimeProvider clock, Couchbase.Core.Diagnostics.PeriodicStats.RequestPhaseRecorder? recorder)
+        {
+        }
+
+        public void MarkQueued()
+        {
+        }
+
+        public void EndAttemptPhases()
+        {
+        }
+
+        public long? RetryWaitStarted() => null;
+
+        public void RetryWaitEnded(long startedAt)
+        {
+        }
+
+        public void FinishRequestPhases()
+        {
+        }
+
         public void MarkDispatched()
         {
         }

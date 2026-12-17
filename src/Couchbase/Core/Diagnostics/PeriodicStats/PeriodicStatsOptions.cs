@@ -37,6 +37,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         private int _breakdownOnRequestTimeouts = 10;
         private int _breakdownOnUnexpectedDisconnects = 1;
         private int _breakdownOnAvgProcessCpuPercent = 90;
+        private TimeSpan _breakdownOnSdkDelay = TimeSpan.FromSeconds(1);
 
         /// <summary>
         /// What the SDK does with the stats. The default is <see cref="PeriodicStatsMode.Log"/>.
@@ -142,6 +143,26 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         {
             get => _breakdownOnAvgProcessCpuPercent;
             set => _breakdownOnAvgProcessCpuPercent = NotNegative(value, nameof(BreakdownOnAvgProcessCpuPercent));
+        }
+
+        /// <summary>
+        /// Log a breakdown when a request spends this long in the SDK, waiting for an SDK thread, or holding an SDK
+        /// thread in application code. The default is 1 second. <see cref="TimeSpan.Zero"/> disables this trigger.
+        /// </summary>
+        /// <exception cref="InvalidArgumentException">The value is negative.</exception>
+        public TimeSpan BreakdownOnSdkDelay
+        {
+            get => _breakdownOnSdkDelay;
+            set
+            {
+                if (value < TimeSpan.Zero)
+                {
+                    throw new InvalidArgumentException(
+                        $"{nameof(PeriodicStatsOptions)}.{nameof(BreakdownOnSdkDelay)} must not be negative, but is {value}.");
+                }
+
+                _breakdownOnSdkDelay = value;
+            }
         }
 
         /// <summary>

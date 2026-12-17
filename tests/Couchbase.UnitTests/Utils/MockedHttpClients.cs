@@ -27,13 +27,17 @@ namespace Couchbase.UnitTests.Utils
     internal static class MockedHttpClients
     {
         public static IQueryClient QueryClient([NotNull] Queue<Task<HttpResponseMessage>> responses,
-            bool enableEnhancedPreparedStatements, Redactor redactor = null)
+            bool enableEnhancedPreparedStatements, Redactor redactor = null, Action<HttpRequestMessage> onSend = null)
         {
             var handlerMock = new Mock<HttpMessageHandler>();
             handlerMock.Protected().Setup<Task<HttpResponseMessage>>(
                 "SendAsync",
                 ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>()).Returns(responses.Dequeue);
+                ItExpr.IsAny<CancellationToken>()).Returns((HttpRequestMessage message, CancellationToken _) =>
+                {
+                    onSend?.Invoke(message);
+                    return responses.Dequeue();
+                });
 
             var httpClientFactory = new MockHttpClientFactory(() => new HttpClient(handlerMock.Object, false)
             {
@@ -76,13 +80,17 @@ namespace Couchbase.UnitTests.Utils
         }
 
         internal static IAnalyticsClient AnalyticsClient([NotNull] Queue<Task<HttpResponseMessage>> responses,
-            Redactor redactor = null)
+            Redactor redactor = null, Action<HttpRequestMessage> onSend = null)
         {
             var handlerMock = new Mock<HttpMessageHandler>();
             handlerMock.Protected().Setup<Task<HttpResponseMessage>>(
                 "SendAsync",
                 ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>()).Returns(responses.Dequeue);
+                ItExpr.IsAny<CancellationToken>()).Returns((HttpRequestMessage message, CancellationToken _) =>
+                {
+                    onSend?.Invoke(message);
+                    return responses.Dequeue();
+                });
 
             var httpClientFactory = new MockHttpClientFactory(() => new HttpClient(handlerMock.Object, false)
             {
@@ -120,13 +128,17 @@ namespace Couchbase.UnitTests.Utils
         }
 
         internal static ISearchClient SearchClient([NotNull] Queue<Task<HttpResponseMessage>> responses,
-            Redactor redactor = null)
+            Redactor redactor = null, Action<HttpRequestMessage> onSend = null)
         {
             var handlerMock = new Mock<HttpMessageHandler>();
             handlerMock.Protected().Setup<Task<HttpResponseMessage>>(
                 "SendAsync",
                 ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>()).Returns(responses.Dequeue);
+                ItExpr.IsAny<CancellationToken>()).Returns((HttpRequestMessage message, CancellationToken _) =>
+                {
+                    onSend?.Invoke(message);
+                    return responses.Dequeue();
+                });
 
             var httpClientFactory = new MockHttpClientFactory(() => new HttpClient(handlerMock.Object, false)
             {
@@ -164,13 +176,17 @@ namespace Couchbase.UnitTests.Utils
         }
 
         internal static IViewClient ViewClient([NotNull] Queue<Task<HttpResponseMessage>> responses,
-            Redactor redactor = null)
+            Redactor redactor = null, Action<HttpRequestMessage> onSend = null)
         {
             var handlerMock = new Mock<HttpMessageHandler>();
             handlerMock.Protected().Setup<Task<HttpResponseMessage>>(
                 "SendAsync",
                 ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>()).Returns(responses.Dequeue);
+                ItExpr.IsAny<CancellationToken>()).Returns((HttpRequestMessage message, CancellationToken _) =>
+                {
+                    onSend?.Invoke(message);
+                    return responses.Dequeue();
+                });
 
             var httpClientFactory = new MockHttpClientFactory(() => new HttpClient(handlerMock.Object, false)
             {

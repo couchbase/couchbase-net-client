@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using Couchbase.Core.Diagnostics.Metrics;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Utils;
 
 #nullable enable
@@ -35,6 +36,12 @@ namespace Couchbase.Core.Retry
         /// Used to avoid re-selecting the same broken node on retry.
         /// </summary>
         internal List<Uri>? ExcludedNodes { get; set; }
+
+        /// <summary>
+        /// The req phases of this request for the periodic stats (RFC 0087), or null when the stats are off. The
+        /// service client puts it on the message of each attempt.
+        /// </summary>
+        internal HttpRequestPhases? Phases { get; set; }
 
         /// <summary>
         /// An error that is a normal answer to this request, so the periodic stats do not count it. A view ping asks

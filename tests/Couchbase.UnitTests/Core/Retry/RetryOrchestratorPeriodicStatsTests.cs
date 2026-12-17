@@ -136,10 +136,138 @@ public class RetryOrchestratorPeriodicStatsTests
         Assert.Equal(0, collector.RetryWaiting);
     }
 
-    private static (RetryOrchestrator, PeriodicStatsCollector, FakeTimeProvider) Create()
+    // RFC 0087 sampling: a request is sampled once, so all its attempts and its req phases are timed, or none.
+    [Fact]
+    public async Task KvRequest_IsSampledOnce_AndItsPhasesAreRecorded()
+    {
+        var (orchestrator, collector, clock) = Create(sampleEvery: 2);
+        orchestrator.Delay = (delay, _) =>
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(30));
+            return Task.CompletedTask;
+        };
+
+        var phases = new System.Collections.Generic.List<PhaseTiming>();
+        for (var i = 0; i < 2; i++)
+        {
+            var op = new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() };
+            var statuses = new[] { ResponseStatus.TemporaryFailure, ResponseStatus.Success };
+            var bucket = CreateBucket(orchestrator, op, () => statuses[Math.Min((int) op.Attempts, 1)]);
+            using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
+            await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop);
+            phases.Add(op.PhaseTiming);
+        }
+
+        // The sampler counts on each thread: the first request is skipped and the second is timed.
+        Assert.Equal(new[] { PhaseTiming.NotTimed, PhaseTiming.Timed }, phases);
+        var requests = collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Requests;
+        Assert.Equal(30_000, requests[RequestPhase.Retry]);
+    }
+
+    [Fact]
+    public async Task KvRequest_NoStats_IsNotDecided()
+    {
+        var clock = new FakeTimeProvider();
+        var orchestrator = new RetryOrchestrator(clock, NullLogger<RetryOrchestrator>.Instance,
+            new Redactor(RedactionLevel.None), null) { Delay = (_, _) => Task.CompletedTask };
+        var op = new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() };
+        var bucket = CreateBucket(orchestrator, op, () => ResponseStatus.Success);
+
+        using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
+        await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop);
+
+        Assert.Equal(PhaseTiming.Unknown, op.PhaseTiming);
+    }
+
+    private sealed class FakeResult(RetryReason reason) : IServiceResult
+    {
+        public RetryReason RetryReason { get; } = reason;
+    }
+
+    // The request keeps its phases for all its attempts, and is recorded when the orchestrator is done with it.
+    [Fact]
+    public async Task HttpRequest_HasItsPhasesOnEveryAttempt_AndIsRecorded()
+    {
+        var (orchestrator, collector, clock) = Create();
+        orchestrator.Delay = (_, _) =>
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(30));
+            return Task.CompletedTask;
+        };
+        var request = new Couchbase.Core.Retry.Query.QueryRequest
+        {
+            Statement = "SELECT 1",
+            Timeout = TimeSpan.FromSeconds(10),
+            Options = new Couchbase.Query.QueryOptions(),
+        };
+        var seen = new System.Collections.Generic.List<HttpRequestPhases?>();
+        var reasons = new[] { RetryReason.SocketNotAvailable, RetryReason.NoRetry };
+
+        Task<FakeResult> Send()
+        {
+            seen.Add(request.Phases);
+            clock.Advance(TimeSpan.FromMilliseconds(2));
+            return Task.FromResult(new FakeResult(reasons[seen.Count - 1]));
+        }
+
+        await orchestrator.RetryAsync(Send, request).WaitAsync(Backstop);
+
+        Assert.Equal(2, seen.Count);
+        Assert.True(seen[0]!.IsTimed);
+        Assert.Same(seen[0], seen[1]);
+        var requests = collector.Collect().Services.Single(s => s.Service == StatsService.Query).Requests;
+        Assert.Equal(30_000, requests[RequestPhase.Retry]);
+        // No attempt went through the handler here, so all the time outside the backoff is SDK time.
+        Assert.Equal(4_000, requests[RequestPhase.Sdk]);
+    }
+
+    // The SDK gets a new collection ID or config between two attempts. That is a wait on the server, so it counts as
+    // retry: sdk and io_wait are the phases that point to a slow SDK.
+    [Theory]
+    [InlineData(ResponseStatus.UnknownCollection, true)]
+    [InlineData(ResponseStatus.UnknownCollection, false)]
+    [InlineData(ResponseStatus.EConfigOnly, true)]
+    public async Task RoundTripBetweenAttempts_IsRetryTime(ResponseStatus first, bool refreshed)
     {
         var clock = new FakeTimeProvider();
         var collector = new PeriodicStatsCollector(clock);
+        var orchestrator = new SlowRefreshOrchestrator(clock, collector, refreshed)
+        {
+            Delay = (_, _) => Task.CompletedTask,
+        };
+        var op = new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() };
+        var attempts = 0;
+        var bucket = CreateBucket(orchestrator, op, () => attempts++ == 0 ? first : ResponseStatus.Success, () =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            return Task.CompletedTask;
+        });
+
+        using var tokenPair = CancellationTokenPairSource.FromTimeout(clock, TimeSpan.FromSeconds(10));
+        await orchestrator.RetryAsync(bucket, op, tokenPair.TokenPair).WaitAsync(Backstop);
+
+        var requests = collector.Collect().Services.Single(s => s.Service == StatsService.Kv).Requests;
+        Assert.Equal(2, attempts);
+        Assert.Equal(2_000_000, requests[RequestPhase.Retry]);
+        Assert.Equal(0, requests[RequestPhase.Sdk]);
+    }
+
+    private sealed class SlowRefreshOrchestrator(FakeTimeProvider clock, PeriodicStatsCollector collector, bool refreshed)
+        : RetryOrchestrator(clock, NullLogger<RetryOrchestrator>.Instance, new Redactor(RedactionLevel.None),
+            new PeriodicStatsSource { Collector = collector })
+    {
+        protected internal override Task<bool> RefreshCollectionId(BucketBase bucket, IOperation op)
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            op.Reset();
+            return Task.FromResult(refreshed);
+        }
+    }
+
+    private static (RetryOrchestrator, PeriodicStatsCollector, FakeTimeProvider) Create(int sampleEvery = 1)
+    {
+        var clock = new FakeTimeProvider();
+        var collector = new PeriodicStatsCollector(clock, sampleEvery);
         var orchestrator = new RetryOrchestrator(clock, NullLogger<RetryOrchestrator>.Instance,
             new Redactor(RedactionLevel.None), new PeriodicStatsSource { Collector = collector })
         {
@@ -148,7 +276,8 @@ public class RetryOrchestratorPeriodicStatsTests
         return (orchestrator, collector, clock);
     }
 
-    private static BucketBase CreateBucket(IRetryOrchestrator orchestrator, OperationBase op, Func<ResponseStatus> status)
+    private static BucketBase CreateBucket(IRetryOrchestrator orchestrator, OperationBase op, Func<ResponseStatus> status,
+        Func<Task>? forceConfigUpdate = null)
     {
         // These tests read their own collector, so the one of the cluster, and its timers, are off.
         var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
@@ -164,6 +293,7 @@ public class RetryOrchestratorPeriodicStatsTests
                 op.HandleOperationCompleted(AsyncState.BuildErrorResponse(op.Opaque, result));
                 return Task.FromResult(result);
             });
+        bucket.Setup(b => b.ForceConfigUpdateAsync()).Returns(forceConfigUpdate ?? (() => Task.CompletedTask));
         return bucket.Object;
     }
 }

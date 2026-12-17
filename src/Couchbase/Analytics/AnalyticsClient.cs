@@ -133,6 +133,7 @@ namespace Couchbase.Analytics
                     {
                         Content = content
                     };
+                    HttpRequestPhases.Attach(httpRequestMessage, requestBase?.Phases);
 
                     if (options.PriorityValue != 0)
                     {

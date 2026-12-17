@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations.Errors;
@@ -188,7 +189,7 @@ namespace Couchbase.Core.IO.Operations
 
         /// <summary>
         /// Called by the connection when it reads the first response to this attempt, before it handles the
-        /// response. Later responses of a streamed operation do not change the time.
+        /// response. Later responses of a streamed operation do not change <see cref="DispatchLatency"/>.
         /// </summary>
         void MarkResponseReceived();
 
@@ -196,6 +197,37 @@ namespace Couchbase.Core.IO.Operations
         /// The time from the write of this attempt to the server's response, or null if the attempt got no response.
         /// </summary>
         TimeSpan? DispatchLatency { get; }
+
+        /// <summary>
+        /// Whether the periodic stats time this request (RFC 0087 sampling). <see cref="PhaseTiming.Unknown"/> until
+        /// <see cref="BeginRequestPhases"/>.
+        /// </summary>
+        PhaseTiming PhaseTiming { get; }
+
+        /// <summary>
+        /// Starts the request, once for all its attempts. With a recorder, the request is timed: its phases go to the
+        /// recorder when <see cref="FinishRequestPhases"/> is called. With none, it is counted but not timed.
+        /// </summary>
+        void BeginRequestPhases(TimeProvider clock, RequestPhaseRecorder? recorder);
+
+        /// <summary>Called by the node when it hands an attempt to a connection pool.</summary>
+        void MarkQueued();
+
+        /// <summary>
+        /// Called by the node when an attempt is over. It ends the phase that a send that failed leaves in progress, so
+        /// that a retry backoff does not count in it.
+        /// </summary>
+        void EndAttemptPhases();
+
+        /// <summary>The start of a wait between two attempts, such as a retry backoff, or null when the request is not
+        /// timed.</summary>
+        long? RetryWaitStarted();
+
+        /// <summary>The end of a wait that <see cref="RetryWaitStarted"/> started.</summary>
+        void RetryWaitEnded(long startedAt);
+
+        /// <summary>Records the phases of a timed request, when the request ends.</summary>
+        void FinishRequestPhases();
 
         /// <summary>
         /// Records the latency of a response that arrives after this attempt timed out. The node that sends the
