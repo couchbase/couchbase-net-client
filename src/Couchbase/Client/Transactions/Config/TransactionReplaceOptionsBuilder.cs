@@ -44,9 +44,18 @@ public class TransactionReplaceOptionsBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets the time after which the document expires. By default, the document keeps the expiry
+    /// that it has (Couchbase Server 7.0 and later).
+    /// </summary>
+    /// <param name="expiry">The time until the document expires. Zero is the same as no value: the
+    /// document keeps the expiry that it has.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">The expiry is not zero and is
+    /// less than 1 second, or it ends after 2106-02-07T06:28:15Z.</exception>
     public TransactionReplaceOptionsBuilder Expiry(TimeSpan expiry)
     {
-        _expiry = expiry;
+        _expiry = TransactionExpiry.Validate(expiry);
         return this;
     }
 
