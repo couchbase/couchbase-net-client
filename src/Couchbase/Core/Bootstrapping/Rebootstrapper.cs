@@ -240,6 +240,8 @@ namespace Couchbase.Core.Bootstrapping
 
                 if (config.Equals(bucket.CurrentConfig))
                 {
+                    // The bucket keeps its config, which can be newer than the cluster config of this rebootstrap.
+                    _topology.ApplyClusterPart(config);
                     return true;
                 }
 
@@ -252,6 +254,7 @@ namespace Couchbase.Core.Bootstrapping
 
                 if (ReferenceEquals(bucket.CurrentConfig, config))
                 {
+                    _topology.ApplyClusterPart(config);
                     _updateAppTelemetryConfig(config);
                     return true;
                 }
