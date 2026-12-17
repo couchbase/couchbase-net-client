@@ -42,6 +42,9 @@ namespace Couchbase.UnitTests.Core.Diagnostics.PeriodicStats;
 /// </summary>
 public class HttpErrorCountTests
 {
+    // Only bounds a test that hangs.
+    private static readonly TimeSpan Backstop = TimeSpan.FromSeconds(10);
+
     private const string Rows = "{\"requestID\":\"a\",\"results\":[{\"a\":1},{\"a\":2}],";
     private readonly PeriodicStatsCollector _collector = new(new FakeTimeProvider());
     private readonly Redactor _redactor = new(RedactionLevel.None);
@@ -111,13 +114,13 @@ public class HttpErrorCountTests
     [InlineData(true, false, "RequestCanceled")]
     public async Task ManagementRequestIsCanceled_CountsATimeoutApartFromACancel(bool callerCancels, bool readOnly, string expected)
     {
-        _handler.Reply(HttpStatusCode.OK, "{}");
+        _handler.Hang();
         var token = new CancellationToken(canceled: callerCancels);
         var users = new UserManager(_uris, _factory, NullLogger<UserManager>.Instance, _redactor, NoopRequestTracer.Instance);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => readOnly
             ? users.GetUserAsync("u", new GetUserOptions().Timeout(TimeSpan.Zero).CancellationToken(token))
-            : users.DropUserAsync("u", new DropUserOptions().Timeout(TimeSpan.Zero).CancellationToken(token)));
+            : users.DropUserAsync("u", new DropUserOptions().Timeout(TimeSpan.Zero).CancellationToken(token))).WaitAsync(Backstop);
 
         Assert.Equal([(StatsService.Management, expected, 1L)], Errors());
     }
@@ -128,12 +131,12 @@ public class HttpErrorCountTests
     [InlineData(true, true, "RequestCanceled")]
     public async Task EventingRequestIsCanceled_CountsATimeoutApartFromACancel(bool callerCancels, bool readOnly, string expected)
     {
-        _handler.Reply(HttpStatusCode.OK, "{}");
+        _handler.Hang();
         var token = new CancellationToken(canceled: callerCancels);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => readOnly
             ? Eventing().GetAllFunctionsAsync(new GetAllFunctionOptions { Timeout = TimeSpan.Zero, Token = token })
-            : Eventing().PauseFunctionAsync("f", new PauseFunctionOptions { Timeout = TimeSpan.Zero, Token = token }));
+            : Eventing().PauseFunctionAsync("f", new PauseFunctionOptions { Timeout = TimeSpan.Zero, Token = token })).WaitAsync(Backstop);
 
         Assert.Equal([(StatsService.Eventing, expected, 1L)], Errors());
     }
@@ -386,6 +389,8 @@ public class HttpErrorCountTests
     {
         private readonly Queue<Func<HttpResponseMessage>> _replies = new();
 
+        private bool _hang;
+
         public int Sent { get; private set; }
 
         public void Reply(HttpStatusCode status, string body) =>
@@ -396,18 +401,34 @@ public class HttpErrorCountTests
 
         public void Fail(Exception e) => _replies.Enqueue(() => throw e);
 
+        /// <summary>
+        /// Never replies, so a request ends only when its token is canceled. On .NET Framework a zero timeout cancels
+        /// on a timer, after the request started.
+        /// </summary>
+        public void Hang() => _hang = true;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Sent++;
+            if (_hang)
+            {
+                return HangAsync(cancellationToken);
+            }
+
             try
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 return Task.FromResult((_replies.Count > 1 ? _replies.Dequeue() : _replies.Peek())());
             }
             catch (Exception e)
             {
                 return Task.FromException<HttpResponseMessage>(e);
             }
+        }
+
+        private static async Task<HttpResponseMessage> HangAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Not reached.");
         }
     }
 
