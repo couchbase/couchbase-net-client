@@ -19,6 +19,7 @@ namespace Couchbase.Analytics
 
         internal string? ClientContextIdValue;
         internal Dictionary<string, object> NamedParameters = new();
+        internal Dictionary<string, object> RawParameters = new();
         internal List<object> PositionalParameters = new();
         internal CancellationToken Token = System.Threading.CancellationToken.None;
         internal AnalyticsScanConsistency ScanConsistencyValue = Analytics.AnalyticsScanConsistency.NotBounded;
@@ -76,12 +77,15 @@ namespace Couchbase.Analytics
         /// <summary>
         /// Specifies values with their key and value as presented as part of the JSON payload.
         /// </summary>
+        /// <remarks>
+        /// The key is sent as given, at the top level of the payload. Setting the same key again replaces its value.
+        /// </remarks>
         /// <param name="key">The key of the raw parameter.</param>
         /// <param name="value">The value of the raw parameter.</param>
         /// <returns>A <see cref="AnalyticsOptions"/> object for chaining options.</returns>
         public AnalyticsOptions Raw(string key, object value)
         {
-            NamedParameters.Add(key, value);
+            RawParameters[key] = value;
             return this;
         }
 
@@ -94,8 +98,11 @@ namespace Couchbase.Analytics
         /// <summary>
         /// Specifies named parameters.
         /// </summary>
-        /// <param name="parameterName">The named parameter value.</param>
-        /// <param name="value">The named parameter key or name.</param>
+        /// <remarks>
+        /// The name is sent with a "$" prefix, unless it already starts with "$".
+        /// </remarks>
+        /// <param name="parameterName">The named parameter key or name.</param>
+        /// <param name="value">The named parameter value.</param>
         /// <returns>A <see cref="AnalyticsOptions"/> object for chaining options.</returns>
         public AnalyticsOptions Parameter(string parameterName, object value)
         {
@@ -196,9 +203,20 @@ namespace Couchbase.Analytics
                 formValues.Add("query_context", QueryContext!);
             }
 
+            // RFC 0057: NotBounded is the default and is not sent.
+            if (ScanConsistencyValue == Analytics.AnalyticsScanConsistency.RequestPlus)
+            {
+                formValues.Add("scan_consistency", "request_plus");
+            }
+
+            if (ReadonlyValue)
+            {
+                formValues.Add("readonly", true);
+            }
+
             foreach (var parameter in NamedParameters)
             {
-                formValues.Add(parameter.Key, parameter.Value);
+                formValues[DollarPrefixed(parameter.Key)] = parameter.Value;
             }
 
             if (PositionalParameters.Any())
@@ -206,8 +224,17 @@ namespace Couchbase.Analytics
                 formValues.Add("args", PositionalParameters.ToArray());
             }
 
+            // Raw values go last, so that they can replace any other value.
+            foreach (var parameter in RawParameters)
+            {
+                formValues[parameter.Key] = parameter.Value;
+            }
+
             return formValues;
         }
+
+        private static string DollarPrefixed(string name) =>
+            name.StartsWith("$", StringComparison.Ordinal) ? name : "$" + name;
 
         private string CleanStatement(string statement)
         {
