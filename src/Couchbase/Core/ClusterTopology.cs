@@ -1,5 +1,6 @@
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Management.Buckets;
@@ -23,6 +24,7 @@ namespace Couchbase.Core
         private readonly Redactor _redactor;
         private readonly IClusterNodeFactory _clusterNodeFactory;
         private ConfigBase _clusterCapsConfig;
+        private ClusterLabelsAtVersion _clusterLabels;
         private ConfigBase _clusterNodesConfig;
         private ConfigBase _reconciledClusterNodesConfig;
         private readonly ClusterLifetime _lifetime;
@@ -96,6 +98,60 @@ namespace Couchbase.Core
             {
                 ClusterCapsChanged?.Invoke();
             }
+        }
+
+        /// <summary>
+        /// The cluster labels of the newest config that carries a cluster name or UUID, or null while none is known.
+        /// Spans and metrics read them.
+        /// </summary>
+        internal ClusterLabels ClusterLabels => Volatile.Read(ref _clusterLabels)?.Labels;
+
+        /// <summary>
+        /// Takes the cluster labels of the config if it carries any and is newer, or always when
+        /// <paramref name="replace"/> is set. A newer config with no name keeps the known name, and the same goes for
+        /// the UUID. A replace takes the labels of the config as they are, and forgets the labels when it has none.
+        /// </summary>
+        internal void UpdateClusterLabels(ConfigBase config, bool replace = false)
+        {
+            var name = config.ClusterName;
+            var uuid = config.ClusterUuid;
+
+            if (name is null && uuid is null)
+            {
+                // A config with no labels must not erase the known ones, or block a config of the same version that has
+                // them. A replace forgets the labels, and the next config that has labels sets them at any version.
+                if (replace) Volatile.Write(ref _clusterLabels, null);
+                return;
+            }
+
+            ClusterLabelsAtVersion current;
+            ClusterLabelsAtVersion next;
+            do
+            {
+                current = Volatile.Read(ref _clusterLabels);
+
+                // Bucket and cluster configs share one revision space, and lagging nodes send older configs late.
+                if (!replace && current is not null && config.ConfigVersion <= current.Version) return;
+
+                var known = current?.Labels;
+                var fallback = replace ? null : known;
+                var nextName = name ?? fallback?.ClusterName;
+                var nextUuid = uuid ?? fallback?.ClusterUuid;
+                var labels = known is not null && known.IsSame(nextName, nextUuid)
+                    ? known
+                    : new ClusterLabels(nextName, nextUuid);
+                next = new ClusterLabelsAtVersion(labels, config.ConfigVersion);
+            }
+            while (!ReferenceEquals(Interlocked.CompareExchange(ref _clusterLabels, next, current), current));
+        }
+
+        /// <summary>
+        /// The cluster labels with the version of the config they come from, so one swap moves both.
+        /// </summary>
+        private sealed class ClusterLabelsAtVersion(ClusterLabels labels, ConfigVersion version)
+        {
+            public ClusterLabels Labels { get; } = labels;
+            public ConfigVersion Version { get; } = version;
         }
 
         /// <summary>
@@ -226,8 +282,9 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Stores the config of a bootstrap as <see cref="GlobalConfig"/>, <see cref="ClusterCapsConfig"/> and
-        /// <see cref="ClusterNodesConfig"/>, in place of any newer one, under the config lock.
+        /// Stores the config of a bootstrap as <see cref="GlobalConfig"/>, <see cref="ClusterCapsConfig"/>,
+        /// <see cref="ClusterLabels"/> and <see cref="ClusterNodesConfig"/>, in place of any newer one, under the config
+        /// lock.
         /// </summary>
         internal async Task StoreBootstrapConfigAsync(ClusterConfig config)
         {
@@ -237,6 +294,7 @@ namespace Couchbase.Core
             {
                 GlobalConfig = config;
                 UpdateClusterCapsConfig(config, replace: true);
+                UpdateClusterLabels(config, replace: true);
                 UpdateClusterNodesConfig(config, replace: true);
             }
             finally
@@ -730,13 +788,7 @@ namespace Couchbase.Core
         internal void ApplyClusterPart(ConfigBase config)
         {
             UpdateClusterCapsConfig(config);
-
-            // Merge ClusterLabels: prefer incoming values (latest from server), carry forward current values as fallback.
-            // Both configs are updated so labels survive even if GlobalConfig is replaced.
-            if (GlobalConfig is not null)
-            {
-                config.MergeClusterLabels(GlobalConfig);
-            }
+            UpdateClusterLabels(config);
         }
 
         /// <summary>

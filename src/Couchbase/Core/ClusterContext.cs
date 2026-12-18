@@ -2,6 +2,7 @@ using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.PeriodicStats;
@@ -222,6 +223,8 @@ namespace Couchbase.Core
         public ClusterConfig GlobalConfig => Topology.GlobalConfig;
 
         internal ConfigBase ClusterCapsConfig => Topology.ClusterCapsConfig;
+
+        internal ClusterLabels ClusterLabels => Topology.ClusterLabels;
 
         internal event Action ClusterCapsChanged { add => Topology.ClusterCapsChanged += value; remove => Topology.ClusterCapsChanged -= value; }
 
