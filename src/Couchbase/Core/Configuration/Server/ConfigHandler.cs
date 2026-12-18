@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Threading.Tasks.Dataflow;
@@ -138,10 +137,11 @@ namespace Couchbase.Core.Configuration.Server
             {
                 _context.UpdateAppTelemetryBucketConfig(config);
 
-                List<IConfigUpdateEventSink> subscribers;
+                IConfigUpdateEventSink[] subscribers;
                 lock (_configChangedSubscribers)
                 {
-                    subscribers = _configChangedSubscribers.ToList();
+                    subscribers = new IConfigUpdateEventSink[_configChangedSubscribers.Count];
+                    _configChangedSubscribers.CopyTo(subscribers);
                 }
 
                 _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", config.Rev);
@@ -158,7 +158,13 @@ namespace Couchbase.Core.Configuration.Server
                     }
                 }
 
-                var tasks = subscribers.Select(p => p.ConfigUpdatedAsync(config));
+                // Every bucket starts its apply of this config before any is awaited.
+                var tasks = new Task[subscribers.Length];
+                for (var i = 0; i < subscribers.Length; i++)
+                {
+                    tasks[i] = subscribers[i].ConfigUpdatedAsync(config);
+                }
+
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
             catch (Exception e)

@@ -204,6 +204,23 @@ namespace Couchbase.UnitTests.Core.Sharding
             Assert.NotNull(found);
         }
 
+        [Theory]
+        [InlineData((short)0, 0ul, 0ul, "0-0.0")]
+        [InlineData((short)0, 0ul, 1ul, "0-0.1")]
+        [InlineData((short)1, 1ul, 2ul, "1-1.2")]
+        [InlineData((short)512, 0ul, 4096ul, "512-0.4096")]
+        [InlineData((short)1023, 1717171717171ul, 9876543210ul, "1023-1717171717171.9876543210")]
+        [InlineData(short.MaxValue, ulong.MaxValue, ulong.MaxValue, "32767-18446744073709551615.18446744073709551615")]
+        public void ToString_IsTheIndexThenTheConfigVersion(short index, ulong epoch, ulong revision, string expected)
+        {
+            var vBucket = new VBucket(_servers, index, 0, new short[] { -1 }, revision, _vBucketServerMap, "default",
+                new Mock<ILogger<VBucket>>().Object, new ConfigVersion(epoch, revision));
+
+            Assert.Equal(expected, vBucket.ToString());
+            Assert.Equal(expected, vBucket.ToString());
+            Assert.Equal(expected, $"{vBucket}");
+        }
+
         #region Helpers
 
         private static VBucketServerMap GetServerMap(

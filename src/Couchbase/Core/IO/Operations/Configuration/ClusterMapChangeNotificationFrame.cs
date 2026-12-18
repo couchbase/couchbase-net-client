@@ -41,7 +41,6 @@ internal readonly ref struct ClusterMapChangeNotificationFrame
     /// </summary>
     public bool TryGetVersion(out ConfigVersion version)
     {
-        // Built here and not in TryRead, as a version builds its text when it is created.
         version = _hasVersion ? new ConfigVersion((ulong)_epoch, (ulong)_revision) : default;
         return _hasVersion;
     }
