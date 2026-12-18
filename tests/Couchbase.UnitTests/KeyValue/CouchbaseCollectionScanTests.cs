@@ -230,6 +230,30 @@ namespace Couchbase.UnitTests.KeyValue
             Assert.Equal([first], bucket.Closed);
         }
 
+        // Before the fix, a sampling scan checked its limit only before the next result. When the limit was reached
+        // on the last document of a partition, the scan still sent a create and a continue for another partition,
+        // then a close.
+        [Fact]
+        public async Task Sampling_Limit_Reached_At_The_End_Of_A_Partition_Ends_The_Scan()
+        {
+            var (collection, bucket) = CreateCollection();
+
+            await using (var stream = collection.ScanAsync(new SamplingScan(limit: 1)).GetAsyncEnumerator())
+            {
+                var moved = stream.MoveNextAsync().AsTask();
+                await bucket.NextContinue();
+                bucket.CompleteContinue(ResponseStatus.RangeScanComplete, "a");
+                Assert.True(await Within(moved));
+                Assert.Equal("a", stream.Current.Id);
+
+                Assert.False(await Within(stream.MoveNextAsync().AsTask()));
+            }
+            await Within(collection.ScanCleanup);
+
+            Assert.Single(bucket.Created);
+            Assert.Empty(bucket.Closed);
+        }
+
         [Fact]
         public async Task A_Failed_Close_Does_Not_Replace_The_Callers_Exception()
         {
