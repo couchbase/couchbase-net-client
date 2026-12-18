@@ -369,8 +369,8 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             Assert.Equal(string.Join("\n",
                 "The SDK differs from the model 2 times.",
-                "After AddNodes 1, the SDK did not get default 1/2 in 0.2 s. It has 1/1.",
-                "After Wait 1 s, the SDK did not get default 1/2 with no new wait after an earlier miss. It has 1/1.",
+                "After AddNodes 1, the SDK did not get default 1.2 in 0.2 s. It has 1.1.",
+                "After Wait 1 s, the SDK did not get default 1.2 with no new wait after an earlier miss. It has 1.1.",
                 "",
                 "Step log",
                 $"Lag {Node0}",
@@ -399,7 +399,7 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(10), $"The run took {elapsed.Elapsed}.");
             var lines = error.Message.Split('\n');
-            Assert.Single(lines, l => l.EndsWith("in 1 s. It has 1/1.", StringComparison.Ordinal));
+            Assert.Single(lines, l => l.EndsWith("in 1 s. It has 1.1.", StringComparison.Ordinal));
             Assert.True(lines.Count(l => l.Contains("with no new wait after an earlier miss", StringComparison.Ordinal)) > 100);
         }
 

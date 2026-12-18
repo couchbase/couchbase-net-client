@@ -86,11 +86,12 @@ namespace Couchbase.Test.Common.Configuration
         {
             public HostEndpointWithPort EndPoint => inner.EndPoint;
 
-            public async Task InitializeConnectionAsync(IConnection connection, CancellationToken cancellationToken = default)
+            public async Task InitializeConnectionAsync(IConnection connection, KvConnectAttempt? connectAttempt,
+                CancellationToken cancellationToken = default)
             {
                 try
                 {
-                    await inner.InitializeConnectionAsync(connection, cancellationToken).ConfigureAwait(false);
+                    await inner.InitializeConnectionAsync(connection, connectAttempt, cancellationToken).ConfigureAwait(false);
                 }
                 catch
                 {

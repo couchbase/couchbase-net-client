@@ -34,6 +34,10 @@ namespace Couchbase.LoadTests.Core.Configuration
         private ReadOnlyMemory<byte> _json;
         private string _bootstrapHost = string.Empty;
         private NetworkSelector _selector = null!;
+        private ConfigSource _source;
+
+        private readonly ConfigReceiptLog _receiptLog =
+            new(NullLogger<ConfigReceiptLog>.Instance, new Redactor(RedactionLevel.None));
 
         [Params(3, 20, 100)]
         public int Nodes { get; set; }
@@ -56,6 +60,7 @@ namespace Couchbase.LoadTests.Core.Configuration
                 : BenchmarkMaps.Global(Nodes, rev: 1, external);
             _json = map.ToUtf8Bytes();
             _bootstrapHost = BenchmarkMaps.Host(0);
+            _source = new ConfigSource(new HostEndpointWithPort(_bootstrapHost, 11210), ConfigSourceKind.KvFetch);
             _selector = new NetworkSelector(
                 new ClusterOptions { ConnectionString = $"couchbase://{_bootstrapHost}", NetworkResolution = Network },
                 NullLogger<NetworkSelector>.Instance, new Redactor(RedactionLevel.None));
@@ -70,8 +75,10 @@ namespace Couchbase.LoadTests.Core.Configuration
         // The parse of a config fetch, which also fixes the host names and maps the config on the network.
         [Benchmark]
         public object ParseOnArrival() => Map == MapKind.Bucket
-            ? ConfigParser.ParseBucketConfig(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector)!
-            : ConfigParser.ParseClusterConfig(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector)!;
+            ? ConfigParser.ParseBucketConfig(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector,
+                _receiptLog, _source)!
+            : ConfigParser.ParseClusterConfig(_json, DataType.Json, _bootstrapHost, _transcoder, null, NoopRequestSpan.Instance, _selector,
+                _receiptLog, _source)!;
 
         private object Decode() => Map == MapKind.Bucket
             ? _transcoder.Decode<BucketConfig>(_json, default, OpCode.GetClusterConfig)!

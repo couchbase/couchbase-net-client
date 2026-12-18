@@ -1144,6 +1144,7 @@ namespace Couchbase.Test.Common.Configuration
             private readonly FakeClusterServer _server;
             private readonly CancellationTokenSource _closed = new();
             private int _disposed;
+            private KvConnectionEnding? _ending;
 
             internal Connection(FakeClusterServer server, HostEndpointWithPort endPoint, string host, bool isSeed)
                 : base(host, endPoint, isSeed)
@@ -1212,6 +1213,14 @@ namespace Couchbase.Test.Common.Configuration
             public void AddTags(IRequestSpan span)
             {
             }
+
+            public void OnReady(KvReadyConnection ready)
+            {
+            }
+
+            public void SetEnding(KvConnectionEnding ending) => Interlocked.CompareExchange(ref _ending, ending, null);
+
+            public KvConnectionEnding? Ending => Volatile.Read(ref _ending);
 
             public void Dispose()
             {

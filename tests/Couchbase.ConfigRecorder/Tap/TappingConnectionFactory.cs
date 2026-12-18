@@ -63,7 +63,7 @@ internal sealed class TappingConnectionFactory : IConnectionFactory
         (T)(sp.GetService(typeof(T)) ?? throw new InvalidOperationException($"Service {typeof(T).Name} is not registered."));
 
     public async Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
-        CancellationToken cancellationToken = default)
+        KvConnectAttempt? connectAttempt, CancellationToken cancellationToken = default)
     {
         if (_clusterOptions.IsCapella && !_clusterOptions.EffectiveEnableTls)
         {
