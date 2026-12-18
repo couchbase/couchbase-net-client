@@ -7,9 +7,9 @@ Tests drive the real SDK against it through scale out, scale in, failover, recov
 The SDK timers run on a stepped clock, and the test moves the clock forward.
 It was built for the config handling epic NCBC-4387 (SDK 3.11.0), and every bug of that epic was first shown as a failing test here.
 
-The branch does not merge into `master`.
+The branch is not merged into `master`, and it does not run on CI.
 Its tests wait on real time in some places and fail now and then.
-A full run takes about 2 minutes.
+A full run takes about 75 s on a Mac.
 It carries about 38,000 lines of captured cluster map JSON and a recorder tool for live clusters.
 The unit tests of each fix are on `master` and run on CI.
 This branch is the deeper check that you run by hand when config handling changes.
@@ -36,7 +36,7 @@ The recorder replaces them with values such as `node-0.example.com` before it wr
 The branch also changes a few files that exist on `master`.
 It moves `SteppableClock` and `AsyncCounter` from `Couchbase.UnitTests.Helpers` to `Couchbase.Test.Common.Utils`, and it changes 16 unit test files to match, mostly their `using` line.
 It also adds an `InternalsVisibleTo` line for the recorder in `src/Couchbase/AssemblyInfo.cs`.
-A small change to `master` is planned to move the clock there too, and then this paragraph can go.
+The draft PR 299 moves the clock on `master` too, and this paragraph can go when it merges.
 
 ## Bring it up to date
 
@@ -157,9 +157,21 @@ Its `reduce` command turns the recordings into a profile under `Profiles`.
 Its `README.md` has the steps.
 The recorder is not in the solution and targets net10.0.
 
+## What keeps it off CI
+
+These points need work before the branch can run on CI or merge into `master`.
+
+- Real time. The three places are listed under "Read the result".
+- Failures now and then. In a loop of 200 full runs on a loaded machine, up to 13 percent had one unexpected failure. Most were tests in real connection mode and model sequences.
+- Run time. CI runs the unit test project on 18 jobs, and the harness adds about 75 s to each.
+- Windows and .NET Framework 4.8. Six of the 18 jobs run on Windows, two of them on net48, and the harness has never run there.
+- Size. The captured maps are about 38,000 lines of JSON.
+- The recorder. It is outside the solution, and it needs the `InternalsVisibleTo` line in `src/Couchbase/AssemblyInfo.cs`, the only change to shipped code on this branch.
+- The test clock. This branch moves `SteppableClock` and `AsyncCounter` to `Couchbase.Test.Common`. The same move for `master` is the draft PR 299, which has conflicts with `master`.
+
 ## Rules for keeping the branch
 
-- Never merge this branch into `master`.
+- Do not merge this branch into `master` as it is. The section above lists what must change first.
 - Rebase it onto `origin/master` and run it before and after each change to config handling.
 - Push it with `--force-with-lease` after each rebase.
 - A new config handling bug gets a failing test here first. The fix PR on `master` then adds a plain unit test that runs on CI.
