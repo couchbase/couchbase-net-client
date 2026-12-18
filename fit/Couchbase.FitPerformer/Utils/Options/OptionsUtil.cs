@@ -316,7 +316,7 @@ public static class OptionsUtil
         {
             var options = new Management.Query.DropQueryIndexOptions();
             if (protoOptions.HasParentSpanId) options.RequestSpan(spans[protoOptions.ParentSpanId]);
-            if (protoOptions.HasIgnoreIfNotExists) options.IgnoreIfExists(!protoOptions.IgnoreIfNotExists);
+            if (protoOptions.HasIgnoreIfNotExists) options.IgnoreIfNotExists(protoOptions.IgnoreIfNotExists);
             if (protoOptions.HasScopeName) options.ScopeName(protoOptions.ScopeName);
             if (protoOptions.HasCollectionName) options.CollectionName(protoOptions.CollectionName);
             options.CancellationToken(new CancellationToken());
@@ -380,7 +380,7 @@ public static class OptionsUtil
         {
             var options = new Management.Query.DropPrimaryQueryIndexOptions();
             if (protoOptions.HasParentSpanId) options.RequestSpan(spans[protoOptions.ParentSpanId]);
-            if (protoOptions.HasIgnoreIfNotExists) options.IgnoreIfExists(!protoOptions.IgnoreIfNotExists);
+            if (protoOptions.HasIgnoreIfNotExists) options.IgnoreIfNotExists(protoOptions.IgnoreIfNotExists);
             if (protoOptions.HasScopeName) options.ScopeName(protoOptions.ScopeName);
             if (protoOptions.HasCollectionName) options.CollectionName(protoOptions.CollectionName);
             options.CancellationToken(new CancellationToken());

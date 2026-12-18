@@ -235,51 +235,77 @@ namespace Couchbase.UnitTests.Management.Query
                 });
         }
 
+        private const string IndexNotFoundResponse = @"Documents\Query\Management\query-drop-index-not-found-12004.json";
+        private const string IndexExistsResponse = @"Documents\Query\Management\query-create-primary-index-exists-5000.json";
+
         [Fact]
-        public async Task DropPrimaryIndexAsync_IgnoreIfExists_False_Do_Not_Throw_IndexExistsException()
+        public async Task DropPrimaryIndexAsync_IgnoreIfNotExists_True_Does_Not_Throw_IndexNotFoundException()
         {
-            var manager = CreateManager();
-            await manager.DropPrimaryIndexAsync("default", DropPrimaryQueryIndexOptions.Default.IgnoreIfExists(true));
+            var manager = CreateManager(IndexNotFoundResponse);
+            await manager.DropPrimaryIndexAsync("default", DropPrimaryQueryIndexOptions.Default.IgnoreIfNotExists(true));
         }
 
         [Fact]
-        public async Task DropPrimaryIndexAsync_IgnoreIfExists_True_Throw_IndexExistsException()
+        public async Task DropPrimaryIndexAsync_IgnoreIfNotExists_False_Throws_IndexNotFoundException()
         {
-            var manager = CreateManager();
-            await Assert.ThrowsAsync<IndexExistsException>(async () => await manager.DropPrimaryIndexAsync("default", DropPrimaryQueryIndexOptions.Default.IgnoreIfExists(false)));
+            var manager = CreateManager(IndexNotFoundResponse);
+            await Assert.ThrowsAsync<IndexNotFoundException>(async () => await manager.DropPrimaryIndexAsync("default", DropPrimaryQueryIndexOptions.Default.IgnoreIfNotExists(false)));
         }
 
         [Fact]
-        public async Task DropIndexAsync_IgnoreIfExists_False_Do_Not_Throw_IndexExistsException()
+        public async Task DropIndexAsync_IgnoreIfNotExists_True_Does_Not_Throw_IndexNotFoundException()
         {
-            var manager = CreateManager();
+            var manager = CreateManager(IndexNotFoundResponse);
+            await manager.DropIndexAsync("default", "index1", DropQueryIndexOptions.Default.IgnoreIfNotExists(true));
+        }
+
+        [Fact]
+        public async Task DropIndexAsync_IgnoreIfNotExists_False_Throws_IndexNotFoundException()
+        {
+            var manager = CreateManager(IndexNotFoundResponse);
+            await Assert.ThrowsAsync<IndexNotFoundException>(async () => await manager.DropIndexAsync("default", "index1", DropQueryIndexOptions.Default.IgnoreIfNotExists(false)));
+        }
+
+        [Fact]
+        public async Task DropIndexAsync_IgnoreIfNotExists_True_Does_Not_Hide_Other_Errors()
+        {
+            var manager = CreateManager(IndexExistsResponse);
+            await Assert.ThrowsAsync<IndexExistsException>(async () => await manager.DropIndexAsync("default", "index1", DropQueryIndexOptions.Default.IgnoreIfNotExists(true)));
+        }
+
+#pragma warning disable CS0618 // IgnoreIfExists is the obsolete name of IgnoreIfNotExists
+        [Fact]
+        public async Task DropIndexAsync_Obsolete_IgnoreIfExists_Ignores_A_Missing_Index()
+        {
+            var manager = CreateManager(IndexNotFoundResponse);
             await manager.DropIndexAsync("default", "index1", DropQueryIndexOptions.Default.IgnoreIfExists(true));
         }
 
         [Fact]
-        public async Task DropIndexAsync_IgnoreIfExists_True_Throw_IndexExistsException()
+        public async Task DropPrimaryIndexAsync_Obsolete_IgnoreIfExists_Ignores_A_Missing_Index()
         {
-            var manager = CreateManager();
-            await Assert.ThrowsAsync<IndexExistsException>(async () => await manager.DropIndexAsync("default", "index1", DropQueryIndexOptions.Default.IgnoreIfExists(false)));
+            var manager = CreateManager(IndexNotFoundResponse);
+            await manager.DropPrimaryIndexAsync("default", DropPrimaryQueryIndexOptions.Default.IgnoreIfExists(true));
         }
+#pragma warning restore CS0618
 
         [Fact]
         public async Task DropIndexAsync_Throws_ArgumentNullException_BucketName_Null()
         {
             var manager = CreateManager();
-            await Assert.ThrowsAsync<ArgumentNullException>(async () => await manager.DropIndexAsync(null, "index1", DropQueryIndexOptions.Default.IgnoreIfExists(false)));
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await manager.DropIndexAsync(null, "index1", DropQueryIndexOptions.Default.IgnoreIfNotExists(false)));
         }
 
         [Fact]
         public async Task DropIndexAsync_Throws_ArgumentNullException_IndexName_Null()
         {
             var manager = CreateManager();
-            await Assert.ThrowsAsync<ArgumentNullException>(async () => await manager.DropIndexAsync("default", null, DropQueryIndexOptions.Default.IgnoreIfExists(false)));
+            await Assert.ThrowsAsync<ArgumentNullException>(async () => await manager.DropIndexAsync("default", null, DropQueryIndexOptions.Default.IgnoreIfNotExists(false)));
         }
 
-        private QueryIndexManager CreateManager()
+        private QueryIndexManager CreateManager(string resource = IndexExistsResponse)
         {
-            using var response = ResourceHelper.ReadResourceAsStream(@"Documents\Query\Management\query-create-primary-index-exists-5000.json");
+            using var response = ResourceHelper.ReadResourceAsStream(resource);
 
             var buffer = new byte[response.Length];
             response.ReadExactly(buffer, 0, buffer.Length);

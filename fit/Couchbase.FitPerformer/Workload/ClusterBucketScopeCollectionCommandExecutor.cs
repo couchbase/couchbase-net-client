@@ -805,7 +805,9 @@ namespace Couchbase.FitPerformer
                 case Command.CommandOneofCase.WatchIndexes:
                 {
                     var protoRequest = op.QueryIndexManager.Shared.WatchIndexes;
-                    var opts = OptionsUtil.ConvertOptions(protoRequest.Options, _spans);
+                    // The bucket-level API has no duration parameter: its Timeout limits the whole watch.
+                    var opts = (OptionsUtil.ConvertOptions(protoRequest.Options, _spans) ?? new Couchbase.Management.Query.WatchQueryIndexOptions())
+                        .Timeout(TimeSpan.FromMilliseconds(protoRequest.TimeoutMsecs));
                     var indexNames = new List<string>(protoRequest.IndexNames);
                     result.Initiated = Timestamp.FromDateTime(DateTime.UtcNow);
                     var sw = Stopwatch.StartNew();

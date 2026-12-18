@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Logging;
@@ -16,19 +17,25 @@ namespace Couchbase.Management.Query
 {
     internal class QueryIndexManager : IQueryIndexManager
     {
-        private static readonly TimeSpan WatchIndexSleepDuration = TimeSpan.FromMilliseconds(50);
+        // The watch polls with an exponential backoff from 50 ms to 1 s, like the Java SDK.
+        private static readonly TimeSpan WatchIndexInitialDelay = TimeSpan.FromMilliseconds(50);
+        private static readonly TimeSpan WatchIndexMaxDelay = TimeSpan.FromSeconds(1);
+        private const string DefaultScopeOrCollection = "_default";
 
         private readonly IQueryClient _queryClient;
         private readonly ILogger<QueryIndexManager> _logger;
         private readonly Redactor _redactor;
         private readonly IRequestTracer _tracer;
+        private readonly TimeProvider _timeProvider;
 
-        public QueryIndexManager(IQueryClient queryClient, ILogger<QueryIndexManager> logger, Redactor redactor, IRequestTracer? tracer = null)
+        public QueryIndexManager(IQueryClient queryClient, ILogger<QueryIndexManager> logger, Redactor redactor,
+            IRequestTracer? tracer = null, TimeProvider? timeProvider = null)
         {
             _queryClient = queryClient ?? throw new ArgumentNullException(nameof(queryClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _tracer = tracer ?? NoopRequestTracer.Instance;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         public async Task BuildDeferredIndexesAsync(string bucketName, BuildDeferredQueryIndexOptions? options = null)
@@ -47,28 +54,25 @@ namespace Couchbase.Management.Query
                 bucketName);
             try
             {
-                var indexes = await this.GetAllIndexesAsync(bucketName,
-                    queryOptions =>
-                    {
-                        queryOptions.CancellationToken(options.TokenValue);
-                        queryOptions.Timeout(options.TimeoutValue);
-                        if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
-                    }).ConfigureAwait(false);
+                // Without a scope and collection, the keyspace is the bucket, which is the default collection
+                // (RFC 0054). Listing the whole bucket would also return other collections' indexes.
+                var indexes = await GetAllIndexesAsync(bucketName,
+                    KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue, options.QueryContext,
+                        options.TokenValue, options.TimeoutValue)).ConfigureAwait(false);
 
-                var tasks = new List<Task>();
-                foreach (var index in indexes.Where(i => i.State == "pending" || i.State == "deferred"))
+                var deferred = indexes.Where(i => i.State == "deferred").Select(i => i.Name).ToList();
+                if (deferred.Count > 0)
                 {
-                    var statement = QueryGenerator.CreateDeferredIndexStatement(bucketName, index.Name, options);
-                    tasks.Add(_queryClient.QueryAsync<dynamic>(statement,
+                    // One statement for all of them: concurrent BUILDs on one keyspace can fail on the server.
+                    var statement = QueryGenerator.CreateBuildDeferredIndexesStatement(bucketName, deferred, options);
+                    await _queryClient.QueryAsync<dynamic>(statement,
                         queryOptions =>
                         {
                             queryOptions.CancellationToken(options.TokenValue);
                             queryOptions.Timeout(options.TimeoutValue);
                             if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
-                        }));
+                        }).ConfigureAwait(false);
                 }
-
-                await Task.WhenAll(tasks).ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
@@ -235,19 +239,8 @@ namespace Couchbase.Management.Query
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
-            catch (IndexExistsException e)
+            catch (IndexNotFoundException) when (options.IgnoreIfNotExistsValue)
             {
-                tracker.SetError(e);
-                if (!options.IgnoreIfExistsValue)
-                {
-                    _logger.LogError(e, "Error trying to create primary query index on {bucketName}",
-                        _redactor.MetaData(bucketName));
-
-                    rootSpan.SetStatus(RequestSpanStatusCode.Error);
-
-                    throw;
-                }
-
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
             catch (Exception exception)
@@ -289,19 +282,8 @@ namespace Couchbase.Management.Query
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
-            catch (IndexExistsException e)
+            catch (IndexNotFoundException) when (options.IgnoreIfNotExistsValue)
             {
-                tracker.SetError(e);
-                if (!options.IgnoreIfExistsValue)
-                {
-                    _logger.LogError(e, "Error trying to create primary query index on {bucketName}",
-                        _redactor.MetaData(bucketName));
-
-                    rootSpan.SetStatus(RequestSpanStatusCode.Error);
-
-                    throw;
-                }
-
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
             catch (Exception exception)
@@ -374,9 +356,14 @@ namespace Couchbase.Management.Query
         public async Task WatchIndexesAsync(string bucketName, IEnumerable<string> indexNames, WatchQueryIndexOptions? options = null)
         {
             options ??= WatchQueryIndexOptions.Default;
+            if (indexNames == null)
+            {
+                throw new ArgumentNullException(nameof(indexNames));
+            }
 
             using var rootSpan = RootSpan(OuterRequestSpans.ManagerSpan.Query.WatchQueryIndex, options.RequestSpanValue);
-            var indexesToWatch = string.Join(", ", indexNames.ToList());
+            var names = new HashSet<string>(indexNames);
+            var indexesToWatch = string.Join(", ", names);
             _logger.LogInformation("Attempting to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
                 _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
 
@@ -388,56 +375,126 @@ namespace Couchbase.Management.Query
                 bucketName);
             try
             {
-                while (!options.TokenValue.IsCancellationRequested)
+                // The timeout limits the whole watch, not each poll (RFC 0054).
+                var timeout = options.TimeoutValue;
+                var started = _timeProvider.GetTimestamp();
+                var delay = WatchIndexInitialDelay;
+                Dictionary<string, string>? notReady = null;
+                while (true)
                 {
-                    var indexes = await this.GetAllIndexesAsync(bucketName,
-                        queryOptions =>
-                        {
-                            queryOptions.CancellationToken(options.TokenValue);
-                            queryOptions.Timeout(options.TimeoutValue);
-                            if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
-                        }).ConfigureAwait(false);
-
-                    if (!indexes.Any())
+                    options.TokenValue.ThrowIfCancellationRequested();
+                    var remaining = timeout - _timeProvider.GetElapsedTime(started);
+                    if (remaining <= TimeSpan.Zero)
                     {
-                        var ex = new IndexNotFoundException("Could not retrieve any of the given indexes.");
-                        rootSpan.SetStatus(RequestSpanStatusCode.Error);
-
-                        throw ex;
+                        throw WatchTimeout(timeout, notReady, null);
                     }
 
-                    var pendingIndexes = indexes.Where(index => index.State != "online")
-                        .Select(index => index.Name)
-                        .Intersect(indexNames);
-                    if (!pendingIndexes.Any())
+                    IEnumerable<QueryIndex> indexes;
+                    try
+                    {
+                        indexes = await GetAllIndexesAsync(bucketName,
+                            KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue,
+                                options.QueryContext, options.TokenValue, remaining)).ConfigureAwait(false);
+                    }
+                    catch (Exception e) when (e is AmbiguousTimeoutException or UnambiguousTimeoutException
+                                              && !options.TokenValue.IsCancellationRequested)
+                    {
+                        throw WatchTimeout(timeout, notReady, e);
+                    }
+
+                    notReady = IndexesNotReady(indexes, names, options.WatchPrimaryValue);
+                    if (notReady.Count == 0)
                     {
                         break;
                     }
 
+                    var wait = timeout - _timeProvider.GetElapsedTime(started);
+                    if (wait <= TimeSpan.Zero)
+                    {
+                        throw WatchTimeout(timeout, notReady, null);
+                    }
+
                     _logger.LogInformation("Still waiting for indexes to complete building ({indexesToWatch})",
                         _redactor.MetaData(indexesToWatch));
-                    await Task.Delay(WatchIndexSleepDuration).ConfigureAwait(false);
+                    await _timeProvider.Delay(wait < delay ? wait : delay, options.TokenValue).ConfigureAwait(false);
+                    delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, WatchIndexMaxDelay.Ticks));
                 }
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
-            catch (TaskCanceledException tas)
-            {
-                tracker.SetError(tas);
-                // application cancelled watch task
-                rootSpan.SetStatus(RequestSpanStatusCode.Error);
-            }
             catch (Exception exception)
             {
                 tracker.SetError(exception);
-                _logger.LogError(exception,
-                    "Error trying to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
-                    _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
+                if (exception is not OperationCanceledException)
+                {
+                    _logger.LogError(exception,
+                        "Error trying to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
+                        _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
+                }
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Returns the name and state of each watched index that is not online. Throws
+        /// <see cref="IndexNotFoundException"/> if a watched index, or the primary index when
+        /// <paramref name="watchPrimary"/> is set, does not exist.
+        /// </summary>
+        private Dictionary<string, string> IndexesNotReady(IEnumerable<QueryIndex> indexes, ISet<string> names, bool watchPrimary)
+        {
+            var matching = indexes.Where(i => names.Contains(i.Name) || (watchPrimary && i.IsPrimary)).ToList();
+
+            if (watchPrimary && !matching.Any(i => i.IsPrimary))
+            {
+                throw new IndexNotFoundException($"Index not found: {_redactor.MetaData("#primary")}");
+            }
+
+            var missing = names.Except(matching.Select(i => i.Name)).ToList();
+            if (missing.Count > 0)
+            {
+                throw new IndexNotFoundException($"Index not found: {_redactor.MetaData(string.Join(", ", missing))}");
+            }
+
+            var notReady = new Dictionary<string, string>();
+            foreach (var index in matching.Where(i => i.State != "online"))
+            {
+                notReady[index.Name] = index.State;
+            }
+            return notReady;
+        }
+
+        private UnambiguousTimeoutException WatchTimeout(TimeSpan timeout, Dictionary<string, string>? notReady, Exception? inner)
+        {
+            var message = $"A requested index is still not ready after {timeout}.";
+            if (notReady != null)
+            {
+                var states = string.Join(", ", notReady.Select(kv => $"{kv.Key} -> {kv.Value}"));
+                message += $" Unready index name -> state: {_redactor.MetaData(states)}";
+            }
+            return inner == null
+                ? new UnambiguousTimeoutException(message)
+                : new UnambiguousTimeoutException(message, inner);
+        }
+
+        /// <summary>
+        /// Options to list the indexes of one keyspace. Without a scope and collection the keyspace is the
+        /// bucket, which is the default collection.
+        /// </summary>
+        private static GetAllQueryIndexOptions KeyspaceIndexesOptions(string? scopeName, string? collectionName,
+            string? queryContext, CancellationToken token, TimeSpan timeout)
+        {
+            var options = new GetAllQueryIndexOptions
+            {
+                ScopeNameValue = scopeName ?? DefaultScopeOrCollection,
+                CollectionNameValue = collectionName ?? DefaultScopeOrCollection,
+                QueryContext = queryContext
+            };
+            options.CancellationToken(token);
+            options.Timeout(timeout);
+            return options;
         }
 
         private void Validate(string bucketName, string scope, string collection)
