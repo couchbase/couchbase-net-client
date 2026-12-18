@@ -214,8 +214,7 @@ namespace Couchbase.KeyValue
                         {
                             foreach (var scanResult in result.Results.Values)
                             {
-                                var overLimit = isSamplingScan && count >= limit;
-                                if (overLimit || scanResult == null)
+                                if (scanResult == null)
                                 {
                                     // The finally block closes the scan if it is still open.
                                     endedByScan = true;
@@ -226,6 +225,16 @@ namespace Couchbase.KeyValue
                                 yield return scanResult;
                                 atYield = false;
                                 count++;
+
+                                // RFC 73: a sampling scan emits no more items after its limit. End it at once, so that
+                                // no scan is created or continued on another partition. The finally block closes the
+                                // scan if it is still open.
+                                if (isSamplingScan && count >= limit)
+                                {
+                                    endedByScan = true;
+                                    completed = true;
+                                    yield break;
+                                }
                             }
                         }
 
