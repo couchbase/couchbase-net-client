@@ -149,6 +149,7 @@ namespace Couchbase.FitPerformer
 
                 response.PerformerCaps.Add(Grpc.Protocol.Performer.Caps.KvSupport1);
                 response.PerformerCaps.Add(Grpc.Protocol.Performer.Caps.TransactionsSupport1);
+                response.PerformerCaps.Add(Grpc.Protocol.Performer.Caps.TransactionsWorkload1);
                 response.PerformerCaps.Add(Grpc.Protocol.Performer.Caps.ClusterConfigCert);
                 response.PerformerCaps.Add(Grpc.Protocol.Performer.Caps.Observability1);
 
@@ -253,7 +254,7 @@ namespace Couchbase.FitPerformer
 
             var transactions = connection.Cluster.Transactions;
 
-            var twoWayTransaction = new TwoWayTransaction(context.CancellationToken);
+            var twoWayTransaction = new TwoWayTransaction(context.CancellationToken, _counters);
             try
             {
                 var result = await twoWayTransaction.Run(transactions, request, connection).ConfigureAwait(false);
@@ -276,7 +277,7 @@ namespace Couchbase.FitPerformer
             var bp = "NotSet";
             try
             {
-                var twoWayTransaction = new TwoWayTransaction(context.CancellationToken);
+                var twoWayTransaction = new TwoWayTransaction(context.CancellationToken, _counters);
                 var tasks = new List<Task>();
                 long readyToStart = 0;
                 var moveNext = await requestStream.MoveNext(context.CancellationToken).ConfigureAwait(false);

@@ -34,11 +34,29 @@ namespace Couchbase.FitPerformer
         private readonly ConcurrentDictionary<int, TransactionGetResult> _stashedGetResults = new();
         private readonly ConcurrentDictionary<string, CountdownEvent> _latches = new ConcurrentDictionary<string, CountdownEvent>();
         private readonly CancellationToken _cancellationToken;
-        private static Counters _counters;
+        private readonly Counters _counters;
+        private readonly bool _performanceMode;
+        private readonly Serilog.ILogger _log;
 
-        public TwoWayTransaction(CancellationToken token)
+        // What performance mode returns for each successful transaction. Nothing changes it, so all results share it.
+        private static readonly Couchbase.Grpc.Protocol.Transactions.TransactionResult MinimalSuccessResult =
+            new() { Exception = TransactionException.NoExceptionThrown };
+
+        /// <summary>
+        /// Why the transaction failed, or null.
+        /// </summary>
+        public Exception? Failure { get; private set; }
+
+        /// <param name="token">Stops a wait on a latch.</param>
+        /// <param name="counters">The counters that a DocLocation can use.</param>
+        /// <param name="performanceMode">See performance_mode in transactions.workload.proto: no performer logging, and
+        /// a minimal result for a successful transaction.</param>
+        public TwoWayTransaction(CancellationToken token, Counters counters, bool performanceMode = false)
         {
             _cancellationToken = token;
+            _counters = counters;
+            _performanceMode = performanceMode;
+            _log = performanceMode ? Serilog.Core.Logger.None : Serilog.Log.Logger;
         }
 
         public async Task<Couchbase.Grpc.Protocol.Transactions.TransactionResult> Run(Transactions transactions, TransactionCreateRequest request, ClusterConnection connection, global::Grpc.Core.IServerStreamWriter<TransactionStreamPerformerToDriver>? responseStream = null)
@@ -49,13 +67,19 @@ namespace Couchbase.FitPerformer
                 _latches.TryAdd(latch.Name, countDownLatch);
             }
             var ptc = PerTransactionConfigBuilder.Create().Build();
-            HooksUtil.ConfigureHooks(request.Options.Hook, connection, transactions);
-            if (request.Options.HasTimeoutMillis)
+            // The hooks belong to the cluster's Transactions object, so this also clears those of an earlier test. A
+            // performance run has no hooks, and many transactions at the same time, so it must not set them each time.
+            if (!_performanceMode)
+            {
+                HooksUtil.ConfigureHooks(request.Options?.Hook ?? new(), connection, transactions);
+            }
+
+            if (request.Options?.HasTimeoutMillis == true)
             {
                 ptc.Timeout = TimeSpan.FromMilliseconds(request.Options.TimeoutMillis);
             }
 
-            if (request.Options.HasDurability)
+            if (request.Options?.HasDurability == true)
             {
                 ptc.DurabilityLevel = request.Options.Durability switch
                 {
@@ -68,7 +92,7 @@ namespace Couchbase.FitPerformer
                 };
             }
 
-            if (request.Options.MetadataCollection != null)
+            if (request.Options?.MetadataCollection != null)
             {
                 ptc.MetadataCollection = TxnOptionsUtil.ConvertCollectionToKeyspace(request.Options.MetadataCollection);
             }
@@ -79,7 +103,7 @@ namespace Couchbase.FitPerformer
                 var txnResult = await transactions.RunAsync(async ctx =>
                 {
                     var count = ++attemptCount;
-                    Serilog.Log.Debug("{Name} Starting Attempt {Attempt}", request.Name, count);
+                    _log.Debug("{Name} Starting Attempt {Attempt}", request.Name, count);
 
                     var attemptToUse = Math.Min(count, request.Attempts.Count - 1);
 
@@ -90,19 +114,21 @@ namespace Couchbase.FitPerformer
                         await PerformOperation(request.Name, ctx, command, connection, responseStream).ConfigureAwait(false);
                     }
 
-                    Serilog.Log.Debug("{Name} Completed Attempt {Attempt}", request.Name, count);
+                    _log.Debug("{Name} Completed Attempt {Attempt}", request.Name, count);
 
                 }, ptc).ConfigureAwait(false);
 
-                Serilog.Log.Debug("{Name} Transaction with ID {TxnId} Completed without Failure", request.Name, txnResult.TransactionId);
+                _log.Debug("{Name} Transaction with ID {TxnId} Completed without Failure", request.Name, txnResult.TransactionId);
+                if (_performanceMode) return MinimalSuccessResult;
                 return TxnResultsUtil.CreateResult(txnResult, null, transactions.CleanupQueueLength);
             }
             catch (TransactionFailedException ex)
             {
-                Console.WriteLine($"Transaction Failed with: {ex}");
+                Failure = ex;
+                if (!_performanceMode) Console.WriteLine($"Transaction Failed with: {ex}");
                 if (_testFailure != null)
                 {
-                    Serilog.Log.Error("Test failed due to exception: {Ex}", ex);
+                    _log.Error("Test failed due to exception: {Ex}", ex);
                     throw _testFailure;
                 }
 
@@ -114,7 +140,7 @@ namespace Couchbase.FitPerformer
         {
             if (_latches.TryGetValue(setLatchCommand.LatchName, out var latch))
             {
-                Serilog.Log.Debug("Signalling latch: {Name}", setLatchCommand.LatchName);
+                _log.Debug("Signalling latch: {Name}", setLatchCommand.LatchName);
                 latch.Signal();
             }
             else
@@ -124,7 +150,7 @@ namespace Couchbase.FitPerformer
         }
         private async Task PerformOperation(String testName, AttemptContext ctx, TransactionCommand command, ClusterConnection connection, global::Grpc.Core.IServerStreamWriter<TransactionStreamPerformerToDriver>? responseStream = null)
         {
-            Serilog.Log.Debug("{Name} Performing TransactionCommand {Command}", testName, command.CommandCase);
+            _log.Debug("{Name} Performing TransactionCommand {Command}", testName, command.CommandCase);
 
             var onlyExpectedSuccessResult = new ExpectedResult {Success = true};
 
@@ -135,26 +161,7 @@ namespace Couchbase.FitPerformer
                     var insertRequest = command.Insert;
                     var collection = await connection.GetCollectionAsync(insertRequest.DocId)
                         .ConfigureAwait(false);
-                    var options = TransactionInsertOptionsBuilder.Default;
-                    if (insertRequest.Options?.Transcoder != null)
-                    {
-                        options.Transcoder(
-                            OptionsUtil.GetTranscoder(insertRequest.Options.Transcoder.TranscoderCase));
-                    }
-                    if (insertRequest.Options?.Expiry != null)
-                    {
-                        if (insertRequest.Options.Expiry.HasRelativeSecs)
-                        {
-                            options.Expiry(
-                                TimeSpan.FromSeconds(insertRequest.Options.Expiry.RelativeSecs));
-                        }
-
-                        if (insertRequest.Options.Expiry.HasAbsoluteEpochSecs)
-                        {
-                            options.Expiry(TimeSpan.FromSeconds(insertRequest.Options.Expiry
-                                .AbsoluteEpochSecs));
-                        }
-                    }
+                    var options = InsertOptions(insertRequest.Options);
                     var isBinary = insertRequest.Content?.ByteArray?.ToByteArray() != null;
 
                     await PerformOperation(testName, "insert", ctx, command.DoNotPropagateError,
@@ -188,27 +195,7 @@ namespace Couchbase.FitPerformer
                         getResult = await ctx
                             .GetAsync(collection, replaceRequest.DocId.DocId_);
                     }
-                    var options = TransactionReplaceOptionsBuilder.Default;
-                    Serilog.Log.Debug("default options expiry: {Expiry}", options.Build().Expiry);
-                    if (replaceRequest.Options?.Transcoder != null)
-                    {
-                        options.Transcoder(
-                            OptionsUtil.GetTranscoder(replaceRequest.Options.Transcoder.TranscoderCase));
-                    }
-                    if (replaceRequest.Options?.Expiry != null)
-                    {
-                        if (replaceRequest.Options.Expiry.HasRelativeSecs)
-                        {
-                            options.Expiry(
-                                TimeSpan.FromSeconds(replaceRequest.Options.Expiry.RelativeSecs));
-                        }
-
-                        if (replaceRequest.Options.Expiry.HasAbsoluteEpochSecs)
-                        {
-                            options.Expiry(TimeSpan.FromSeconds(replaceRequest.Options.Expiry
-                                .AbsoluteEpochSecs));
-                        }
-                    }
+                    var options = ReplaceOptions(replaceRequest.Options);
 
                     var isBinary = replaceRequest.Content?.ByteArray?.ToByteArray() != null;
                     await PerformOperation(testName, "replace", ctx, command.DoNotPropagateError,
@@ -253,6 +240,74 @@ namespace Couchbase.FitPerformer
                         }).ConfigureAwait(false);
                     break;
                 }
+                case TransactionCommand.CommandOneofCase.InsertV2:
+                {
+                    var request = command.InsertV2;
+                    var transcoder = GetTranscoder(request.Options?.Transcoder, connection.DefaultTranscoder);
+                    var content = StagedContent(request.Content, transcoder);
+                    var options = InsertOptions(request.Options, transcoder);
+
+                    await PerformOperation(testName, "insert-v2", ctx, command.DoNotPropagateError,
+                        request.ExpectedResult, async () =>
+                        {
+                            var (collection, id) = await CommandUtils
+                                .DetermineLocation(request.Location, connection, _counters).ConfigureAwait(false);
+                            await ctx.InsertAsync(collection, id, content, options).ConfigureAwait(false);
+                        }).ConfigureAwait(false);
+                    break;
+                }
+                case TransactionCommand.CommandOneofCase.ReplaceV2:
+                {
+                    var request = command.ReplaceV2;
+                    var transcoder = GetTranscoder(request.Options?.Transcoder, connection.DefaultTranscoder);
+                    var content = StagedContent(request.Content, transcoder);
+                    var options = ReplaceOptions(request.Options, transcoder);
+
+                    await PerformOperation(testName, "replace-v2", ctx, command.DoNotPropagateError,
+                        request.ExpectedResult, async () =>
+                        {
+                            var getResult = request.HasUseStashedSlot
+                                ? _stashedGetResults[request.UseStashedSlot]
+                                : await GetAsync(ctx, request.Location, connection).ConfigureAwait(false);
+                            await ctx.ReplaceAsync(getResult, content, options).ConfigureAwait(false);
+                        }).ConfigureAwait(false);
+                    break;
+                }
+                case TransactionCommand.CommandOneofCase.RemoveV2:
+                {
+                    var request = command.RemoveV2;
+
+                    await PerformOperation(testName, "remove-v2", ctx, command.DoNotPropagateError,
+                        request.ExpectedResult, async () =>
+                        {
+                            var getResult = request.HasUseStashedSlot
+                                ? _stashedGetResults[request.UseStashedSlot]
+                                : await GetAsync(ctx, request.Location, connection).ConfigureAwait(false);
+                            await ctx.RemoveAsync(getResult).ConfigureAwait(false);
+                        }).ConfigureAwait(false);
+                    break;
+                }
+                case TransactionCommand.CommandOneofCase.GetV2:
+                {
+                    var request = command.GetV2;
+                    if (request.ContentAs != null)
+                    {
+                        throw new NotSupportedException("content_as is not supported for a transactional get-v2");
+                    }
+
+                    var options = TransactionGetOptionsBuilder.Create();
+                    var transcoder = GetTranscoder(request.Options?.Transcoder, connection.DefaultTranscoder);
+                    if (transcoder != null) options.Transcoder(transcoder);
+
+                    await PerformOperation(testName, "get-v2", ctx, command.DoNotPropagateError,
+                        request.ExpectedResult, async () =>
+                        {
+                            var getResult = await GetAsync(ctx, request.Location, connection, options)
+                                .ConfigureAwait(false);
+                            if (request.HasStashInSlot) _stashedGetResults[request.StashInSlot] = getResult;
+                        }).ConfigureAwait(false);
+                    break;
+                }
                 case TransactionCommand.CommandOneofCase.GetFromPreferredServerGroup:
                 {
                     var getFromPreferredServerGroupRequest = command.GetFromPreferredServerGroup;
@@ -280,21 +335,9 @@ namespace Couchbase.FitPerformer
                     await PerformOperation(testName, "get", ctx, command.DoNotPropagateError,
                         getRequest.ExpectedResult, async () =>
                         {
-                            try
-                            {
-                                TransactionGetResult getResult = await ctx
-                                    .GetAsync(collection, getRequest.DocId.DocId_)
-                                    .ConfigureAwait(false);
-                                HandleGetResult(getRequest, getResult);
-                            }
-                            catch (DocumentNotFoundException err)
-                            {
-                                // a bit of a hack duplicating Transactions.Run() logic, but this is a special case
-                                // since the spec calls for Get to throw DocumentNotFoundException specifically.
-                                throw ErrorBuilder.CreateError(ctx, ErrorClass.FailDocNotFound, err)
-                                    .Build();
-                            }
-
+                            var getResult = await GetAsync(ctx, collection, getRequest.DocId.DocId_)
+                                .ConfigureAwait(false);
+                            HandleGetResult(getRequest, getResult);
                         }).ConfigureAwait(false);
                     break;
                 }
@@ -465,7 +508,7 @@ namespace Couchbase.FitPerformer
                     {
                         var latch = _latches[waitOnLatchRequest.LatchName];
                         latch.Wait(_cancellationToken);
-                        Serilog.Log.Debug("Passed latch {Name}", waitOnLatchRequest.LatchName);
+                        _log.Debug("Passed latch {Name}", waitOnLatchRequest.LatchName);
                         return Task.CompletedTask;
                     }).ConfigureAwait(false);
                     break;
@@ -511,7 +554,7 @@ namespace Couchbase.FitPerformer
                     int parallelism = parallelizeRequest.Parallelism;
                     foreach (var innerCommand in parallelizeRequest.Commands)
                     {
-                        Serilog.Log.Debug("Parallelizing {Cmd} with pism = {P}",
+                        _log.Debug("Parallelizing {Cmd} with pism = {P}",
                             innerCommand.CommandCase, parallelizeRequest.Parallelism);
                         var task = Task.Run(async () =>
                         {
@@ -521,7 +564,7 @@ namespace Couchbase.FitPerformer
                         tasks.Add(task);
                         if (tasks.Count >= parallelism)
                         {
-                            Serilog.Log.Debug("{T} tasks, awaiting them now...", tasks.Count);
+                            _log.Debug("{T} tasks, awaiting them now...", tasks.Count);
                             await Task.WhenAll(tasks).ConfigureAwait(false);
                             tasks.Clear();
                         }
@@ -548,12 +591,12 @@ namespace Couchbase.FitPerformer
                         {
                             var bkt = await connection.GetBucketAsync(queryRequest.Scope.BucketName);
                             scope = bkt.Scope(queryRequest.Scope.ScopeName);
-                            Serilog.Log.Information("Using Custom Scope in this Query : {ScopeName}", scope.Name);
+                            _log.Information("Using Custom Scope in this Query : {ScopeName}", scope.Name);
                         }
 
                         var opts = TxnOptionsUtil.ConvertTransactionQueryOptions(queryRequest.QueryOptions);
 
-                        Serilog.Log.Debug("Query: {Query} with {Opts}", queryRequest.Statement, opts);
+                        _log.Debug("Query: {Query} with {Opts}", queryRequest.Statement, opts);
                         var qr = await ctx.QueryAsync<object>(queryRequest.Statement, opts, scope);
                         await ResultValidation.ValidateQueryResult(queryRequest, qr);
                     }).ConfigureAwait(false);
@@ -568,12 +611,77 @@ namespace Couchbase.FitPerformer
             }
         }
 
+        private async Task<TransactionGetResult> GetAsync(AttemptContext ctx, DocLocation location,
+            ClusterConnection connection, TransactionGetOptionsBuilder? options = null)
+        {
+            var (collection, id) = await CommandUtils.DetermineLocation(location, connection, _counters)
+                .ConfigureAwait(false);
+            return await GetAsync(ctx, collection, id, options).ConfigureAwait(false);
+        }
+
+        private static async Task<TransactionGetResult> GetAsync(AttemptContext ctx, ICouchbaseCollection collection,
+            string id, TransactionGetOptionsBuilder? options = null)
+        {
+            try
+            {
+                return await ctx.GetAsync(collection, id, options).ConfigureAwait(false);
+            }
+            catch (DocumentNotFoundException err)
+            {
+                // a bit of a hack duplicating Transactions.Run() logic, but this is a special case
+                // since the spec calls for Get to throw DocumentNotFoundException specifically.
+                throw ErrorBuilder.CreateError(ctx, ErrorClass.FailDocNotFound, err)
+                    .Build();
+            }
+        }
+
+        // RawJsonTranscoder accepts a string or bytes, but a transaction stages a string as an object, which it rejects.
+        // Bytes work, and the document is the same. Without a raw transcoder, a string stays a string.
+        private static object StagedContent(Content content, ITypeTranscoder? transcoder) =>
+            (object?)ResultsUtil.Content(content) switch
+            {
+                string json when transcoder is Couchbase.Core.IO.Transcoders.RawJsonTranscoder => System.Text.Encoding.UTF8.GetBytes(json),
+                var other => other!
+            };
+
+        private static ITypeTranscoder? GetTranscoder(Transcoder? request, ITypeTranscoder? defaultTranscoder) =>
+            request != null ? OptionsUtil.GetTranscoder(request.TranscoderCase) : defaultTranscoder;
+
+        private static TransactionInsertOptionsBuilder InsertOptions(
+            Couchbase.Grpc.Protocol.Transactions.TransactionInsertOptions? request,
+            ITypeTranscoder? defaultTranscoder = null)
+        {
+            var options = TransactionInsertOptionsBuilder.Create();
+            var transcoder = GetTranscoder(request?.Transcoder, defaultTranscoder);
+            if (transcoder != null) options.Transcoder(transcoder);
+            if (ConvertExpiry(request?.Expiry) is { } expiry) options.Expiry(expiry);
+            return options;
+        }
+
+        private static TransactionReplaceOptionsBuilder ReplaceOptions(
+            Couchbase.Grpc.Protocol.Transactions.TransactionReplaceOptions? request,
+            ITypeTranscoder? defaultTranscoder = null)
+        {
+            var options = TransactionReplaceOptionsBuilder.Create();
+            var transcoder = GetTranscoder(request?.Transcoder, defaultTranscoder);
+            if (transcoder != null) options.Transcoder(transcoder);
+            if (ConvertExpiry(request?.Expiry) is { } expiry) options.Expiry(expiry);
+            return options;
+        }
+
+        private static TimeSpan? ConvertExpiry(Expiry? expiry) => expiry?.ExpiryTypeCase switch
+        {
+            Expiry.ExpiryTypeOneofCase.RelativeSecs => TimeSpan.FromSeconds(expiry.RelativeSecs),
+            Expiry.ExpiryTypeOneofCase.AbsoluteEpochSecs => TimeSpan.FromSeconds(expiry.AbsoluteEpochSecs),
+            _ => null
+        };
+
         private void HandleGetResult(CommandGet request, TransactionGetResult getResult)
         {
             _stashedGetResult = getResult;
             if (request.HasStashInSlot)
             {
-                Serilog.Log.Debug("Stashing in slot {Slot}", request.StashInSlot);
+                _log.Debug("Stashing in slot {Slot}", request.StashInSlot);
                 _stashedGetResults[request.StashInSlot] = getResult;
             }
 
@@ -583,7 +691,7 @@ namespace Couchbase.FitPerformer
             var actual = getResult.ContentAs<JObject>();
             if (JToken.DeepEquals(expected, actual)) return;
 
-            Serilog.Log.Warning("Expected content {Expected}, Actual {Actual}", expected.ToString(), actual?.ToString());
+            _log.Warning("Expected content {Expected}, Actual {Actual}", expected.ToString(), actual?.ToString());
             throw new TestFailureException("Did not get expected content from get result");
         }
 
@@ -593,7 +701,7 @@ namespace Couchbase.FitPerformer
             _stashedGetResult = getResult;
             if (request.HasStashInSlot && getResult != null)
             {
-                Serilog.Log.Debug("Stashing in slot {Slot}", request.StashInSlot);
+                _log.Debug("Stashing in slot {Slot}", request.StashInSlot);
                 _stashedGetResults[request.StashInSlot] = getResult;
             }
 
@@ -608,7 +716,7 @@ namespace Couchbase.FitPerformer
         {
             try
             {
-                Serilog.Log.Debug("{Tid}.{Atmpt}: Performing command: {OpDebug}", ctx.TransactionId,
+                _log.Debug("{Tid}.{Atmpt}: Performing command: {OpDebug}", ctx.TransactionId,
                     ctx.AttemptId, opDebug);
                 await op().ConfigureAwait(false);
 
@@ -617,14 +725,14 @@ namespace Couchbase.FitPerformer
                 // NOTE there wasn't any handling of _empty_ expectedResults
                 if (expectedResults.Count > 0 && !HasResult(expectedResults, success))
                 {
-                    Serilog.Log.Warning("{Name} Did not expect success, but op succeeded",
+                    _log.Warning("{Name} Did not expect success, but op succeeded",
                         testName);
                     var e = new TestFailureException("Operation succeeded, but did not expect it");
                     _testFailure = e;
                     throw e;
                 }
 
-                Serilog.Log.Debug("{Tid}.{Atmpt}: {Name} Command Succeeded", ctx.TransactionId,
+                _log.Debug("{Tid}.{Atmpt}: {Name} Command Succeeded", ctx.TransactionId,
                     ctx.AttemptId, testName);
             }
             catch (Exception ex) when (ex is DocumentUnretrievableException or FeatureNotAvailableException)
@@ -655,14 +763,14 @@ namespace Couchbase.FitPerformer
             }
             catch (TestFailureException ex)
             {
-                Serilog.Log.Debug("{Tid}.{Atmpt}: {Name} TestFailureException: {Ex}", ctx.TransactionId, ctx.AttemptId, testName, ex);
+                _log.Debug("{Tid}.{Atmpt}: {Name} TestFailureException: {Ex}", ctx.TransactionId, ctx.AttemptId, testName, ex);
                 _testFailure = ex;
                 // we don't fail a test if there's a _testFailure, so we have to re-throw to make test fail.
                 throw;
             }
             catch (InternalPerformerException ex)
             {
-                Serilog.Log.Debug("{Tid}.{Atmpt}: {Name} InternalPerformerException: {Ex}", ctx.TransactionId, ctx.AttemptId, testName, ex);
+                _log.Debug("{Tid}.{Atmpt}: {Name} InternalPerformerException: {Ex}", ctx.TransactionId, ctx.AttemptId, testName, ex);
                 _testFailure = ex;
                 // we don't fail a test if there's a _testFailure, so we have to re-throw to make test fail.
                 throw;
@@ -671,7 +779,7 @@ namespace Couchbase.FitPerformer
             {
                 if (AnythingAllowed(expectedResults))
                 {
-                    Serilog.Log.Debug("{Name} Got Error {@Exception}, but anything allowed so not failing the test. doNotPropagateError={Dnp}", testName, ex, doNotPropagateError);
+                    _log.Debug("{Name} Got Error {@Exception}, but anything allowed so not failing the test. doNotPropagateError={Dnp}", testName, ex, doNotPropagateError);
                     if (doNotPropagateError)
                     {
                         return;
@@ -693,7 +801,7 @@ namespace Couchbase.FitPerformer
 
                 if (externalException == ExternalException.Unknown)
                 {
-                    Serilog.Log.Debug("{Name} ExternalException.Unknown: {Ex}", testName, innerCause);
+                    _log.Debug("{Name} ExternalException.Unknown: {Ex}", testName, innerCause);
                 }
 
                 ew.ToRaise = TxnResultsUtil.MapToRaise(ex.FinalErrorToRaise);
@@ -720,7 +828,7 @@ namespace Couchbase.FitPerformer
 
                 if (!ok)
                 {
-                    Serilog.Log.Warning("{Name} Operation failed unexpectedly, was expecting {@ExpectedResults} but got {@ActualResults}: {Msg}", testName, expectedResults, ew, ex.Message);
+                    _log.Warning("{Name} Operation failed unexpectedly, was expecting {@ExpectedResults} but got {@ActualResults}: {Msg}", testName, expectedResults, ew, ex.Message);
                     System.Exception e = new TestFailureException($"{testName} Operation failed unexpectedly, was expecting  one of\n{expectedResults}\nbut got\n{ew}: {ex.Message}", ex);
                     _testFailure = e;
                     if (doNotPropagateError)
@@ -730,11 +838,11 @@ namespace Couchbase.FitPerformer
 
                     throw e;
                 }
-                Serilog.Log.Debug("{TestName} Operation '{Name}' failed as expected", testName, opDebug);
+                _log.Debug("{TestName} Operation '{Name}' failed as expected", testName, opDebug);
 
                 if (AnythingAllowed(expectedResults))
                 {
-                    Serilog.Log.Debug("{Name} Got Error {@Exception}, but anything allowed, so not failing test. doNotPropagate={Dnp}", testName, ex, doNotPropagateError);
+                    _log.Debug("{Name} Got Error {@Exception}, but anything allowed, so not failing test. doNotPropagate={Dnp}", testName, ex, doNotPropagateError);
                     if (!doNotPropagateError)
                     {
                         throw;
@@ -752,7 +860,7 @@ namespace Couchbase.FitPerformer
             {
                 if (ex is ForwardCompatibilityFailureException fce)
                 {
-                    Serilog.Log.Warning("Forward Compatibility Failure: {Message}", fce.Message);
+                    _log.Warning("Forward Compatibility Failure: {Message}", fce.Message);
                 }
 
                 var ok = AnythingAllowed(expectedResults);
@@ -765,7 +873,7 @@ namespace Couchbase.FitPerformer
                         var expected = er.Exception;
                         if (expected != ExternalException.Unknown && ee == expected)
                         {
-                            Serilog.Log.Information("{TestName} Operation '{Name}' failed as expected",
+                            _log.Information("{TestName} Operation '{Name}' failed as expected",
                                 testName, opDebug);
                             ok = true;
                             break;
@@ -774,7 +882,7 @@ namespace Couchbase.FitPerformer
                     // ok could have changed, so check it.
                     if (!ok)
                     {
-                        Serilog.Log.Warning("{Name} Got exception {Exception}", testName, ex);
+                        _log.Warning("{Name} Got exception {Exception}", testName, ex);
 
                         var ipf = new InternalPerformerException(
                             $"Command should only raise TransactionOperationFailedException but did {ex.GetType().Name}",
