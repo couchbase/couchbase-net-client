@@ -485,16 +485,20 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Publishes the config in the body of a not-my-vbucket reply. With no config, or with a body it cannot
-        /// read, the op retries as a plain not-my-vbucket and the config comes from a push or a poll.
+        /// Publishes the config in the body of a not-my-vbucket reply. A config that is not newer than the one the
+        /// bucket applied is dropped before the full parse. With no config, or with a body it cannot read, the op
+        /// retries as a plain not-my-vbucket and the config comes from a push or a poll.
         /// </summary>
         private void PublishNotMyVBucketConfig(IOperation op)
         {
+            var appliedVersion = _context.GetAppliedConfigVersion(op.BucketName);
             BucketConfig config;
+            ConfigVersion? droppedVersion;
             try
             {
                 config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector,
-                    _context.ConfigReceiptLog, new ConfigSource(EndPoint, ConfigSourceKind.NotMyVBucket));
+                    _context.ConfigReceiptLog, new ConfigSource(EndPoint, ConfigSourceKind.NotMyVBucket),
+                    appliedVersion, out droppedVersion);
             }
             catch (Exception e)
             {
@@ -502,6 +506,16 @@ namespace Couchbase.Core
                 if (_logger.IsEnabled(LogLevel.Debug))
                 {
                     LogNotMyVBucketConfigUnreadable(e, op.OpCode, _redactor.SystemData(EndPoint), op.Opaque);
+                }
+
+                return;
+            }
+
+            if (droppedVersion is { } dropped)
+            {
+                if (_logger.IsEnabled(LogLevel.Trace))
+                {
+                    LogNotMyVBucketConfigNotNewer(dropped, _redactor.SystemData(EndPoint), appliedVersion!.Value);
                 }
 
                 return;
@@ -1178,6 +1192,9 @@ namespace Couchbase.Core
 
         [LoggerMessage(106, LogLevel.Debug, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
         private partial void LogNotMyVBucketConfigUnreadable(Exception ex, OpCode opCode, Redacted<HostEndpointWithPort> endpoint, uint opaque);
+
+        [LoggerMessage(107, LogLevel.Trace, "The SDK drops the config {droppedVersion} in a not-my-vbucket reply from {endpoint}, as the bucket has configVersion {appliedVersion}.")]
+        private partial void LogNotMyVBucketConfigNotNewer(ConfigVersion droppedVersion, Redacted<HostEndpointWithPort> endpoint, ConfigVersion appliedVersion);
 
         [LoggerMessage(500, LogLevel.Debug, "The first connect to {endpoint} failed. The node keeps trying in the background.")]
         private partial void LogFirstConnectFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);
