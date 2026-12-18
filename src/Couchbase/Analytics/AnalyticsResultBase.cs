@@ -95,12 +95,21 @@ namespace Couchbase.Analytics
         internal ICouchbaseHttpClientFactory? Stats { get; set; }
 
         /// <summary>
-        /// The type of exception for the errors in the response, or null when it has none. The SDK does not throw for an
-        /// error that comes with HTTP 200 or after the rows, but the periodic stats count it.
+        /// Makes the error context for errors that come after the rows, or null when nothing set it.
         /// </summary>
-        internal Type? ErrorType() =>
-            Errors.Count == 0 ? null : AnalyticsClient.CreateExceptionForError(this,
-                new AnalyticsErrorContext { HttpStatus = HttpStatusCode, Errors = Errors }, true)!.GetType();
+        internal Func<AnalyticsErrorContext>? ErrorContextFactory { get; set; }
+
+        /// <summary>
+        /// Throws the errors that came with the response, if it has any (RFC 0058).
+        /// </summary>
+        internal void ThrowIfErrors()
+        {
+            if (Errors.Count > 0)
+            {
+                throw AnalyticsClient.CreateExceptionForError(this,
+                    ErrorContextFactory?.Invoke() ?? new AnalyticsErrorContext { HttpStatus = HttpStatusCode, Errors = Errors });
+            }
+        }
 
         /// <summary>
         /// Initializes the reader, and reads all attributes until result rows are encountered.

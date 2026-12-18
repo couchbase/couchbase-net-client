@@ -37,7 +37,7 @@ namespace Couchbase.UnitTests.Analytics
         }
 
         [Fact]
-        public async Task GetAsyncEnumerator_NoResults_Empty()
+        public async Task GetAsyncEnumerator_ErrorsWithoutResults_Throws()
         {
             // Arrange
 
@@ -46,13 +46,9 @@ namespace Couchbase.UnitTests.Analytics
             using var queryResult = new StreamingAnalyticsResult<dynamic>(stream, new DefaultSerializer());
             await queryResult.InitializeAsync();
 
-            // Act
+            // Act/Assert (RFC 0058)
 
-            var result = await queryResult.ToListAsync();
-
-            // Assert
-
-            Assert.Empty(result);
+            await Assert.ThrowsAnyAsync<CouchbaseException>(() => queryResult.ToListAsync().AsTask());
         }
 
         [Fact]
@@ -83,7 +79,8 @@ namespace Couchbase.UnitTests.Analytics
 
             // Act/Assert
 
-            await queryResult.ToListAsync();
+            // The first read throws when the response has errors.
+            await Record.ExceptionAsync(() => queryResult.ToListAsync().AsTask());
             await Assert.ThrowsAsync<StreamAlreadyReadException>(() => queryResult.ToListAsync().AsTask());
         }
 
@@ -101,7 +98,7 @@ namespace Couchbase.UnitTests.Analytics
 
             // Act
 
-            await queryResult.ToListAsync();
+            await Assert.ThrowsAnyAsync<CouchbaseException>(() => queryResult.ToListAsync().AsTask());
             var result = queryResult.MetaData.Status;
 
             // Assert

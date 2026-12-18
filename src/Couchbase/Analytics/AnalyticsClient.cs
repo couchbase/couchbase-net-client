@@ -84,14 +84,8 @@ namespace Couchbase.Analytics
 
             if (result.RetryReason == RetryReason.NoRetry)
             {
-                if (result.ErrorType() is { } errorType)
-                {
-                    HttpClientFactory.RecordError(StatsService, errorType);
-                }
-                else
-                {
-                    result.Stats = RowErrorStats;
-                }
+                // An error in the rows is thrown while the application reads them, so count it then.
+                result.Stats = RowErrorStats;
             }
             else if (request is null)
             {
@@ -181,27 +175,34 @@ namespace Couchbase.Analytics
 
                         await result.InitializeAsync(options.Token).ConfigureAwait(false);
 
-                        if (response.StatusCode != HttpStatusCode.OK)
+                        var statusCode = response.StatusCode;
+                        AnalyticsErrorContext CreateErrorContext() => new()
                         {
-                            var context = new AnalyticsErrorContext
-                            {
-                                ClientContextId = options.ClientContextIdValue,
-                                HttpStatus = response.StatusCode,
-                                Statement = _redactor.UserDataString(statement),
-                                Parameters = _redactor.UserDataString(options.GetParametersAsJson()),
-                                Errors = result.Errors
-                            };
+                            ClientContextId = options.ClientContextIdValue,
+                            HttpStatus = statusCode,
+                            Statement = _redactor.UserDataString(statement),
+                            Parameters = _redactor.UserDataString(options.GetParametersAsJson()),
+                            Errors = result.Errors
+                        };
+
+                        // An HTTP 200 can carry errors too. A streamed response usually sends them after the rows,
+                        // so the result throws them when the application has read the rows.
+                        if (statusCode != HttpStatusCode.OK || result.Errors.Count > 0)
+                        {
+                            var context = CreateErrorContext();
 
                             if (result.ShouldRetry())
                             {
-                                result.NoRetryException = CreateExceptionForError(result, context, true);
+                                result.NoRetryException = CreateExceptionForError(result, context);
                                 UpdateLastActivity();
                                 return result;
                             }
 
-                            CouchbaseException? ex = CreateExceptionForError(result, context, false);
-                            if (ex != null) { throw ex; }
+                            // RFC 0058: a failure that maps to no specific error is still a CouchbaseException.
+                            throw CreateExceptionForError(result, context);
                         }
+
+                        result.ErrorContextFactory = CreateErrorContext;
                     }
                     catch
                     {
@@ -306,10 +307,11 @@ namespace Couchbase.Analytics
         /// <typeparam name="T">Result type</typeparam>
         /// <param name="result">Result</param>
         /// <param name="context">Error context</param>
-        /// <param name="couchbaseExceptionFallback">Flag on whether a fallback CouchbaseException should be created</param>
-        /// <returns>Nullable Exception</returns>
-        internal static CouchbaseException? CreateExceptionForError<T>(AnalyticsResultBase<T> result, AnalyticsErrorContext context, bool couchbaseExceptionFallback)
+        /// <returns>The exception to throw: a <see cref="CouchbaseException"/> when no specific error maps.</returns>
+        internal static CouchbaseException CreateExceptionForError<T>(AnalyticsResultBase<T> result, AnalyticsErrorContext context)
         {
+            // An HTTP error response with this code throws in ShouldRetry; this is for one in an HTTP 200 response.
+            if (result.Timeout()) return new AmbiguousTimeoutException("Analytics query timed out.", context);
             if (result.LinkNotFound()) return new LinkNotFoundException(context);
             if (result.DataverseExists()) return new DataverseExistsException(context);
             if (result.DatasetExists()) return new DatasetExistsException();
@@ -327,14 +329,7 @@ namespace Couchbase.Analytics
             // RFC 58: an HTTP 400 that no error code above maps is an invalid argument.
             if (context.HttpStatus == HttpStatusCode.BadRequest) return new InvalidArgumentException(context);
 
-            if (couchbaseExceptionFallback)
-            {
-                return new CouchbaseException(context);
-            }
-            else
-            {
-                return null;
-            }
+            return new CouchbaseException(context);
         }
 
         #region tracing

@@ -59,7 +59,7 @@ namespace Couchbase.Analytics
             var rows = ReadRowsAsync(cancellationToken);
             return Stats is null
                 ? rows
-                : new ErrorCountingEnumerator<T>(rows, Stats, StatsService.Analytics, ErrorType);
+                : new ErrorCountingEnumerator<T>(rows, Stats, StatsService.Analytics);
         }
 
         private async IAsyncEnumerator<T> ReadRowsAsync(CancellationToken cancellationToken)
@@ -72,8 +72,9 @@ namespace Couchbase.Analytics
             }
             if (_hasFinishedReading)
             {
-                // empty collection
+                // empty collection, or errors without rows
                 _hasReadResult = true;
+                ThrowIfErrors();
                 yield break;
             }
             if (!_hasReadToResult)
@@ -99,6 +100,9 @@ namespace Couchbase.Analytics
 
             // Read any remaining attributes after the results
             await ReadResponseAttributes(cancellationToken).ConfigureAwait(false);
+
+            // Errors found after the rows (RFC 0058)
+            ThrowIfErrors();
         }
 
         /// <summary>

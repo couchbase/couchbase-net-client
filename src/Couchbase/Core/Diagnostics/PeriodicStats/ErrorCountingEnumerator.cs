@@ -18,21 +18,17 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         private readonly IAsyncEnumerator<T> _rows;
         private readonly ICouchbaseHttpClientFactory _stats;
         private readonly StatsService _service;
-        private readonly Func<Type?>? _errorAtEnd;
         private bool _ended;
 
         /// <param name="rows">The rows.</param>
         /// <param name="stats">Counts the error.</param>
         /// <param name="service">The service that sent the rows.</param>
-        /// <param name="errorAtEnd">Gives the type of an error that came after the rows and that the read does not
-        /// throw, or null when there is none.</param>
         internal ErrorCountingEnumerator(IAsyncEnumerator<T> rows, ICouchbaseHttpClientFactory stats,
-            StatsService service, Func<Type?>? errorAtEnd = null)
+            StatsService service)
         {
             _rows = rows;
             _stats = stats;
             _service = service;
-            _errorAtEnd = errorAtEnd;
         }
 
         public T Current => _rows.Current;
@@ -71,7 +67,7 @@ namespace Couchbase.Core.Diagnostics.PeriodicStats
         {
             if (!hasRow)
             {
-                End(_errorAtEnd?.Invoke());
+                End(null);
             }
 
             return hasRow;
