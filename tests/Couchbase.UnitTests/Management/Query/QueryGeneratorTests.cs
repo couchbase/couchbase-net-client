@@ -36,12 +36,14 @@ namespace Couchbase.UnitTests.Management.Query
         }
 
         [Theory]
-        [InlineData("default", "index1", "_default", "_default", "BUILD INDEX ON `default`.`_default`.`_default`(`index1`) USING GSI;")]
-        [InlineData("default", "index1", null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
-        [InlineData("`default`", "index1", null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
-        [InlineData("`default", "index1", null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
-        [InlineData("default`", "index1", null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
-        public void Test_CreateDeferredIndexStatement(string bucketName, string indexName, string scopeName, string collectionName, string expected)
+        [InlineData("default", new[] { "index1" }, "_default", "_default", "BUILD INDEX ON `default`.`_default`.`_default`(`index1`) USING GSI;")]
+        [InlineData("default", new[] { "index1" }, null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
+        [InlineData("`default`", new[] { "index1" }, null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
+        [InlineData("`default", new[] { "index1" }, null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
+        [InlineData("default`", new[] { "index1" }, null, null, "BUILD INDEX ON `default`(`index1`) USING GSI;")]
+        [InlineData("default", new[] { "i1", "i2" }, null, null, "BUILD INDEX ON `default`(`i1`,`i2`) USING GSI;")]
+        [InlineData("default", new[] { "i1", "i2" }, "s", "c", "BUILD INDEX ON `default`.`s`.`c`(`i1`,`i2`) USING GSI;")]
+        public void Test_CreateBuildDeferredIndexesStatement(string bucketName, string[] indexNames, string scopeName, string collectionName, string expected)
         {
             //arrange
             var options = new BuildDeferredQueryIndexOptions
@@ -51,7 +53,7 @@ namespace Couchbase.UnitTests.Management.Query
             };
 
             //act
-            var statement = QueryGenerator.CreateDeferredIndexStatement(bucketName, indexName, options);
+            var statement = QueryGenerator.CreateBuildDeferredIndexesStatement(bucketName, indexNames, options);
 
             _outputHelper.WriteLine(statement);
 
@@ -160,7 +162,8 @@ namespace Couchbase.UnitTests.Management.Query
 
         [Theory]
         [InlineData(null, null, "SELECT idx.* FROM system:indexes AS idx WHERE ((bucket_id IS MISSING AND keyspace_id = $bucketName) OR bucket_id = $bucketName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
-        [InlineData("_default", null, "SELECT idx.* FROM system:indexes AS idx WHERE ((bucket_id IS MISSING AND keyspace_id = $bucketName) OR bucket_id = $bucketName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
+        [InlineData("_default", null, "SELECT idx.* FROM system:indexes AS idx WHERE ((bucket_id=$bucketName AND scope_id=$scopeName) OR (bucket_id IS MISSING and keyspace_id=$bucketName)) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
+        [InlineData("scope", null, "SELECT idx.* FROM system:indexes AS idx WHERE (bucket_id=$bucketName AND scope_id=$scopeName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
         [InlineData("_default", "_default", "SELECT idx.* FROM system:indexes AS idx WHERE ((bucket_id=$bucketName AND scope_id=$scopeName AND keyspace_id=$collectionName) OR (bucket_id IS MISSING and keyspace_id=$bucketName)) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
         [InlineData("scope", "collection", "SELECT idx.* FROM system:indexes AS idx WHERE (bucket_id=$bucketName AND scope_id=$scopeName AND keyspace_id=$collectionName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
         public void Test_CreateGetAllIndexesStatement(string scopeName, string collectionName, string expected)

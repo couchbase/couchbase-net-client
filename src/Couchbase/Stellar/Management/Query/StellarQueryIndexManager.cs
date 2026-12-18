@@ -137,6 +137,7 @@ internal class StellarQueryIndexManager : IQueryIndexManager
             BucketName = bucketName,
             Name = indexName
         };
+        // For a drop, IgnoreIfExistsValue carries IgnoreIfNotExists.
         if (opts.IgnoreIfExistsValue) protoRequest.IgnoreIfMissing = true;
         if (opts.ScopeNameValue != null) protoRequest.ScopeName = opts.ScopeNameValue;
         if (opts.CollectionNameValue != null) protoRequest.CollectionName = opts.CollectionNameValue;
@@ -162,6 +163,7 @@ internal class StellarQueryIndexManager : IQueryIndexManager
         {
             BucketName = bucketName
         };
+        // For a drop, IgnoreIfExistsValue carries IgnoreIfNotExists.
         if (opts.IgnoreIfExistsValue) protoRequest.IgnoreIfMissing = true;
         if (opts.IndexNameValue != null) protoRequest.Name = opts.IndexNameValue;
         if (opts.ScopeNameValue != null) protoRequest.ScopeName = opts.ScopeNameValue;

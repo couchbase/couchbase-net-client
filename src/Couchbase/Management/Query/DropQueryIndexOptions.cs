@@ -10,7 +10,7 @@ namespace Couchbase.Management.Query
     public class DropQueryIndexOptions
     {
         public static readonly ReadOnly DefaultReadOnly = Default.AsReadOnly();
-        internal bool IgnoreIfExistsValue { get; set; }
+        internal bool IgnoreIfNotExistsValue { get; set; }
         internal CancellationToken TokenValue { get; private set; } = CancellationTokenCls.None;
         internal TimeSpan TimeoutValue { get; set; } = ClusterOptions.Default.ManagementTimeout;
         internal string? ScopeNameValue { get; set; }
@@ -54,11 +54,25 @@ namespace Couchbase.Management.Query
             CollectionNameValue = collectionName;
             return this;
         }
-        public DropQueryIndexOptions IgnoreIfExists(bool ignoreIfExists)
+        /// <summary>
+        /// Does not throw an <see cref="Couchbase.Core.Exceptions.IndexNotFoundException"/> if the index does not exist.
+        /// </summary>
+        /// <param name="ignoreIfNotExists">True to ignore an index that does not exist.</param>
+        /// <returns>This class for method chaining.</returns>
+        public DropQueryIndexOptions IgnoreIfNotExists(bool ignoreIfNotExists)
         {
-            IgnoreIfExistsValue = ignoreIfExists;
+            IgnoreIfNotExistsValue = ignoreIfNotExists;
             return this;
         }
+
+        /// <summary>
+        /// Does not throw an <see cref="Couchbase.Core.Exceptions.IndexNotFoundException"/> if the index does not exist.
+        /// </summary>
+        /// <remarks>A drop cannot fail because the index exists. This option sets the same flag as <see cref="IgnoreIfNotExists"/>.</remarks>
+        /// <param name="ignoreIfExists">True to ignore an index that does not exist.</param>
+        /// <returns>This class for method chaining.</returns>
+        [Obsolete("Use IgnoreIfNotExists instead.")]
+        public DropQueryIndexOptions IgnoreIfExists(bool ignoreIfExists) => IgnoreIfNotExists(ignoreIfExists);
 
         /// <summary>
         /// Allows to pass in a custom CancellationToken from a CancellationTokenSource.
@@ -88,7 +102,7 @@ namespace Couchbase.Management.Query
 
         public void Deconstruct(out bool ignoreIfExistsValue, out CancellationToken tokenValue, out string? scopeNameValue, out string? collectionNameValue, out string? queryContext, out TimeSpan timeoutValue)
         {
-            ignoreIfExistsValue = IgnoreIfExistsValue;
+            ignoreIfExistsValue = IgnoreIfNotExistsValue;
             tokenValue = TokenValue;
             scopeNameValue = ScopeNameValue;
             collectionNameValue = CollectionNameValue;
