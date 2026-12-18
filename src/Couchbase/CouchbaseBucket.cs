@@ -442,6 +442,10 @@ namespace Couchbase
                 ConfigSnapshot = new ConfigSnapshot(config, _vBucketKeyMapperFactory.Create(config));
                 await Context.ProcessClusterMapAsync(this, config).ConfigureAwait(false);
 
+                // The first bucket config does not go through the config handler, so its cluster capabilities and
+                // labels are applied here, as it can be newer than the cluster config.
+                Context.BucketConfigUpdated(config);
+
                 Logger.LogInformation("Bootstrapping: server negotiation completed for {name}.",
                     Redactor.MetaData(Name));
             }

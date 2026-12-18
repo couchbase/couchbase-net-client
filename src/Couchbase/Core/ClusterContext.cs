@@ -342,6 +342,14 @@ namespace Couchbase.Core
             }
         }
 
+        /// <summary>
+        /// The version of the config that the bucket applied, or null when the bucket is not open or has no config.
+        /// </summary>
+        internal ConfigVersion? GetAppliedConfigVersion(string bucketName) =>
+            bucketName is not null && Buckets.TryGetValue(bucketName, out var bucket)
+                ? bucket.CurrentConfig?.ConfigVersion
+                : null;
+
         public void PublishConfig(BucketConfig bucketConfig)
         {
             //Ignore any null configs if config deduping is enabled

@@ -1026,6 +1026,101 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             AssertFailedBucketsDisposed(node);
         }
 
+        // NCBC-4469
+        [Fact]
+        public async Task GetOrCreateBucketAsync_BucketConfigNewerThanTheClusterConfig_TakesItsClusterPart()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            await fixture.Context.Topology.StoreBootstrapConfigAsync(WithClusterPart(ClusterConfigOf("node1"), 5, "old"))
+                .WaitAsync(Deadline);
+            fixture.AddUnassignedNode("node1",
+                () => WithClusterPart(OneNodeBucketConfig("node1", map: true), 10, "new"));
+
+            var bucket = await fixture.Context.GetOrCreateBucketAsync("default").AsTask().WaitAsync(Deadline);
+
+            var applied = ((CouchbaseBucket)bucket).CurrentConfig;
+            Assert.Same(applied, fixture.Context.ClusterCapsConfig);
+            Assert.True(fixture.Context.Topology.HasClusterCap("n1ql.new"));
+            Assert.Equal("new", fixture.Context.ClusterLabels.ClusterName);
+            Assert.Equal("uuid-new", fixture.Context.ClusterLabels.ClusterUuid);
+        }
+
+        // NCBC-4469
+        [Fact]
+        public async Task GetOrCreateBucketAsync_BucketConfigOlderThanTheClusterConfig_KeepsTheClusterPart()
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            var clusterConfig = WithClusterPart(ClusterConfigOf("node1"), 20, "newer");
+            await fixture.Context.Topology.StoreBootstrapConfigAsync(clusterConfig).WaitAsync(Deadline);
+            var labels = fixture.Context.ClusterLabels;
+            fixture.AddUnassignedNode("node1",
+                () => WithClusterPart(OneNodeBucketConfig("node1", map: true), 10, "older"));
+
+            await fixture.Context.GetOrCreateBucketAsync("default").AsTask().WaitAsync(Deadline);
+
+            Assert.Same(clusterConfig, fixture.Context.ClusterCapsConfig);
+            Assert.Same(labels, fixture.Context.ClusterLabels);
+            Assert.Equal("newer", fixture.Context.ClusterLabels.ClusterName);
+        }
+
+        // NCBC-4469. The not-my-vbucket path drops a body that is not newer than the applied bucket config before it
+        // reaches the config handler. This runs the steps of the config handler on such a config after a real open,
+        // and checks that they change nothing.
+        [Theory]
+        [InlineData(1ul, 10ul, 1ul, 10ul)]
+        [InlineData(1ul, 7ul, 1ul, 9ul)]
+        [InlineData(1ul, 7ul, 1ul, 10ul)]
+        [InlineData(0ul, 50ul, 0ul, 60ul)]
+        [InlineData(1ul, 12ul, 1ul, 9ul)]
+        public async Task GetOrCreateBucketAsync_ThenAConfigNotNewerThanTheBucket_ChangesNothingOnTheHandlerPath(
+            ulong clusterEpoch, ulong clusterRev, ulong bodyEpoch, ulong bodyRev)
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            await fixture.Context.Topology
+                .StoreBootstrapConfigAsync(WithClusterPart(ClusterConfigOf("node1"), clusterRev, "cluster", clusterEpoch))
+                .WaitAsync(Deadline);
+            fixture.AddUnassignedNode("node1",
+                () => WithClusterPart(OneNodeBucketConfig("node1", map: true), 10, "bucket", revEpoch: 1));
+            var bucket = (CouchbaseBucket)await fixture.Context.GetOrCreateBucketAsync("default").AsTask()
+                .WaitAsync(Deadline);
+            var body = WithClusterPart(OneNodeBucketConfig("node1", map: true), bodyRev, "renamed", bodyEpoch);
+            Assert.False(body.IsNewerThan(bucket.CurrentConfig));
+
+            var applied = bucket.ConfigSnapshot;
+            var caps = fixture.Context.ClusterCapsConfig;
+            var labels = fixture.Context.ClusterLabels;
+
+            fixture.Context.UpdateAppTelemetryBucketConfig(body);
+            fixture.Context.BucketConfigUpdated(body);
+            await bucket.ConfigUpdatedAsync(body).WaitAsync(Deadline);
+
+            Assert.Same(applied, bucket.ConfigSnapshot);
+            Assert.Same(caps, fixture.Context.ClusterCapsConfig);
+            Assert.Same(labels, fixture.Context.ClusterLabels);
+        }
+
+        private static ClusterConfig ClusterConfigOf(string host) =>
+            new() { NodesExt = [new NodesExt { Hostname = host, Services = new Services { Kv = 11210 } }] };
+
+        /// <summary>
+        /// Gives the config the revision, the cluster labels and one cluster capability, all named after
+        /// <paramref name="name"/>.
+        /// </summary>
+        private static TConfig WithClusterPart<TConfig>(TConfig config, ulong rev, string name, ulong revEpoch = 0)
+            where TConfig : ConfigBase
+        {
+            config.Rev = rev;
+            config.RevEpoch = revEpoch;
+            config.ClusterName = name;
+            config.ClusterUuid = $"uuid-{name}";
+            config.ClusterCapabilities = new Dictionary<string, IEnumerable<string>> { ["n1ql"] = [name] };
+            config.OnDeserialized();
+            return config;
+        }
+
         // NCBC-4414. The open waits for its seed only. The other node of the map joins the bucket and connects in the
         // background, so a connect that hangs does not hold the open.
         [Fact]

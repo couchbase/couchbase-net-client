@@ -65,7 +65,7 @@ namespace Couchbase.Core.Configuration.Server
             ThrowIfNoReceiptLog(receiptLog);
 
             var config = Decode<ClusterConfig>(body, dataType, originHost, transcoder, compressor, span, receiptLog,
-                source, bucketName: null, pickNetworkAgain);
+                source, bucketName: null, pickNetworkAgain, knownVersion: null, out _);
             if (config is null)
             {
                 return null;
@@ -99,14 +99,39 @@ namespace Couchbase.Core.Configuration.Server
         /// <returns>The config, or null when the body is empty or the config is ignored.</returns>
         public static BucketConfig? ParseBucketConfig(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
             ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span, NetworkSelector selector,
-            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName = null)
+            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName = null) =>
+            ParseBucketConfig(body, dataType, originHost, transcoder, compressor, span, selector, receiptLog, source,
+                bucketName, knownVersion: null, out _);
+
+        /// <summary>
+        /// Parses the bucket config in the body of a KV reply as the overload above does, unless the body names
+        /// <paramref name="bucketName"/> and is not newer than <paramref name="knownVersion"/>. Such a body is
+        /// dropped before the full parse.
+        /// </summary>
+        /// <param name="body">The body of the reply.</param>
+        /// <param name="dataType">The data type of the reply.</param>
+        /// <param name="originHost">The host of the node that sent the reply.</param>
+        /// <param name="transcoder">The transcoder that deserializes the config.</param>
+        /// <param name="compressor">The compressor for a Snappy body.</param>
+        /// <param name="span">The parent span of the decompression.</param>
+        /// <param name="selector">The network selector of the cluster.</param>
+        /// <param name="receiptLog">The config log of the cluster.</param>
+        /// <param name="source">The node that sent the config, and how.</param>
+        /// <param name="bucketName">The bucket of the known config, or null to always parse the body.</param>
+        /// <param name="knownVersion">The version of the known config, or null to always parse the body.</param>
+        /// <param name="droppedVersion">The version in the body when the body is dropped, else null.</param>
+        /// <returns>The config, or null when the body is empty, dropped or the config is ignored.</returns>
+        public static BucketConfig? ParseBucketConfig(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
+            ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span, NetworkSelector selector,
+            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName, ConfigVersion? knownVersion,
+            out ConfigVersion? droppedVersion)
         {
             ThrowIfNoOriginHost(originHost);
             ThrowIfNoSelector(selector);
             ThrowIfNoReceiptLog(receiptLog);
 
             var config = Decode<BucketConfig>(body, dataType, originHost, transcoder, compressor, span, receiptLog,
-                source, bucketName, forgetOldCluster: false);
+                source, bucketName, forgetOldCluster: false, knownVersion, out droppedVersion);
             return config is null ? null : ApplyNetwork(config, selector);
         }
 
@@ -183,13 +208,15 @@ namespace Couchbase.Core.Configuration.Server
         /// <returns>The config, or null when the transcoder gives none.</returns>
         private static TConfig? Decode<TConfig>(ReadOnlyMemory<byte> body, DataType dataType, string originHost,
             ITypeTranscoder transcoder, IOperationCompressor? compressor, IRequestSpan span,
-            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName, bool forgetOldCluster)
+            ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName, bool forgetOldCluster,
+            ConfigVersion? knownVersion, out ConfigVersion? droppedVersion)
             where TConfig : ConfigBase
         {
+            droppedVersion = null;
             if ((dataType & DataType.Snappy) == DataType.None)
             {
                 return DecodeJson<TConfig>(transcoder, body, originHost, receiptLog, source, bucketName,
-                    forgetOldCluster);
+                    forgetOldCluster, knownVersion, out droppedVersion);
             }
 
             if (compressor is null)
@@ -211,13 +238,24 @@ namespace Couchbase.Core.Configuration.Server
             // The log needs the JSON, so it runs before the decompressed buffer goes back to the pool.
             using var _ = decompressed;
             return DecodeJson<TConfig>(transcoder, decompressed.Memory, originHost, receiptLog, source, bucketName,
-                forgetOldCluster);
+                forgetOldCluster, knownVersion, out droppedVersion);
         }
 
         private static TConfig? DecodeJson<TConfig>(ITypeTranscoder transcoder, ReadOnlyMemory<byte> json,
             string originHost, ConfigReceiptLog receiptLog, ConfigSource source, string? bucketName,
-            bool forgetOldCluster) where TConfig : ConfigBase
+            bool forgetOldCluster, ConfigVersion? knownVersion, out ConfigVersion? droppedVersion)
+            where TConfig : ConfigBase
         {
+            // A body that the version read cannot check goes to the full parse, which throws for a body it cannot read.
+            if (knownVersion is { } known && bucketName is not null
+                && TryReadVersion(json.Span, bucketName, out var version) && version <= known)
+            {
+                receiptLog.Dropped(bucketName, version, source);
+                droppedVersion = version;
+                return null;
+            }
+
+            droppedVersion = null;
             TConfig? config;
             try
             {
@@ -246,6 +284,91 @@ namespace Couchbase.Core.Configuration.Server
             receiptLog.Received(config, json.Span, source);
             return config;
         }
+
+        /// <summary>
+        /// Reads the version of a bucket config from the top level rev and revEpoch properties of its JSON, with no
+        /// full parse. A config with no revEpoch has epoch 0.
+        /// </summary>
+        /// <param name="json">The config as UTF-8 JSON.</param>
+        /// <param name="bucketName">The bucket that the config must name.</param>
+        /// <param name="version">The version of the config.</param>
+        /// <returns>True when the config names <paramref name="bucketName"/> and has a rev. False otherwise, when a
+        /// value it reads is not what a config has, and when it meets an object or array value before it knows the
+        /// name, rev and revEpoch.</returns>
+        /// <remarks>
+        /// The read stops as soon as it knows the name, rev and revEpoch. It passes over the scalar values of other
+        /// properties and gives up at the first object or array value, so its cost does not grow with the size of
+        /// the config. A server writes the three properties before any nested value. The read takes the first of
+        /// duplicate properties, and it does not check the JSON after the point where it stops.
+        /// </remarks>
+        internal static bool TryReadVersion(ReadOnlySpan<byte> json, string bucketName, out ConfigVersion version)
+        {
+            version = default;
+            ulong? rev = null;
+            ulong? revEpoch = null;
+            var nameMatches = false;
+            try
+            {
+                var reader = new Utf8JsonReader(Utf8Helpers.TrimBomIfPresent(json));
+                if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                {
+                    return false;
+                }
+
+                while ((!nameMatches || rev is null || revEpoch is null)
+                       && reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    if (rev is null && reader.ValueTextEquals("rev"u8))
+                    {
+                        if ((rev = ReadUInt64(ref reader)) is null)
+                        {
+                            return false;
+                        }
+                    }
+                    else if (revEpoch is null && reader.ValueTextEquals("revEpoch"u8))
+                    {
+                        if ((revEpoch = ReadUInt64(ref reader)) is null)
+                        {
+                            return false;
+                        }
+                    }
+                    else if (!nameMatches && reader.ValueTextEquals("name"u8))
+                    {
+                        if (!reader.Read() || reader.TokenType != JsonTokenType.String
+                            || !reader.ValueTextEquals(bucketName.AsSpan()))
+                        {
+                            return false;
+                        }
+
+                        nameMatches = true;
+                    }
+                    else if (!reader.Read() || reader.TokenType is JsonTokenType.StartObject
+                             or JsonTokenType.StartArray)
+                    {
+                        return false;
+                    }
+                }
+
+                // With no revEpoch, the read must reach the end of the top level object to know that there is none.
+                if (!nameMatches || rev is not { } readRev
+                    || (revEpoch is null && reader.TokenType != JsonTokenType.EndObject))
+                {
+                    return false;
+                }
+
+                version = new ConfigVersion(revEpoch ?? 0, readRev);
+                return true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        private static ulong? ReadUInt64(ref Utf8JsonReader reader) =>
+            reader.Read() && reader.TokenType == JsonTokenType.Number && reader.TryGetUInt64(out var value)
+                ? value
+                : null;
 
         private static TConfig? ApplyNetwork<TConfig>(TConfig config, NetworkSelector selector)
             where TConfig : ConfigBase

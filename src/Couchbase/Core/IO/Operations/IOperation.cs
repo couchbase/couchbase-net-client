@@ -261,11 +261,15 @@ namespace Couchbase.Core.IO.Operations
         /// <param name="selector">The network selector of the cluster.</param>
         /// <param name="receiptLog">The config log of the cluster.</param>
         /// <param name="source">The node that sent the reply.</param>
-        /// <returns>The bucket config, or null when the reply has another status or an empty body, or when the
-        /// config is ignored as no node has an address on the picked network.</returns>
+        /// <param name="knownVersion">The version of the config that the bucket of the op applied. A body of that
+        /// bucket that is not newer is dropped before the full parse. Null to always parse the body.</param>
+        /// <param name="droppedVersion">The version in the body when the body is dropped, else null.</param>
+        /// <returns>The bucket config, or null when the reply has another status or an empty body, when the body is
+        /// dropped, or when the config is ignored as no node has an address on the picked network.</returns>
         /// <exception cref="Exception">The body is not a config the SDK can read.</exception>
         BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector,
-            ConfigReceiptLog receiptLog, ConfigSource source);
+            ConfigReceiptLog receiptLog, ConfigSource source, ConfigVersion? knownVersion,
+            out ConfigVersion? droppedVersion);
 
         long? LastServerDuration { get; }
 
