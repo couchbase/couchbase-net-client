@@ -2498,14 +2498,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             using var cts = new System.Threading.CancellationTokenSource(Timeout);
             var config = bucket.CurrentConfig;
             return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucket.Name,
-                config, WaitUntilReadyEvaluator.HasCouchApi(config), NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+                config, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
         }
 
         private static async Task<WaitUntilReadyPass> ClusterWaitPassAsync(ConfigHarness harness, WaitUntilReadyOptions options)
         {
             using var cts = new System.Threading.CancellationTokenSource(Timeout);
             return await WaitUntilReadyEvaluator.EvaluatePassAsync(harness.Context, options, bucketName: null,
-                harness.Context.GlobalConfig, hasCouchApi: false, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+                harness.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
         }
 
         /// <summary>

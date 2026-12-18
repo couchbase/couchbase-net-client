@@ -51,11 +51,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.Leave(Node0, ResponseStatus.Eaccess);
             var refused = harness.Server.Connect(node.EndPoint);
-            await node.InitializeConnectionAsync(refused);
+            await node.InitializeConnectionAsync(refused, null);
             await Assert.ThrowsAsync<AuthenticationFailureException>(() => node.SelectBucketAsync(refused, BucketName));
             harness.Server.Serve(Node0, BucketMap(11));
             var accepted = harness.Server.Connect(node.EndPoint);
-            await node.InitializeConnectionAsync(accepted);
+            await node.InitializeConnectionAsync(accepted, null);
             await node.SelectBucketAsync(accepted, BucketName);
 
             Assert.NotEmpty(open);
@@ -81,14 +81,14 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             harness.Server.RefuseBucket(Node0, BucketName, ResponseStatus.KeyNotFound);
             var refused = harness.Server.Connect(node0.EndPoint);
-            await node0.InitializeConnectionAsync(refused);
+            await node0.InitializeConnectionAsync(refused, null);
             await Assert.ThrowsAsync<BucketNotFoundException>(() => node0.SelectBucketAsync(refused, BucketName));
             var other = harness.Server.Connect(node1.EndPoint);
-            await node1.InitializeConnectionAsync(other);
+            await node1.InitializeConnectionAsync(other, null);
             await node1.SelectBucketAsync(other, BucketName);
             harness.Server.AcceptBucket(Node0, BucketName);
             var accepted = harness.Server.Connect(node0.EndPoint);
-            await node0.InitializeConnectionAsync(accepted);
+            await node0.InitializeConnectionAsync(accepted, null);
             await node0.SelectBucketAsync(accepted, BucketName);
 
             Assert.True(refused.IsClosed);

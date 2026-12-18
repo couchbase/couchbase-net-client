@@ -23,6 +23,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
         private static readonly ITypeTranscoder Transcoder =
             new JsonTranscoder(SystemTextJsonSerializer.Create(InternalSerializationContext.Default));
 
+        private static readonly ConfigSource OriginSource =
+            new(new HostEndpointWithPort("origin.example.com", 11210), ConfigSourceKind.KvFetch);
+
         // The server sends these, but the SDK config classes have no property for them.
         private static readonly string[] SdkIgnoredPaths =
         [
@@ -216,9 +219,11 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
 
             // The captures hold no $HOST, so the origin host changes nothing.
             ConfigBase? Parse(NetworkSelector networkSelector) => capture.Kind == ClusterProfile.BucketKind
-                ? ConfigParser.ParseBucketConfig(capture.Json, "origin.example.com", networkSelector)
+                ? ConfigParser.ParseBucketConfig(capture.Json, "origin.example.com", networkSelector,
+                    TestConfigReceiptLog.Create(), OriginSource)
                 : ConfigParser.ParseClusterConfig(Encoding.UTF8.GetBytes(capture.Json), DataType.Json, "origin.example.com",
-                    Transcoder, null, NoopRequestSpan.Instance, networkSelector);
+                    Transcoder, null, NoopRequestSpan.Instance, networkSelector, TestConfigReceiptLog.Create(),
+                    OriginSource);
         }
 
         /// <summary>

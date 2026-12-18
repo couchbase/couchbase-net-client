@@ -178,7 +178,9 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal("$HOST:8091", config.Nodes[0].Hostname);
             Assert.Equal("$HOST:11210", config.VBucketServerMap.ServerList[0]);
 
-            config = ConfigParser.ParseBucketConfig(builder.ToJson(), "10.0.0.5", TestNetworkSelector.Create())!;
+            config = ConfigParser.ParseBucketConfig(builder.ToJson(), "10.0.0.5", TestNetworkSelector.Create(),
+                TestConfigReceiptLog.Create(), new ConfigSource(new HostEndpointWithPort("10.0.0.5", 8091),
+                    ConfigSourceKind.HttpStreaming))!;
 
             Assert.Equal("10.0.0.5", config.NodesExt[0].Hostname);
             Assert.Equal("10.0.0.5:8091", config.Nodes[0].Hostname);

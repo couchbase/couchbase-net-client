@@ -1187,7 +1187,7 @@ namespace Couchbase.Test.Common.Configuration
             ILogger<MultiplexingConnection> logger, bool clusterNodes = false) : IConnectionFactory
         {
             public Task<IConnection> CreateAndConnectAsync(HostEndpointWithPort hostEndpoint,
-                CancellationToken cancellationToken = default)
+                KvConnectAttempt? connectAttempt, CancellationToken cancellationToken = default)
             {
                 var setup = setups.Begin(hostEndpoint);
                 try
@@ -1233,7 +1233,7 @@ namespace Couchbase.Test.Common.Configuration
                 var connection = server.Connect(initializer.EndPoint);
                 try
                 {
-                    await initializer.InitializeConnectionAsync(connection, cancellationToken).ConfigureAwait(false);
+                    await initializer.InitializeConnectionAsync(connection, null, cancellationToken).ConfigureAwait(false);
                     if (fixedBucketName is { } bucketName)
                     {
                         await initializer.SelectBucketAsync(connection, bucketName, cancellationToken)
@@ -1275,6 +1275,12 @@ namespace Couchbase.Test.Common.Configuration
             public ValueTask DisposeAsync() => default;
 
             public void Dispose() => _connection?.Dispose();
+
+            public void Dispose(KvConnectionEnding ending)
+            {
+                _connection?.SetEnding(ending);
+                Dispose();
+            }
         }
 
         // The fake server accepts every client, so the nodes skip SASL.
