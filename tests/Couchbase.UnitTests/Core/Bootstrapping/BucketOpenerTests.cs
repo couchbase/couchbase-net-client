@@ -1065,6 +1065,43 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Equal("newer", fixture.Context.ClusterLabels.ClusterName);
         }
 
+        // NCBC-4469. The not-my-vbucket path drops a body that is not newer than the applied bucket config before it
+        // reaches the config handler. This runs the steps of the config handler on such a config after a real open,
+        // and checks that they change nothing.
+        [Theory]
+        [InlineData(1ul, 10ul, 1ul, 10ul)]
+        [InlineData(1ul, 7ul, 1ul, 9ul)]
+        [InlineData(1ul, 7ul, 1ul, 10ul)]
+        [InlineData(0ul, 50ul, 0ul, 60ul)]
+        [InlineData(1ul, 12ul, 1ul, 9ul)]
+        public async Task GetOrCreateBucketAsync_ThenAConfigNotNewerThanTheBucket_ChangesNothingOnTheHandlerPath(
+            ulong clusterEpoch, ulong clusterRev, ulong bodyEpoch, ulong bodyRev)
+        {
+            var clock = new SteppableClock();
+            using var fixture = new BucketOpenFixture(clock, "node1");
+            await fixture.Context.Topology
+                .StoreBootstrapConfigAsync(WithClusterPart(ClusterConfigOf("node1"), clusterRev, "cluster", clusterEpoch))
+                .WaitAsync(Deadline);
+            fixture.AddUnassignedNode("node1",
+                () => WithClusterPart(OneNodeBucketConfig("node1", map: true), 10, "bucket", revEpoch: 1));
+            var bucket = (CouchbaseBucket)await fixture.Context.GetOrCreateBucketAsync("default").AsTask()
+                .WaitAsync(Deadline);
+            var body = WithClusterPart(OneNodeBucketConfig("node1", map: true), bodyRev, "renamed", bodyEpoch);
+            Assert.False(body.IsNewerThan(bucket.CurrentConfig));
+
+            var applied = bucket.ConfigSnapshot;
+            var caps = fixture.Context.ClusterCapsConfig;
+            var labels = fixture.Context.ClusterLabels;
+
+            fixture.Context.UpdateAppTelemetryBucketConfig(body);
+            fixture.Context.BucketConfigUpdated(body);
+            await bucket.ConfigUpdatedAsync(body).WaitAsync(Deadline);
+
+            Assert.Same(applied, bucket.ConfigSnapshot);
+            Assert.Same(caps, fixture.Context.ClusterCapsConfig);
+            Assert.Same(labels, fixture.Context.ClusterLabels);
+        }
+
         private static ClusterConfig ClusterConfigOf(string host) =>
             new() { NodesExt = [new NodesExt { Hostname = host, Services = new Services { Kv = 11210 } }] };
 
@@ -1072,10 +1109,11 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         /// Gives the config the revision, the cluster labels and one cluster capability, all named after
         /// <paramref name="name"/>.
         /// </summary>
-        private static TConfig WithClusterPart<TConfig>(TConfig config, ulong rev, string name)
+        private static TConfig WithClusterPart<TConfig>(TConfig config, ulong rev, string name, ulong revEpoch = 0)
             where TConfig : ConfigBase
         {
             config.Rev = rev;
+            config.RevEpoch = revEpoch;
             config.ClusterName = name;
             config.ClusterUuid = $"uuid-{name}";
             config.ClusterCapabilities = new Dictionary<string, IEnumerable<string>> { ["n1ql"] = [name] };

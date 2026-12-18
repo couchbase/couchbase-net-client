@@ -141,7 +141,8 @@ namespace Couchbase.UnitTests.Utils
         }
 
         public BucketConfig ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector,
-            ConfigReceiptLog receiptLog, ConfigSource source)
+            ConfigReceiptLog receiptLog, ConfigSource source, ConfigVersion? knownVersion,
+            out ConfigVersion? droppedVersion)
         {
             throw new NotImplementedException();
         }

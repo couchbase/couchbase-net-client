@@ -136,7 +136,8 @@ namespace Couchbase.UnitTests.Core.IO.Operations
             Assert.Equal(ResponseStatus.VBucketBelongsToAnotherServer, op.Header.Status);
             Assert.Equal(2ul, op.ReadConfig(transcoder, "10.0.0.5", TestNetworkSelector.Create(),
                 TestConfigReceiptLog.Create(),
-                new ConfigSource(new HostEndpointWithPort("10.0.0.5", 11210), ConfigSourceKind.NotMyVBucket)).Rev);
+                new ConfigSource(new HostEndpointWithPort("10.0.0.5", 11210), ConfigSourceKind.NotMyVBucket),
+                knownVersion: null, out _).Rev);
             Assert.NotNull(op.LastServerDuration);
         }
 
