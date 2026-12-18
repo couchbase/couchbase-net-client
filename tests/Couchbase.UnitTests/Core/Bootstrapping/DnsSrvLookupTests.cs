@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Logging;
-using Couchbase.UnitTests.Utils;
+using Couchbase.UnitTests.Helpers;
 using Couchbase.Utils;
 using DnsClient;
 using DnsClient.Protocol;
@@ -210,7 +210,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         public void Log_WithoutEvidence_IsInfoWithNoErrorWording(int outcomeValue)
         {
             var outcome = (DnsSrvOutcome)outcomeValue;
-            var logger = new CapturingLoggerFactory();
+            var logger = new ListLoggerFactory();
             DnsSrvLog.Log(logger.CreateLogger("test"), new Redactor(RedactionLevel.None), "db.example.com",
                 Result(outcome, "_couchbase._tcp.db.example.com", "Server Failure"), isReResolution: false,
                 currentSeeds: null);
@@ -251,7 +251,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         [InlineData("cb.example.com", true, null)]
         public void WarnIfOtherService_OnlyWhenTheRecordDoesNotFitTheTlsSetting(string host, bool usesTls, string? expected)
         {
-            var logger = new CapturingLoggerFactory();
+            var logger = new ListLoggerFactory();
 
             DnsSrvLog.WarnIfOtherService(logger.CreateLogger("test"), new Redactor(RedactionLevel.None), host,
                 Found("node1.example.com"), usesTls);
@@ -295,7 +295,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         [Fact]
         public void Log_RedactsTheNamesAsSystemData()
         {
-            var logger = new CapturingLoggerFactory();
+            var logger = new ListLoggerFactory();
             DnsSrvLog.Log(logger.CreateLogger("test"), new Redactor(RedactionLevel.Full), "cb.example.com",
                 Found("node1.example.com"), isReResolution: false, currentSeeds: null);
 
@@ -310,7 +310,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         private static (LogLevel Level, string Message) LogOne(string host, DnsSrvLookupResult result,
             bool isReResolution = false, IReadOnlyCollection<HostEndpoint>? currentSeeds = null)
         {
-            var logger = new CapturingLoggerFactory();
+            var logger = new ListLoggerFactory();
             DnsSrvLog.Log(logger.CreateLogger("test"), new Redactor(RedactionLevel.None), host, result,
                 isReResolution, currentSeeds);
             var entry = Assert.Single(logger.Entries);
