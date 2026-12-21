@@ -19,7 +19,7 @@ namespace Couchbase.Core.Sharding
         private readonly VBucketServerMap _vBucketServerMap;
         private readonly ILogger<VBucket> _logger;
         private readonly ICollection<HostEndpointWithPort> _endPoints;
-        private readonly string _vbucketIdToString;
+        private readonly ConfigVersion _configVersion;
 
         public VBucket(ICollection<HostEndpointWithPort> endPoints, short index, short primary, short[] replicas, ulong rev,
             VBucketServerMap vBucketServerMap, string bucketName, ILogger<VBucket> logger, ConfigVersion configVersion)
@@ -37,7 +37,7 @@ namespace Couchbase.Core.Sharding
             _vBucketServerMap = vBucketServerMap;
             BucketName = bucketName;
             _logger = logger;
-            _vbucketIdToString = $"{Index}-{configVersion.ToString()}";
+            _configVersion = configVersion;
         }
 
         /// <summary>
@@ -173,7 +173,7 @@ namespace Couchbase.Core.Sharding
 
         public override string ToString()
         {
-            return _vbucketIdToString;
+            return $"{Index}-{_configVersion.ToString()}";
         }
     }
 }

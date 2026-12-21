@@ -477,7 +477,7 @@ namespace Couchbase.UnitTests.Core.Configuration
         /// </summary>
         private static ConfigHandler CreateHandlerWithListenerPerSink(
             out Dictionary<IConfigUpdateEventSink, HttpStreamingConfigListener> listeners,
-            Func<TimeSpan, CancellationToken, Task> delay = null)
+            Func<TimeSpan, CancellationToken, Task> delay = null, ILogger<ConfigHandler> logger = null)
         {
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             var context = new ClusterContext(new CancellationTokenSource(), options);
@@ -500,9 +500,76 @@ namespace Couchbase.UnitTests.Core.Configuration
                 });
 
             listeners = created;
-            var handler = new ConfigHandler(context, factory.Object, new Mock<ILogger<ConfigHandler>>().Object);
+            var handler = new ConfigHandler(context, factory.Object, logger ?? new Mock<ILogger<ConfigHandler>>().Object);
             handler.Start();
             return handler;
+        }
+
+        [Fact]
+        public async Task PublishBucketConfig_FirstSubscriberStillApplying_SecondSubscriberGetsTheConfig()
+        {
+            var held = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var first = new ScriptedSink("first", _ => held.Task);
+            var second = new ScriptedSink("second", _ => Task.CompletedTask);
+            using var handler = CreateHandlerWithListenerPerSink(out _);
+            handler.Subscribe(first);
+            handler.Subscribe(second);
+            var config = Config("a", 1);
+
+            handler.PublishBucketConfig(config);
+
+            Assert.Same(config, await first.NextAsync());
+            Assert.Same(config, await second.NextAsync());
+            held.SetResult(true);
+        }
+
+        [Fact]
+        public async Task PublishBucketConfig_FirstSubscriberFaults_SecondSubscriberGetsTheConfigAndTheFaultIsLogged()
+        {
+            var fault = new InvalidOperationException("apply failed");
+            var first = new ScriptedSink("first", call => call == 1 ? Task.FromException(fault) : Task.CompletedTask);
+            var second = new ScriptedSink("second", _ => Task.CompletedTask);
+            var logger = new Mock<ILogger<ConfigHandler>>();
+            using var handler = CreateHandlerWithListenerPerSink(out _, logger: logger.Object);
+            handler.Subscribe(first);
+            handler.Subscribe(second);
+            var config = Config("a", 1);
+
+            handler.PublishBucketConfig(config);
+            Assert.Same(config, await second.NextAsync());
+            await WaitForWorkerAsync(handler, second);
+
+            logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), fault,
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+        }
+
+        private static async Task WaitForWorkerAsync(ConfigHandler handler, ScriptedSink sink)
+        {
+            var barrier = Config("barrier", 1);
+            handler.PublishBucketConfig(barrier);
+            Assert.Same(barrier, await sink.NextAsync());
+        }
+
+        /// <summary>
+        /// Records each config it gets and answers with the task the script gives for the number of the call.
+        /// </summary>
+        private sealed class ScriptedSink(string name, Func<int, Task> script) : IConfigUpdateEventSink
+        {
+            private readonly Channel<BucketConfig> _received = Channel.CreateUnbounded<BucketConfig>();
+            private int _calls;
+
+            public string Name => name;
+
+            public IEnumerable<IClusterNode> ClusterNodes => Array.Empty<IClusterNode>();
+
+            public async Task<BucketConfig> NextAsync() =>
+                await _received.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
+
+            public Task ConfigUpdatedAsync(BucketConfig newConfig)
+            {
+                _received.Writer.TryWrite(newConfig);
+                return script(Interlocked.Increment(ref _calls));
+            }
         }
 
         private sealed class NamedSink(string name) : IConfigUpdateEventSink

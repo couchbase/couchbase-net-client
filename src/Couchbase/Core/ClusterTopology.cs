@@ -799,8 +799,7 @@ namespace Couchbase.Core
         {
             ApplyClusterPart(globalConfig);
 
-            using var cts = new CancellationTokenSource();
-            await _configMutex.WaitAsync(cts.Token).ConfigureAwait(false);
+            await _configMutex.WaitAsync().ConfigureAwait(false);
 
             try
             {
