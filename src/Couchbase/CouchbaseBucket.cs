@@ -438,6 +438,10 @@ namespace Couchbase
                     Manifest = await node.GetManifest().ConfigureAwait(false);
                 }
 
+                // Written without _configMutex. Nothing else applies a config yet: the bucket subscribes to the config
+                // handler after this method returns, its refresher starts at the end of it, and a rebootstrap reloads
+                // only the open buckets. A mutex would not make an earlier write safe either, as this older config
+                // would then replace a newer one.
                 var config = CurrentConfig!;
                 ConfigSnapshot = new ConfigSnapshot(config, _vBucketKeyMapperFactory.Create(config));
                 await Context.ProcessClusterMapAsync(this, config).ConfigureAwait(false);
