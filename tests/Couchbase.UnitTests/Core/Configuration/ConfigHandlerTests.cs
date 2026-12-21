@@ -401,6 +401,30 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         [Fact]
+        public async Task PublishBucketConfig_DebugOff_MakesNoDebugLogCall()
+        {
+            // The log call boxes the revision and allocates its arguments even when Debug is off.
+            var logger = new Mock<ILogger<ConfigHandler>>();
+            logger.Setup(x => x.IsEnabled(LogLevel.Debug)).Returns(false);
+            var sink = new ScriptedSink("a", _ => Task.CompletedTask);
+            using var handler = CreateHandlerWithListenerPerSink(out _, logger: logger.Object);
+            handler.Subscribe(sink);
+
+            handler.PublishBucketConfig(Config("a", 1));
+            await sink.NextAsync();
+            await WaitForWorkerAsync(handler, sink);
+
+            logger.Verify(
+                x => x.Log(
+                    LogLevel.Debug,
+                    LoggingEvents.ConfigEvent,
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception, string>>()),
+                Times.Never);
+        }
+
+        [Fact]
         public void Unsubscribe_ThenSameNameSubscribes_StreamingStartsTheListenerOfTheNewSink()
         {
             using var handler = CreateHandlerWithListenerPerSink(out var listeners);

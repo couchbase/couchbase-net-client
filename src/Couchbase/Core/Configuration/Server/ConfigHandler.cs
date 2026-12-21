@@ -119,7 +119,11 @@ namespace Couchbase.Core.Configuration.Server
             {
                 _context.UpdateAppTelemetryClusterConfig(config);
 
-                _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", config.Rev);
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", config.Rev);
+                }
+
                 if (_clusterSubscribed)
                 {
                     await _context.ClusterConfigUpdatedAsync(config).ConfigureAwait(false);
@@ -144,7 +148,11 @@ namespace Couchbase.Core.Configuration.Server
                     _configChangedSubscribers.CopyTo(subscribers);
                 }
 
-                _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", config.Rev);
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", config.Rev);
+                }
+
                 if (_clusterSubscribed)
                 {
                     // A failure here must not keep the config from the buckets.
