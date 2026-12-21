@@ -259,6 +259,8 @@ namespace Couchbase.Core.Configuration.Server
         public string NodeUuid { get; set; }
         public string CouchbaseApiBase { get; set; }
         public string CouchbaseApiBaseHttps { get; set; }
+        // A port that a service URI or a KV end point of ClusterNode reads must also be compared in
+        // ClusterNode.HasNewAddresses, or a node keeps its old URIs when only that port changes.
         public int MgmtApi { get; set; }
         public int MgmtApiSsl { get; set; }
         public int Views { get; set; }
