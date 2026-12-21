@@ -193,8 +193,8 @@ namespace Couchbase.UnitTests.Core.Sharding
                 new VBucketFactory(new Mock<ILogger<VBucket>>().Object));
 
             var forward = mapper.GetVBucketsForwards();
-            Assert.Equal(vBucketServerMap.VBucketMapForward.Length, forward.Length);
-            for (var i = 0; i < forward.Length; i++)
+            Assert.Equal(vBucketServerMap.VBucketMapForward.Length, forward.Count);
+            for (var i = 0; i < forward.Count; i++)
             {
                 var chain = vBucketServerMap.VBucketMapForward[i];
                 Assert.Equal(chain.AsSpan(1).ToArray(), ((VBucket)forward[i]).Replicas);
