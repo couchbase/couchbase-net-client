@@ -9,6 +9,7 @@ using Couchbase.Core;
 using Couchbase.Core.CircuitBreakers;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Authentication;
 using Couchbase.Core.IO.Connections;
@@ -219,6 +220,9 @@ namespace Couchbase.LoadTests.Core.Configuration
             // config changes no address or port.
             var options = new ClusterOptions { ConnectionString = $"couchbase://{BucketConfigJson.Host(0)}" }
                 .WithPasswordAuthentication("username", "password");
+
+            // Off, so its sampler timer does not run during the measurement.
+            options.PeriodicStats.Mode = PeriodicStatsMode.Disabled;
             _context = new ClusterContext(null, new System.Threading.CancellationTokenSource(), options);
             var adaptersA = _config.GetNodes();
             var adaptersB = BucketConfigJson.Parse(json, selector).GetNodes();
