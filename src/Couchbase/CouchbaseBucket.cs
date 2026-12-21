@@ -51,7 +51,6 @@ namespace Couchbase
         private ICouchbaseCollectionManager? _collectionManager;
 
         private volatile int _disposed;
-        private readonly object _currentConfigLock = new();
 
         internal CouchbaseBucket(string name, ClusterContext context, IScopeFactory scopeFactory, IRetryOrchestrator retryOrchestrator,
             IVBucketKeyMapperFactory vBucketKeyMapperFactory, ILogger<CouchbaseBucket> logger, Redactor redactor,
@@ -127,27 +126,34 @@ namespace Couchbase
                 }
 
                 // Every accepted config updates the nodes, so no port or address change is missed.
-                Logger.LogDebug(LoggingEvents.ConfigEvent,
-                    "Updating cluster nodes for rev#{revision} on {bucketName}",
-                    newConfig.ConfigVersion, Name);
+                if (Logger.IsEnabled(LogLevel.Debug))
+                {
+                    Logger.LogDebug(LoggingEvents.ConfigEvent,
+                        "Updating cluster nodes for rev#{revision} on {bucketName}",
+                        newConfig.ConfigVersion, Name);
+                }
                 await Context.ProcessClusterMapAsync(this, newConfig).ConfigureAwait(false);
 
                 // The key mapper reads only the config, so a node change alone needs no new one.
                 IKeyMapper? newKeymapper = null;
                 if (newConfig.HasVBucketMapChanged(current.Config) || newConfig.IgnoreRev)
                 {
-                    Logger.LogDebug(LoggingEvents.ConfigEvent,
-                        "Updating VB key mapper for rev#{revision} on {bucketName}",
-                        newConfig.ConfigVersion, Name);
+                    if (Logger.IsEnabled(LogLevel.Debug))
+                    {
+                        Logger.LogDebug(LoggingEvents.ConfigEvent,
+                            "Updating VB key mapper for rev#{revision} on {bucketName}",
+                            newConfig.ConfigVersion, Name);
+                    }
+
                     newKeymapper = _vBucketKeyMapperFactory.Create(newConfig);
                 }
 
                 // Every accepted config is stored, also with the same nodes and map, for its rev, caps and server groups.
                 // It is stored last, so a failed apply keeps the old config and the same version is tried again.
-                lock (_currentConfigLock)
+                // The key mapper of an unchanged vBucket server map stays valid for the new config.
+                ConfigSnapshot = new ConfigSnapshot(newConfig, newKeymapper ?? ConfigSnapshot.KeyMapper);
+                if (Logger.IsEnabled(LogLevel.Debug))
                 {
-                    // The key mapper of an unchanged vBucket server map stays valid for the new config.
-                    ConfigSnapshot = new ConfigSnapshot(newConfig, newKeymapper ?? ConfigSnapshot.KeyMapper);
                     Logger.LogDebug(LoggingEvents.ConfigEvent,
                         "Current revision for {bucketName} is rev#{revision}", Name,
                         newConfig.ConfigVersion);
@@ -161,14 +167,18 @@ namespace Couchbase
             }
             catch (Exception ex)
             {
-                Logger.LogError(LoggingEvents.ConfigEvent, "Error processing cluster map rev#{config}:{ex}",
-                    newConfig.ConfigVersion, ex);
+                Logger.LogError(LoggingEvents.ConfigEvent, ex, "Error processing cluster map rev#{config}",
+                    newConfig.ConfigVersion);
             }
             finally
             {
                 _configMutex.Release();
             }
-            Logger.LogDebug(LoggingEvents.ConfigEvent,"The last pushed revision for {bucketName} is rev#{revision}", Name, CurrentConfig?.ConfigVersion);
+            if (Logger.IsEnabled(LogLevel.Debug))
+            {
+                Logger.LogDebug(LoggingEvents.ConfigEvent, "The last pushed revision for {bucketName} is rev#{revision}",
+                    Name, CurrentConfig?.ConfigVersion);
+            }
         }
 
         public override async Task ForceConfigUpdateAsync()
@@ -431,6 +441,10 @@ namespace Couchbase
                 var config = CurrentConfig!;
                 ConfigSnapshot = new ConfigSnapshot(config, _vBucketKeyMapperFactory.Create(config));
                 await Context.ProcessClusterMapAsync(this, config).ConfigureAwait(false);
+
+                // The first bucket config does not go through the config handler, so its cluster capabilities and
+                // labels are applied here, as it can be newer than the cluster config.
+                Context.BucketConfigUpdated(config);
 
                 Logger.LogInformation("Bootstrapping: server negotiation completed for {name}.",
                     Redactor.MetaData(Name));

@@ -121,6 +121,33 @@ namespace Couchbase.Core.Configuration.Server
         }
 
         /// <summary>
+        /// Records a bucket config that the SDK dropped before the parse, as it is not newer than the config that the
+        /// bucket applied. It logs the config if it is older than the latest of the bucket.
+        /// </summary>
+        /// <param name="bucketName">The bucket that the config names.</param>
+        /// <param name="version">The version of the config.</param>
+        /// <param name="source">The node that sent the config, and how.</param>
+        public void Dropped(string bucketName, ConfigVersion version, ConfigSource source)
+        {
+            try
+            {
+                if (!_logger.IsEnabled(LogLevel.Debug))
+                {
+                    return;
+                }
+
+                var scope = new ConfigScope(bucketName);
+                _latest.TryGetValue(scope, out var previous);
+                IsNotNewer(previous, scope, version, source);
+            }
+            catch (Exception e)
+            {
+                // Logging a config must never fail or affect how the SDK handles it.
+                LogFailureOnce(e);
+            }
+        }
+
+        /// <summary>
         /// Forgets the latest config of the cluster and of every bucket, so the next config of each is logged as the first.
         /// </summary>
         /// <remarks>

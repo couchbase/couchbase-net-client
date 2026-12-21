@@ -322,6 +322,59 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
             Assert.Equal(PlainHost(1), Assert.Single(fetchNodes).Object.EndPoint.Host);
         }
 
+        // NCBC-4469. The bucket config of the reload is newer than the cluster config of the rebootstrap, so its
+        // cluster capabilities and labels win.
+        [Fact]
+        public async Task DnsSrvRebootstrap_ReloadedBucketConfigIsNewer_TakesItsClusterPart()
+        {
+            var fetched = PlainBucketConfig(8, "default", PlainNode(0, kv: true), PlainNode(1, kv: true));
+            fetched.ClusterName = "reloaded";
+            fetched.ClusterCapabilities = new Dictionary<string, IEnumerable<string>> { ["n1ql"] = ["reloaded"] };
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, _) =>
+                Task.FromResult(FetchNode(endPoint, fetchNodes, fetched)));
+            using var context = DnsSrvContext(factory.Object, PlainHost(0));
+            var bucket = new ForcedConfigBucket("default", context, PlainBucketConfig(5, "default"));
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Same(fetched, bucket.CurrentConfig);
+            Assert.Same(fetched, context.ClusterCapsConfig);
+            Assert.Equal("reloaded", context.ClusterLabels.ClusterName);
+        }
+
+        // NCBC-4469. The reload returns the config that the bucket already has. The bucket keeps it, and its cluster
+        // capabilities and labels still win over the older cluster config of the rebootstrap.
+        [Fact]
+        public async Task DnsSrvRebootstrap_ReloadedBucketConfigIsTheSame_TakesItsClusterPart()
+        {
+            BucketConfig Config()
+            {
+                var config = PlainBucketConfig(8, "default", PlainNode(0, kv: true), PlainNode(1, kv: true));
+                config.ClusterName = "bucket config";
+                config.ClusterCapabilities = new Dictionary<string, IEnumerable<string>> { ["n1ql"] = ["bucket config"] };
+                return config;
+            }
+
+            var current = Config();
+            var fetched = Config();
+            var fetchNodes = new List<Mock<IClusterNode>>();
+            var factory = RebootstrapFactory(RebootstrapClusterConfig, (endPoint, _) =>
+                Task.FromResult(FetchNode(endPoint, fetchNodes, fetched)));
+            using var context = DnsSrvContext(factory.Object, PlainHost(0));
+            var bucket = new ForcedConfigBucket("default", context, current);
+            context.RegisterBucket(bucket);
+
+            context.SignalConfigRefreshFailed();
+            await context.Rebootstrapper.LastRebootstrap.WaitAsync(Deadline);
+
+            Assert.Same(current, bucket.CurrentConfig);
+            Assert.Same(fetched, context.ClusterCapsConfig);
+            Assert.Equal("bucket config", context.ClusterLabels.ClusterName);
+        }
+
         // NCBC-4415. The bucket step tries the host that answered the cluster step first, then the other KV nodes of the
         // config it fetched. It skips a DNS SRV record that the config does not list.
         [Fact]

@@ -51,6 +51,8 @@ namespace Couchbase.Core
         private Uri _eventingUri;
         private NodeAdapter _nodesAdapter;
         private readonly object _nodesAdapterLock = new();
+        // The adapter that the service URIs and the KV end points were last built from.
+        private NodeAdapter _builtAdapter;
         private bool _nodesAdapterVersionForgotten;
         private readonly string _cachedToString;
         private readonly ObservableCollection<HostEndpointWithPort> _keyEndPoints = new();
@@ -187,8 +189,18 @@ namespace Couchbase.Core
 
                     _nodesAdapter = value;
                     _nodesAdapterVersionForgotten = false;
-                    BuildServiceUris();
-                    UpdateKeyEndPoints();
+
+                    // Most configs give a node the same addresses, so the URIs and end points are rebuilt only on a change.
+                    if (HasNewAddresses(_builtAdapter, value))
+                    {
+                        BuildServiceUris();
+                        UpdateKeyEndPoints();
+                        _builtAdapter = value;
+                    }
+                    else if (value is not null)
+                    {
+                        RefreshServicePointOptions();
+                    }
                 }
             }
         }
@@ -473,16 +485,20 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Publishes the config in the body of a not-my-vbucket reply. With no config, or with a body it cannot
-        /// read, the op retries as a plain not-my-vbucket and the config comes from a push or a poll.
+        /// Publishes the config in the body of a not-my-vbucket reply. A config that is not newer than the one the
+        /// bucket applied is dropped before the full parse. With no config, or with a body it cannot read, the op
+        /// retries as a plain not-my-vbucket and the config comes from a push or a poll.
         /// </summary>
         private void PublishNotMyVBucketConfig(IOperation op)
         {
+            var appliedVersion = _context.GetAppliedConfigVersion(op.BucketName);
             BucketConfig config;
+            ConfigVersion? droppedVersion;
             try
             {
                 config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector,
-                    _context.ConfigReceiptLog, new ConfigSource(EndPoint, ConfigSourceKind.NotMyVBucket));
+                    _context.ConfigReceiptLog, new ConfigSource(EndPoint, ConfigSourceKind.NotMyVBucket),
+                    appliedVersion, out droppedVersion);
             }
             catch (Exception e)
             {
@@ -490,6 +506,16 @@ namespace Couchbase.Core
                 if (_logger.IsEnabled(LogLevel.Debug))
                 {
                     LogNotMyVBucketConfigUnreadable(e, op.OpCode, _redactor.SystemData(EndPoint), op.Opaque);
+                }
+
+                return;
+            }
+
+            if (droppedVersion is { } dropped)
+            {
+                if (_logger.IsEnabled(LogLevel.Trace))
+                {
+                    LogNotMyVBucketConfigNotNewer(dropped, _redactor.SystemData(EndPoint), appliedVersion!.Value);
                 }
 
                 return;
@@ -509,6 +535,42 @@ namespace Couchbase.Core
             ViewsUri = NodesAdapter?.GetViewsUri(_context.ClusterOptions).SetServicePointOptions(_context.ClusterOptions, _logger); //TODO move to IBucket level?
             ManagementUri = NodesAdapter?.GetManagementUri(_context.ClusterOptions).SetServicePointOptions(_context.ClusterOptions, _logger);
             EventingUri = NodesAdapter?.GetEventingUri(_context.ClusterOptions).SetServicePointOptions(_context.ClusterOptions, _logger);
+        }
+
+        /// <summary>
+        /// Whether the next adapter gives other service URIs or KV end points than the adapter they were built from.
+        /// </summary>
+        private static bool HasNewAddresses(NodeAdapter built, NodeAdapter next)
+        {
+            if (built is null || next is null)
+            {
+                return !ReferenceEquals(built, next);
+            }
+
+            return !string.Equals(built.Hostname, next.Hostname, StringComparison.Ordinal)
+                   || built.KeyValue != next.KeyValue || built.KeyValueSsl != next.KeyValueSsl
+                   || built.N1Ql != next.N1Ql || built.N1QlSsl != next.N1QlSsl
+                   || built.Fts != next.Fts || built.FtsSsl != next.FtsSsl
+                   || built.Analytics != next.Analytics || built.AnalyticsSsl != next.AnalyticsSsl
+                   || built.Views != next.Views || built.ViewsSsl != next.ViewsSsl
+                   || built.MgmtApi != next.MgmtApi || built.MgmtApiSsl != next.MgmtApiSsl
+                   || built.Eventing != next.Eventing || built.EventingSsl != next.EventingSsl
+                   || built.IsKvNode != next.IsKvNode;
+        }
+
+        // Kept URIs still get the options, as .NET Framework can drop an idle service point and create a new one
+        // with default options.
+        private void RefreshServicePointOptions()
+        {
+#if !NET5_0_OR_GREATER
+            var options = _context.ClusterOptions;
+            _queryUri.SetServicePointOptions(options, _logger);
+            _searchUri.SetServicePointOptions(options, _logger);
+            _analyticsUri.SetServicePointOptions(options, _logger);
+            _viewsUri.SetServicePointOptions(options, _logger);
+            ManagementUri.SetServicePointOptions(options, _logger);
+            _eventingUri.SetServicePointOptions(options, _logger);
+#endif
         }
 
         /// <summary>
@@ -1130,6 +1192,9 @@ namespace Couchbase.Core
 
         [LoggerMessage(106, LogLevel.Debug, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
         private partial void LogNotMyVBucketConfigUnreadable(Exception ex, OpCode opCode, Redacted<HostEndpointWithPort> endpoint, uint opaque);
+
+        [LoggerMessage(107, LogLevel.Trace, "The SDK drops the config {droppedVersion} in a not-my-vbucket reply from {endpoint}, as the bucket has configVersion {appliedVersion}.")]
+        private partial void LogNotMyVBucketConfigNotNewer(ConfigVersion droppedVersion, Redacted<HostEndpointWithPort> endpoint, ConfigVersion appliedVersion);
 
         [LoggerMessage(500, LogLevel.Debug, "The first connect to {endpoint} failed. The node keeps trying in the background.")]
         private partial void LogFirstConnectFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);

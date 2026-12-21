@@ -14,19 +14,10 @@ namespace Couchbase.Core.Configuration.Server;
 [StructLayout(LayoutKind.Auto)]
 internal readonly struct ConfigVersion : IEquatable<ConfigVersion>, IComparable<ConfigVersion>
 {
-    private readonly string _configVersionToString;
-
     public ConfigVersion(ulong epoch, ulong revision)
     {
         Epoch = epoch;
         Revision = revision;
-        // RFC 0087 writes a revision as epoch.rev.
-#if NET6_0_OR_GREATER
-        _configVersionToString = string.Create(CultureInfo.InvariantCulture, $"{epoch}.{revision}");
-#else
-        _configVersionToString = epoch.ToString(CultureInfo.InvariantCulture) + "." +
-                                 revision.ToString(CultureInfo.InvariantCulture);
-#endif
     }
 
     /// <summary>
@@ -127,8 +118,14 @@ internal readonly struct ConfigVersion : IEquatable<ConfigVersion>, IComparable<
         return left.Epoch < right.Epoch;
     }
 
+    // Built on each call, as only logs read it. RFC 0087 writes a revision as epoch.rev.
     public override string ToString()
     {
-        return _configVersionToString;
+#if NET6_0_OR_GREATER
+        return string.Create(CultureInfo.InvariantCulture, $"{Epoch}.{Revision}");
+#else
+        return Epoch.ToString(CultureInfo.InvariantCulture) + "." +
+               Revision.ToString(CultureInfo.InvariantCulture);
+#endif
     }
 }
