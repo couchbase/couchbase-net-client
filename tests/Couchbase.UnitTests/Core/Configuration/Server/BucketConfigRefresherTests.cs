@@ -605,6 +605,35 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     }
 
     [Fact]
+    public async Task Push_WhenOnePassPublishesTwice_LogsTheVersionPublishedBefore()
+    {
+        // The bucket is at rev 2 and a node pushes rev 4. The first node asked returns rev 3, the second rev 4.
+        var clock = new SteppableClock();
+        var bucket = CreateBucketMock(initialConfig: Version(2));
+        using var context = bucket.Context;
+        var calls = 0;
+        foreach (var host in new[] { "node-0", "node-1" })
+        {
+            AddNode(bucket, host, push: true)
+                .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Returns((ConfigVersion? _, TimeSpan? _, CancellationToken _) =>
+                    Task.FromResult<BucketConfig?>(Interlocked.Increment(ref calls) == 1 ? Version(3) : Version(4)));
+        }
+
+        var logger = new ListLogger<BucketConfigRefresher>(LogLevel.Debug);
+        using var refresher = CreateRefresher(bucket, clock, logger);
+        refresher.Start();
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 4));
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        Assert.Equal(
+            ["New config 1.3 for default, the client had 1.2", "New config 1.4 for default, the client had 1.3"],
+            logger.Log.All.Where(e => e.EventId.Id == 0).Select(e => e.Message).ToArray());
+    }
+
+    [Fact]
     public async Task Push_WhenEveryNodeReturnsTheSameOlderVersion_PublishesItOncePerPass()
     {
         // The bucket is at rev 2 and a node pushes rev 4. Both nodes lag and return rev 3.
