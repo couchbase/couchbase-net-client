@@ -406,6 +406,18 @@ public class ConfigParserKnownVersionTests
             Parse(json, snappy: false, "default", new ConfigVersion(1, 10), out _));
     }
 
+    [Fact]
+    public void ParseBucketConfig_EmptyBucketNameAndAKnownVersion_ThrowsJsonException()
+    {
+        const string json = "{\"rev\":9,\"revEpoch\":1,\"name\":\"\",\"nodesExt\":[]}";
+        var logger = new ListLogger<ConfigReceiptLog>();
+        var receiptLog = new ConfigReceiptLog(logger, TestRedactor.None);
+
+        Assert.ThrowsAny<JsonException>(() =>
+            Parse(json, snappy: false, bucketName: string.Empty, new ConfigVersion(1, 10), out _, receiptLog));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, Assert.Single(logger.Entries).Level);
+    }
+
     // A lone surrogate escape makes the version read throw InvalidOperationException. The body then goes to the full
     // parse, which logs it as unparseable.
     [Theory]

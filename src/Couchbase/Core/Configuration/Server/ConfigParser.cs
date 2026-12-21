@@ -247,7 +247,8 @@ namespace Couchbase.Core.Configuration.Server
             where TConfig : ConfigBase
         {
             // A body that the version read cannot check goes to the full parse, which throws for a body it cannot read.
-            if (knownVersion is { } known && bucketName is not null
+            // An empty name is no bucket, and the full parse rejects it.
+            if (knownVersion is { } known && bucketName is { Length: > 0 }
                 && TryReadVersion(json.Span, bucketName, out var version) && version <= known)
             {
                 receiptLog.Dropped(bucketName, version, source);
