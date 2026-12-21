@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
@@ -32,7 +33,8 @@ namespace Couchbase.UnitTests
         public async Task ConfigUpdatedAsync_DebugOn_LogsEachStepWithTheConfigEvent()
         {
             var logger = new RecordingLogger(LogLevel.Trace);
-            using var bucket = CreateBucket(logger, new Mock<IVBucketKeyMapperFactory>().Object);
+            using var context = CreateContext();
+            using var bucket = CreateBucket(context, logger, new Mock<IVBucketKeyMapperFactory>().Object);
 
             await bucket.ConfigUpdatedAsync(NodeMap(2)).WaitAsync(Deadline);
 
@@ -52,7 +54,8 @@ namespace Couchbase.UnitTests
             var logger = new RecordingLogger(LogLevel.Trace);
             var keyMapperFactory = new Mock<IVBucketKeyMapperFactory>();
             keyMapperFactory.Setup(x => x.Create(It.IsAny<BucketConfig>())).Throws(new InvalidOperationException("boom"));
-            using var bucket = CreateBucket(logger, keyMapperFactory.Object);
+            using var context = CreateContext();
+            using var bucket = CreateBucket(context, logger, keyMapperFactory.Object);
 
             await bucket.ConfigUpdatedAsync(NodeMap(2)).WaitAsync(Deadline);
 
@@ -66,7 +69,8 @@ namespace Couchbase.UnitTests
         public async Task ConfigUpdatedAsync_DebugOff_MakesNoDebugCall()
         {
             var logger = new RecordingLogger(LogLevel.Information);
-            using var bucket = CreateBucket(logger, new Mock<IVBucketKeyMapperFactory>().Object);
+            using var context = CreateContext();
+            using var bucket = CreateBucket(context, logger, new Mock<IVBucketKeyMapperFactory>().Object);
 
             await bucket.ConfigUpdatedAsync(NodeMap(2)).WaitAsync(Deadline);
 
@@ -74,14 +78,21 @@ namespace Couchbase.UnitTests
             Assert.DoesNotContain(logger.Entries, static e => e.Level < LogLevel.Information);
         }
 
-        private CouchbaseBucket CreateBucket(ILogger<CouchbaseBucket> logger, IVBucketKeyMapperFactory keyMapperFactory)
+        // Periodic stats are off, so the context starts no timers that outlive the test.
+        private ClusterContext CreateContext()
         {
             var options = new ClusterOptions().WithConnectionString("couchbase://node-0:11210")
                 .WithPasswordAuthentication("username", "password")
                 .WithLogging(new TestOutputLoggerFactory(outputHelper));
             options.EnableConfigPolling = false;
+            options.PeriodicStats.Mode = PeriodicStatsMode.Disabled;
             options.AddClusterService(new Mock<IConfigHandler>().Object);
-            var context = new ClusterContext(new CancellationTokenSource(), options);
+            return new ClusterContext(new CancellationTokenSource(), options);
+        }
+
+        private static CouchbaseBucket CreateBucket(ClusterContext context, ILogger<CouchbaseBucket> logger,
+            IVBucketKeyMapperFactory keyMapperFactory)
+        {
 
             var bucket = new CouchbaseBucket("default", context,
                 new Mock<IScopeFactory>().Object,
