@@ -15,7 +15,7 @@ using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Authentication;
 using Couchbase.Core.Logging;
-using Couchbase.UnitTests.Utils;
+using Couchbase.UnitTests.Helpers;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -33,7 +33,7 @@ namespace Couchbase.UnitTests.Core.Logging
         public void NewCluster_LogsOneStartupLineWithTheFacts()
         {
             var connectionString = UniqueConnectionString();
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
 
             using var cluster = CreateCluster(connectionString, loggerFactory);
 
@@ -51,7 +51,7 @@ namespace Couchbase.UnitTests.Core.Logging
         [Fact]
         public void AFactThatCannotBeRead_DoesNotStopTheLine()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
 
             SdkStartupLog.Log(loggerFactory.CreateLogger("test"), new Redactor(RedactionLevel.None),
                 new ClusterOptions { TlsSettings = null! }, SdkInstanceId.Standalone, "couchbase://host", (1, 1));
@@ -69,7 +69,7 @@ namespace Couchbase.UnitTests.Core.Logging
         [Fact]
         public void InstanceId_IsWrittenAsInTheConnectionId()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             using var cluster = CreateCluster(UniqueConnectionString(), loggerFactory);
 
             Assert.Matches("^[0-9a-f]{16}$", cluster.Context.InstanceId.Text);
@@ -166,7 +166,7 @@ namespace Couchbase.UnitTests.Core.Logging
         public void Redaction_TagsTheConnectionStringAndTheBucketNames()
         {
             var connectionString = UniqueConnectionString();
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             var options = Options(connectionString, loggerFactory);
             options.RedactionLevel = RedactionLevel.Full;
             options.Buckets = new List<string> { "travel-sample" };
@@ -196,7 +196,7 @@ namespace Couchbase.UnitTests.Core.Logging
         public void StartupLine_GivesNoCredential()
         {
             var connectionString = UniqueConnectionString(userInfo: "alice-4460@");
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
 
             using var cluster = CreateCluster(connectionString, loggerFactory);
 
@@ -214,7 +214,7 @@ namespace Couchbase.UnitTests.Core.Logging
         [Fact]
         public void StartupLine_GivesTheAppTelemetryEndpointWithoutItsSecrets()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             var options = Options(UniqueConnectionString(), loggerFactory);
             options.AppTelemetry.Endpoint = new Uri("wss://alice:S3cret@telemetry.example.com/path?token=T0ken");
 
@@ -232,7 +232,7 @@ namespace Couchbase.UnitTests.Core.Logging
         public void SecondOpenCluster_ForTheSameConnectionString_LogsAWarning()
         {
             var connectionString = UniqueConnectionString();
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
 
             using var first = CreateCluster(connectionString, loggerFactory);
             Assert.Empty(Warnings(loggerFactory));
@@ -248,7 +248,7 @@ namespace Couchbase.UnitTests.Core.Logging
         [Fact]
         public void OpenClusters_ForOtherConnectionStrings_LogNoWarning()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
 
             using var first = CreateCluster(UniqueConnectionString(), loggerFactory);
             using var second = CreateCluster(UniqueConnectionString(), loggerFactory);
@@ -260,7 +260,7 @@ namespace Couchbase.UnitTests.Core.Logging
         public void DisposedCluster_IsNoLongerCounted_AndADoubleDisposeReleasesOnce()
         {
             var connectionString = UniqueConnectionString();
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             using var kept = CreateCluster(connectionString, loggerFactory);
 
             var disposed = CreateCluster(connectionString, loggerFactory);
@@ -278,7 +278,7 @@ namespace Couchbase.UnitTests.Core.Logging
         public void MaxAllowedInstances_RaisesTheLimit()
         {
             var connectionString = UniqueConnectionString();
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
 
             using var first = CreateCluster(connectionString, loggerFactory, maxAllowedInstances: 2);
             using var second = CreateCluster(connectionString, loggerFactory, maxAllowedInstances: 2);
@@ -371,7 +371,7 @@ namespace Couchbase.UnitTests.Core.Logging
         [Fact]
         public void NewCluster_LogsTheSecurityWarningsOnce()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             var options = Options($"couchbase://cb.{Guid.NewGuid():N}.cloud.couchbase.com", loggerFactory);
 
             using var cluster = new Cluster(options);
@@ -381,7 +381,7 @@ namespace Couchbase.UnitTests.Core.Logging
 
         private static IReadOnlyList<string> RiskyConfigWarnings(ClusterOptions options)
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             SdkStartupLog.LogRiskySecurityConfig(loggerFactory.CreateLogger("test"), options);
             return loggerFactory.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message).ToList();
         }
@@ -407,13 +407,13 @@ namespace Couchbase.UnitTests.Core.Logging
             return new Cluster(options);
         }
 
-        private static IReadOnlyList<string> StartupLines(CapturingLoggerFactory loggerFactory) =>
+        private static IReadOnlyList<string> StartupLines(ListLoggerFactory loggerFactory) =>
             loggerFactory.Entries
                 .Where(e => e.Level == LogLevel.Information && e.Message.StartsWith("SDK started: "))
                 .Select(e => e.Message)
                 .ToList();
 
-        private static IReadOnlyList<string> Warnings(CapturingLoggerFactory loggerFactory) =>
+        private static IReadOnlyList<string> Warnings(ListLoggerFactory loggerFactory) =>
             loggerFactory.Entries
                 .Where(e => e.Level == LogLevel.Warning && e.Message.Contains("SDK Cluster objects are now open"))
                 .Select(e => e.Message)

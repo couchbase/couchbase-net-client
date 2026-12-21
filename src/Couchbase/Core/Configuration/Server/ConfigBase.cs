@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
-using Couchbase.Core.Diagnostics;
 using Couchbase.Core.Exceptions;
 using Couchbase.Utils;
 
@@ -15,7 +14,6 @@ namespace Couchbase.Core.Configuration.Server
     {
         private Dictionary<string, IEnumerable<string>> _clusterCaps = new();
         private HashSet<string> _clusterCapsSet;
-        internal ClusterLabels ClusterLabels = new();
 
         /// <summary>
         /// Returns the App Telemetry WebSocket URI of every node that advertises an appTelemetryPath, on the network of
@@ -113,19 +111,9 @@ namespace Couchbase.Core.Configuration.Server
         [JsonPropertyName("revEpoch")] public ulong RevEpoch { get; set; }
         [JsonPropertyName("nodesExt")] public List<NodesExt> NodesExt { get; set; }
 
-        [JsonPropertyName("clusterUUID")]
-        public string ClusterUuid
-        {
-            get => ClusterLabels.ClusterUuid;
-            set => ClusterLabels.ClusterUuid = value;
-        }
+        [JsonPropertyName("clusterUUID")] public string ClusterUuid { get; set; }
 
-        [JsonPropertyName("clusterName")]
-        public string ClusterName
-        {
-            get => ClusterLabels.ClusterName;
-            set => ClusterLabels.ClusterName = value;
-        }
+        [JsonPropertyName("clusterName")] public string ClusterName { get; set; }
 
         // Field "prod" added in Couchbase Server 8.0 (value = "server") / Enterprise Analytics 1.0 (value = "analytics").
         // Assume anything that doesn't set it is an older version of Couchbase Server.

@@ -32,9 +32,11 @@ namespace Couchbase.Core.Configuration.Server.Streaming
         private Task? _backgroundTask = null;
         private readonly object _manageTaskLock = new object();
 
-        private bool _disposed;
+        private int _disposed;
 
         public bool Started { get; private set; }
+
+        internal IConfigUpdateEventSink ConfigSubscriber => _configSubscriber;
 
         /// <summary>
         /// Waits out the backoff between rounds. Replaced in tests, which need the duration asked
@@ -60,7 +62,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
 
         public void StartListening()
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposed) != 0)
             {
                 throw new ObjectDisposedException(nameof(HttpStreamingConfigListener));
             }
@@ -132,6 +134,11 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                     HttpCompletionOption.ResponseHeadersRead,
                                     listenerToken).ConfigureAwait(false);
 
+                                // A read of the stream takes no token, so the dispose closes the response to end a
+                                // read that waits for the next config.
+                                using var closeOnDispose = listenerToken.Register(
+                                    static state => ((IDisposable)state!).Dispose(), response);
+
                                 response.EnsureSuccessStatusCode();
 
                                 using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
@@ -165,6 +172,11 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                     delayMs = InitialDelayMs;
                                 }
                             }
+                            catch (Exception) when (listenerToken.IsCancellationRequested)
+                            {
+                                // The dispose ended the request or the read.
+                                break;
+                            }
                             catch (Exception e)
                             {
                                 _logger.LogError(e, "HTTP Streaming error.");
@@ -197,10 +209,10 @@ namespace Couchbase.Core.Configuration.Server.Streaming
 
         public void Dispose()
         {
-            if (!_disposed)
+            // A bucket close and a cluster dispose can both get here, and only one of them may cancel and dispose the
+            // token source.
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                _disposed = true;
-
                 _cancellationTokenSource.Cancel();
                 _cancellationTokenSource.Dispose();
             }

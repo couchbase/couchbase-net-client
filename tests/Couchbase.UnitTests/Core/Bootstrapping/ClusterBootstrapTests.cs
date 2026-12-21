@@ -269,7 +269,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         [Fact]
         public async Task Bootstrap_DnsSrv_LogsEachLookupAndKnowsAReResolution()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             var lookups = 0;
             var dnsResolver = new Mock<IDnsResolver>();
             dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
@@ -301,7 +301,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         [Fact]
         public async Task Bootstrap_ClusterClosesDuringTheDnsSrvLookup_LogsNoWarning()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             using var lifetime = new CancellationTokenSource();
             var dnsResolver = new Mock<IDnsResolver>();
             dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
@@ -330,7 +330,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         [InlineData("couchbase://_couchbases._tcp.cb.example.com", true, 0)]
         public async Task Bootstrap_RecordNameOfTheOtherService_WarnsOnce(string connectionString, bool? enableTls, int warnings)
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             var dnsResolver = new Mock<IDnsResolver>();
             dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([new HostEndpoint("node1.example.com", 11210)]);
@@ -355,7 +355,7 @@ namespace Couchbase.UnitTests.Core.Bootstrapping
         [Fact]
         public async Task Bootstrap_RecordNameOfTheOtherService_WarnsWhenALaterLookupFindsRecords()
         {
-            var loggerFactory = new CapturingLoggerFactory();
+            var loggerFactory = new ListLoggerFactory();
             var lookups = 0;
             var dnsResolver = new Mock<IDnsResolver>();
             dnsResolver.Setup(x => x.GetDnsSrvEntriesAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
