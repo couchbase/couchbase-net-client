@@ -111,6 +111,10 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
     private bool _started;
     private bool _disposed;
 
+    // 1 while the loop runs code, 0 while it waits for a timer, a wake-up or a fetch reply, or after it ended.
+    private int _loopRunning;
+    private long _loopWakeUps;
+
     // Only the loop reads and writes these.
     private long _lastPoll;
     private NullConfigRetryTracker _retries;
@@ -205,6 +209,8 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
 
         try
         {
+            // Set before the loop is queued, so the time until it runs counts as running.
+            MarkLoopRunning();
             _ = Task.Run(() => RunAsync(token));
         }
         finally
@@ -237,6 +243,26 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
     /// Whether a wake-up is set that the loop has not taken yet.
     /// </summary>
     internal bool HasPendingWakeUp => Volatile.Read(ref _wakeUp).Task.IsCompleted;
+
+    /// <summary>
+    /// Whether the loop runs code now. It is false while the loop waits for a timer, a wake-up or a fetch reply, and
+    /// after the loop ended. A test on a manual clock moves the clock only while every loop waits, so that a pass does
+    /// not end at a later clock time than the one at which it started.
+    /// </summary>
+    internal bool IsLoopRunning => Volatile.Read(ref _loopRunning) != 0;
+
+    /// <summary>
+    /// How many times the loop started to run code. It grows by one at the start and after each wait.
+    /// </summary>
+    internal long LoopWakeUps => Interlocked.Read(ref _loopWakeUps);
+
+    private void MarkLoopRunning()
+    {
+        Volatile.Write(ref _loopRunning, 1);
+        Interlocked.Increment(ref _loopWakeUps);
+    }
+
+    private void MarkLoopWaiting() => Volatile.Write(ref _loopRunning, 0);
 
     /// <summary>
     /// Whether <see cref="Start"/> started the loop.
@@ -361,6 +387,10 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
         {
             LogSwitchingToHttpStreaming(Redactor.SystemData(Name));
             StartHttpStreaming();
+        }
+        finally
+        {
+            MarkLoopWaiting();
         }
 
         LogLoopExited(Redactor.SystemData(Name));
@@ -513,7 +543,8 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
             {
                 var knownVersion = newest?.ConfigVersion ?? currentVersion;
                 LogFetching(Redactor.SystemData(Name), Redactor.SystemData(node.EndPoint), knownVersion);
-                config = await FetchFromNodeAsync(node, knownVersion, timeout, token).ConfigureAwait(false);
+                config = await WaitForFetchAsync(FetchFromNodeAsync(node, knownVersion, timeout, token))
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
@@ -676,10 +707,39 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
     {
         using var sleepSource = CancellationTokenSource.CreateLinkedTokenSource(token);
         var sleep = _timeProvider.Delay(duration < MaxSleep ? duration : MaxSleep, sleepSource.Token);
-        await Task.WhenAny(wakeUp, sleep).ConfigureAwait(false);
+        MarkLoopWaiting();
+        try
+        {
+            await Task.WhenAny(wakeUp, sleep).ConfigureAwait(false);
+        }
+        finally
+        {
+            MarkLoopRunning();
+        }
 
         // Drops the timer when a request ended the sleep.
         sleepSource.Cancel();
+    }
+
+    /// <summary>
+    /// Waits for a fetch that did not complete at once. The loop counts as waiting until the fetch completes.
+    /// </summary>
+    private async Task<TConfig?> WaitForFetchAsync(Task<TConfig?> fetch)
+    {
+        if (fetch.IsCompleted)
+        {
+            return await fetch.ConfigureAwait(false);
+        }
+
+        MarkLoopWaiting();
+        try
+        {
+            return await fetch.ConfigureAwait(false);
+        }
+        finally
+        {
+            MarkLoopRunning();
+        }
     }
 
     private Task RenewWakeUp()

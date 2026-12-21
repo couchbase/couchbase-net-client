@@ -588,9 +588,14 @@ namespace Couchbase.Test.Common.Configuration
         /// would let the next clock step time it out. A setup that waits on a hung or stalled host does not count, and
         /// each setup that begins or ends moves the fifth signal. A timeout on real time that has not fired yet is not work
         /// either, so the call can return before it.
+        /// A round is not quiet either while a config refresher loop runs code (see
+        /// <see cref="ConfigRefresher{TConfig}.IsLoopRunning"/>), and a sixth signal counts the times the loops woke up.
+        /// A loop counts as idle only while it waits for a timer, a wake-up or a fetch reply. So the clock does not move
+        /// while a refresher pass reads a fetched map or sets its next retry, and its retry delays start at the clock time
+        /// at which the pass began.
         /// The pipeline is idle once the signals stay the same for <see cref="QuietRounds"/> rounds and <see cref="MinQuietTime"/>
         /// of real time, so each call takes at least that long.
-        /// Code that runs between two signals shows nothing, for example a config refresher that woke up and has not sent its fetch yet.
+        /// Other code that runs between two signals shows nothing, for example a connection retry between a failed connect and its next sleep.
         /// The first run of such code in the process can take milliseconds, mostly to compile it. So a round in which the runtime
         /// compiled methods restarts the quiet count, for up to <see cref="CompileGrace"/> after the last signal change.
         /// Work that shows nothing for longer is missed.
@@ -627,7 +632,7 @@ namespace Couchbase.Test.Common.Configuration
                 var now = elapsed.Elapsed;
                 var signals = ReadSignals(clock);
                 var compiled = CompiledMethodCount();
-                if (signals != last || Server.IsNetworkBusy || Setups.AnyRunning)
+                if (signals != last || Server.IsNetworkBusy || Setups.AnyRunning || AnyRefresherRunning())
                 {
                     last = signals;
                     lastSignalChange = now;
@@ -853,20 +858,32 @@ namespace Couchbase.Test.Common.Configuration
             }
         }
 
-        private (long Dispatched, long Requests, long TimersCreated, int PendingTimers, long Network) ReadSignals(SteppableClock clock) =>
-            (_sink.DispatchedCount, Server.RequestCount, clock.TimersCreated, clock.PendingTimers.Count, Server.NetworkActivity);
+        private (long Dispatched, long Requests, long TimersCreated, int PendingTimers, long Network, long RefresherWakeUps)
+            ReadSignals(SteppableClock clock) =>
+            (_sink.DispatchedCount, Server.RequestCount, clock.TimersCreated, clock.PendingTimers.Count, Server.NetworkActivity,
+                RefresherWakeUps());
+
+        // The cluster refresher and the refresher of each bucket the harness opened.
+        private IEnumerable<BucketConfigRefresher?> BucketRefreshers() => _buckets.Values.Select(b => b.Refresher);
+
+        private bool AnyRefresherRunning() =>
+            Context.GlobalConfigRefresher.IsLoopRunning || BucketRefreshers().Any(r => r?.IsLoopRunning == true);
+
+        private long RefresherWakeUps() =>
+            Context.GlobalConfigRefresher.LoopWakeUps + BucketRefreshers().Sum(r => r?.LoopWakeUps ?? 0);
 
         private TimeoutException NotSettled(string reason, SteppableClock clock)
         {
             var now = clock.GetUtcNow();
             var pending = string.Join(", ", clock.PendingTimers.Select(t => $"due in {(t.DueTime - now).TotalMilliseconds} ms"));
-            var (dispatched, requests, timersCreated, _, _) = ReadSignals(clock);
+            var (dispatched, requests, timersCreated, _, _, _) = ReadSignals(clock);
             var network = Server.HasNetwork
                 ? $" Busy connections [{Server.BusyStreams()}]. Running setups [{string.Join(", ", Setups.Running())}]."
                 : "";
             return new TimeoutException(
                 $"{reason} in {SettleLimit.TotalSeconds} s of real time. Configs dispatched {dispatched} [{_sink.Dispatched()}], " +
-                $"requests answered {requests}, timers created {timersCreated}, pending timers [{pending}].{network}");
+                $"requests answered {requests}, timers created {timersCreated}, pending timers [{pending}].{network}" +
+                (AnyRefresherRunning() ? " A config refresher loop is still running." : ""));
         }
 
         // The count covers the whole process, so other tests that compile code delay the quiet rounds too.
