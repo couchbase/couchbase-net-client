@@ -70,6 +70,28 @@ namespace Couchbase.UnitTests.Core
             ["NotKvNode"] = a => typeof(NodeAdapter).GetProperty(nameof(NodeAdapter.IsKvNode))!.SetValue(a, false),
         };
 
+        // Ports that no service URI or KV end point of a node reads, so a change of one needs no rebuild.
+        private static readonly HashSet<string> NotNodeAddresses = new()
+        {
+            nameof(NodeAdapter.Moxi), nameof(NodeAdapter.Projector), nameof(NodeAdapter.IndexAdmin),
+            nameof(NodeAdapter.IndexScan), nameof(NodeAdapter.IndexHttp), nameof(NodeAdapter.IndexStreamInit),
+            nameof(NodeAdapter.IndexStreamCatchup), nameof(NodeAdapter.IndexStreamMaint),
+        };
+
+        [Fact]
+        public void EveryPortOfTheAdapter_IsCheckedOrKnownToBeUnused()
+        {
+            // A port added to NodeAdapter must get a change above, which fails until ClusterNode.HasNewAddresses
+            // compares it, or must be listed as not an address of the node.
+            var missing = typeof(NodeAdapter).GetProperties()
+                .Where(static p => p.PropertyType == typeof(int) && p.CanWrite)
+                .Select(static p => p.Name)
+                .Where(static p => !AdapterChanges.ContainsKey(p) && !NotNodeAddresses.Contains(p))
+                .ToList();
+
+            Assert.True(missing.Count == 0, $"Ports that no test checks: {string.Join(", ", missing)}.");
+        }
+
         [Theory]
         [MemberData(nameof(Changes))]
         public void SetAdapter_OneInputChanges_NodeMatchesANewNodeWithThatAdapter(string change, bool tls)
