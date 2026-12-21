@@ -533,6 +533,140 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     }
 
     [Fact]
+    public async Task Push_WhenALaggingNodeIsFollowedByASilentNode_PublishesTheNewerConfigAtOnce()
+    {
+        // The bucket is at rev 2 and a node pushes rev 4. The first node asked lags and returns rev 3. The second node
+        // asked does not answer until the test lets it.
+        var clock = new SteppableClock();
+        var published = new System.Collections.Concurrent.ConcurrentQueue<ConfigVersion>();
+        var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: bc => published.Enqueue(bc!.ConfigVersion));
+        using var context = bucket.Context;
+        var calls = 0;
+        var secondAsked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var silent = new TaskCompletionSource<BucketConfig?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<BucketConfig?> Answer()
+        {
+            if (Interlocked.Increment(ref calls) == 1) return Task.FromResult<BucketConfig?>(Version(3));
+            secondAsked.TrySetResult(true);
+            return silent.Task;
+        }
+
+        foreach (var host in new[] { "node-0", "node-1" })
+        {
+            AddNode(bucket, host, push: true)
+                .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Returns((ConfigVersion? _, TimeSpan? _, CancellationToken _) => Answer());
+        }
+
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 4));
+        await secondAsked.Task.WaitAsync(Deadline);
+        Assert.Equal([new ConfigVersion(1, 3)], published.ToArray());
+
+        silent.SetResult(Version(4));
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+        Assert.Equal([new ConfigVersion(1, 3), new ConfigVersion(1, 4)], published.ToArray());
+    }
+
+    [Fact]
+    public async Task Push_WhenALaggingNodeIsFollowedByTheNodeWithThePushedVersion_PublishesEachOnce()
+    {
+        // The bucket is at rev 2 and a node pushes rev 4. The first node asked lags and returns rev 3, and the second
+        // node asked returns rev 4. The second node is asked for a config newer than rev 3.
+        var clock = new SteppableClock();
+        var published = new System.Collections.Concurrent.ConcurrentQueue<ConfigVersion>();
+        var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: bc => published.Enqueue(bc!.ConfigVersion));
+        using var context = bucket.Context;
+        var calls = 0;
+        var knownVersions = new System.Collections.Concurrent.ConcurrentQueue<ConfigVersion?>();
+        foreach (var host in new[] { "node-0", "node-1" })
+        {
+            AddNode(bucket, host, push: true)
+                .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Returns((ConfigVersion? known, TimeSpan? _, CancellationToken _) =>
+                {
+                    knownVersions.Enqueue(known);
+                    return Task.FromResult<BucketConfig?>(Interlocked.Increment(ref calls) == 1 ? Version(3) : Version(4));
+                });
+        }
+
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 4));
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        Assert.Equal([new ConfigVersion(1, 3), new ConfigVersion(1, 4)], published.ToArray());
+        Assert.Equal([new ConfigVersion(1, 2), new ConfigVersion(1, 3)], knownVersions.ToArray());
+    }
+
+    [Fact]
+    public async Task Push_WhenEveryNodeReturnsTheSameOlderVersion_PublishesItOncePerPass()
+    {
+        // The bucket is at rev 2 and a node pushes rev 4. Both nodes lag and return rev 3.
+        var clock = new SteppableClock();
+        var published = new System.Collections.Concurrent.ConcurrentQueue<ConfigVersion>();
+        var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: bc => published.Enqueue(bc!.ConfigVersion));
+        using var context = bucket.Context;
+        foreach (var host in new[] { "node-0", "node-1" })
+        {
+            AddNode(bucket, host, push: true)
+                .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Version(3));
+        }
+
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+
+        refresher.RequestRefresh(new ConfigVersion(1, 4));
+        await clock.WaitForSleepAsync(ConfigRefresher.InitialNullConfigRetryDelay).WaitAsync(Deadline);
+
+        Assert.Equal([new ConfigVersion(1, 3)], published.ToArray());
+    }
+
+    [Fact]
+    public async Task Push_WhenTheNextNodeDiedDuringThePass_IsNotAsked()
+    {
+        // The bucket is at rev 2 and a node pushes rev 4. The first node asked returns rev 3. Every node is dead after
+        // that answer, as when the published rev 3 removed the node that is next in the list.
+        var clock = new SteppableClock();
+        var dnsLookups = new AsyncCounter();
+        var streaming = new AsyncCounter();
+        var published = new System.Collections.Concurrent.ConcurrentQueue<ConfigVersion>();
+        var bucket = CreateBucketMock(initialConfig: Version(2), onPublish: bc => published.Enqueue(bc!.ConfigVersion),
+            onStartHttpStreaming: _ => streaming.Increment(), configure: options => UseDnsSrv(options, dnsLookups, clock));
+        using var context = bucket.Context;
+        var calls = 0;
+        foreach (var host in new[] { "node-0", "node-1" })
+        {
+            var node = AddNode(bucket, host, push: true);
+            node.SetupGet(x => x.IsDead).Returns(() => Volatile.Read(ref calls) > 0);
+            node.Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Returns((ConfigVersion? _, TimeSpan? _, CancellationToken _) =>
+                {
+                    Interlocked.Increment(ref calls);
+                    return Task.FromResult<BucketConfig?>(Version(3));
+                });
+        }
+
+        using var refresher = CreateRefresher(bucket, clock);
+        refresher.Start();
+
+        refresher.RequestRefresh(new ConfigVersion(1, 4));
+
+        // The pass ends with the pushed version not found, and the loop waits to ask for it again.
+        await clock.WaitForSleepAsync(ConfigRefresher.InitialNullConfigRetryDelay).WaitAsync(Deadline);
+        Assert.Equal([new ConfigVersion(1, 3)], published.ToArray());
+        Assert.Equal(1, calls);
+        Assert.Equal(0, streaming.Count);
+        Assert.Equal(0, dnsLookups.Count);
+    }
+
+    [Fact]
     public async Task Poll_WithPushNegotiated_RunsWhenDueAndNotBefore()
     {
         // Every node negotiated brief push, and the bucket still polls them.

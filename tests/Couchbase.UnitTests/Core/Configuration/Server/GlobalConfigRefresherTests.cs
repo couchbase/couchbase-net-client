@@ -493,6 +493,47 @@ public class GlobalConfigRefresherTests(ITestOutputHelper outputHelper)
         Assert.Equal(2, fetches.Count);
     }
 
+    [Fact]
+    public async Task Push_WhenALaggingNodeIsFollowedByASilentNode_PublishesTheNewerConfigAtOnce()
+    {
+        // The client is at rev 2 and a node pushes rev 4. The first node asked lags and returns rev 3. The second node
+        // asked does not answer until the test lets it.
+        var clock = new SteppableClock();
+        using var context = CreateContext(out var configHandler, options => options.EnableConfigPolling = false);
+        context.Topology.GlobalConfig = Version(2);
+        var published = new System.Collections.Concurrent.ConcurrentQueue<ConfigVersion>();
+        configHandler.Setup(x => x.PublishClusterConfig(It.IsAny<ClusterConfig>()))
+            .Callback((ClusterConfig config) => published.Enqueue(config.ConfigVersion));
+        var calls = 0;
+        var secondAsked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var silent = new TaskCompletionSource<ClusterConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ClusterConfig> Answer()
+        {
+            if (Interlocked.Increment(ref calls) == 1) return Task.FromResult(Version(3));
+            secondAsked.TrySetResult(true);
+            return silent.Task;
+        }
+
+        foreach (var host in new[] { "host1", "host2" })
+        {
+            AddNode(context, host, owner: null)
+                .Setup(x => x.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+                .Returns((ConfigVersion? _, TimeSpan? _, CancellationToken _) => Answer());
+        }
+
+        using var refresher = CreateRefresher(context, configHandler, clock);
+        refresher.Start();
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 4));
+        await secondAsked.Task.WaitAsync(Deadline);
+        Assert.Equal([new ConfigVersion(1, 3)], published.ToArray());
+
+        silent.SetResult(Version(4));
+        await clock.WaitForSleepAsync(ConfigRefresher.MaxSleep).WaitAsync(Deadline);
+        Assert.Equal([new ConfigVersion(1, 3), new ConfigVersion(1, 4)], published.ToArray());
+    }
+
     /// <summary>
     /// Pushes one version from 8 callers at once, as when several connections deliver the same push.
     /// </summary>
