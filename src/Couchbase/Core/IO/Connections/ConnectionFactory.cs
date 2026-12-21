@@ -61,11 +61,6 @@ namespace Couchbase.Core.IO.Connections
                 connectAttempt.Stage = KvConnectStage.Tcp;
             }
 
-            if (_clusterOptions.IsCapella && !_clusterOptions.EffectiveEnableTls)
-            {
-                _multiplexLogger.LogWarning("TLS is required when connecting to Couchbase Capella. Please enable TLS by prefixing the connection string with \"couchbases://\" (note the final 's').");
-            }
-
             var endPoint = await _ipEndPointService.GetIpEndPointAsync(hostEndpoint.Host, hostEndpoint.Port, cancellationToken)
                 .ConfigureAwait(false);
             if (endPoint is null)

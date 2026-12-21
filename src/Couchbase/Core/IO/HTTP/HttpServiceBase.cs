@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Net;
 using System.Net.Http;
 using Couchbase.Core.IO.Operations;
@@ -32,6 +33,12 @@ namespace Couchbase.Core.IO.HTTP
         protected ICouchbaseHttpClientFactory HttpClientFactory { get; set; }
 
         /// <summary>
+        /// Counts the errors that arrive while the application reads the rows. Null when the periodic stats are
+        /// disabled, so that a result does not wrap its rows for nothing.
+        /// </summary>
+        protected ICouchbaseHttpClientFactory? RowErrorStats => HttpClientFactory.CountsErrors ? HttpClientFactory : null;
+
+        /// <summary>
         /// Gets or sets the last activity.
         /// </summary>
         public DateTime? LastActivity { get; private set; }
@@ -52,6 +59,11 @@ namespace Couchbase.Core.IO.HTTP
         }
 
         /// <summary>
+        /// The service this client sends to, under which the periodic stats count its requests (RFC 0087).
+        /// </summary>
+        protected abstract StatsService StatsService { get; }
+
+        /// <summary>
         /// Creates a one-time use <see cref="HttpClient"/>.
         /// </summary>
         /// <param name="timeout">Optional timeout override.</param>
@@ -60,7 +72,7 @@ namespace Couchbase.Core.IO.HTTP
         /// </remarks>
         protected HttpClient CreateHttpClient(TimeSpan? timeout = null)
         {
-            var httpClient = HttpClientFactory.Create();
+            var httpClient = HttpClientFactory.Create(StatsService);
 
             // set custom header for client / connection ID
             httpClient.DefaultRequestHeaders.Add(ConnectionIdHeaderName, HttpClientFactory.InstanceId.FormatConnectionId(ConnectionId));

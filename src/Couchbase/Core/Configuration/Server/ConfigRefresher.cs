@@ -7,17 +7,16 @@ using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
+using static Couchbase.Core.Configuration.Server.ConfigRefresher;
 
 #nullable enable
 
 namespace Couchbase.Core.Configuration.Server;
 
 /// <summary>
-/// Keeps one config up to date over KV. One background loop fetches the config from a random KV node when a poll is
-/// due, and at once when the server pushes a newer version. Each fetch sends the version the client has, so a node
-/// returns a config only when it has a newer one.
+/// The constants, helpers and types of <see cref="ConfigRefresher{TConfig}"/> that do not depend on the kind of config.
 /// </summary>
-internal abstract partial class ConfigRefresher : IDisposable
+internal static class ConfigRefresher
 {
     // A node can be pushed a config version before the node asked for the config has it, and the server
     // then answers that it has nothing newer. The same version is not pushed again, so the loop asks again.
@@ -28,11 +27,70 @@ internal abstract partial class ConfigRefresher : IDisposable
     internal static readonly TimeSpan MinFetchTimeout = TimeSpan.FromSeconds(1);
     internal static readonly TimeSpan MaxFetchTimeout = TimeSpan.FromSeconds(5);
 
-    // Stands for no due time.
-    private static readonly TimeSpan Never = TimeSpan.MaxValue;
-
     // Delay rejects a longer sleep on .NET Framework. A loop with nothing due wakes up and sleeps again.
     internal static readonly TimeSpan MaxSleep = TimeSpan.FromMilliseconds(int.MaxValue);
+
+    /// <summary>
+    /// The timeout of a config fetch. It is the poll interval, kept between 1 and 5 seconds.
+    /// </summary>
+    internal static TimeSpan GetFetchTimeout(TimeSpan pollInterval) =>
+        pollInterval < MinFetchTimeout ? MinFetchTimeout
+        : pollInterval > MaxFetchTimeout ? MaxFetchTimeout
+        : pollInterval;
+
+    internal static TimeSpan GetNullConfigRetryDelay(int retry)
+    {
+        // Doubles from the initial delay up to the maximum. The shift is capped to avoid overflow.
+        var ticks = InitialNullConfigRetryDelay.Ticks << Math.Min(retry, 20);
+        return TimeSpan.FromTicks(Math.Min(ticks, MaxNullConfigRetryDelay.Ticks));
+    }
+
+    /// <summary>
+    /// Counts the retries for one pushed version against one effective version. The count starts again when
+    /// either version changes, because a config published by another handler moves the effective version,
+    /// and the next attempt is then a new question for the server.
+    /// </summary>
+    internal struct NullConfigRetryTracker
+    {
+        private ConfigVersion _pushedVersion;
+        private ConfigVersion? _effectiveVersion;
+
+        public int Retries { get; private set; }
+
+        public void Reset() => Retries = 0;
+
+        public bool TryNextRetry(ConfigVersion pushedVersion, ConfigVersion? effectiveVersion, out TimeSpan delay)
+        {
+            if (!pushedVersion.Equals(_pushedVersion) || !Nullable.Equals(effectiveVersion, _effectiveVersion))
+            {
+                _pushedVersion = pushedVersion;
+                _effectiveVersion = effectiveVersion;
+                Retries = 0;
+            }
+
+            if (Retries >= MaxNullConfigRetries)
+            {
+                delay = TimeSpan.Zero;
+                return false;
+            }
+
+            delay = GetNullConfigRetryDelay(Retries);
+            Retries++;
+            return true;
+        }
+    }
+}
+
+/// <summary>
+/// Keeps one config up to date over KV. One background loop fetches the config from a random KV node when a poll is
+/// due, and at once when the server pushes a newer version. Each fetch sends the version the client has, so a node
+/// returns a config only when it has a newer one.
+/// </summary>
+/// <typeparam name="TConfig">The kind of config that this refresher fetches and publishes.</typeparam>
+internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TConfig : ConfigBase
+{
+    // Stands for no due time.
+    private static readonly TimeSpan Never = TimeSpan.MaxValue;
 
     private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
@@ -104,9 +162,16 @@ internal abstract partial class ConfigRefresher : IDisposable
     protected virtual bool PollsWithPollingOff => false;
 
     /// <summary>
-    /// Sends a fetched config that is newer than <see cref="CurrentVersion"/> to the subscribers.
+    /// Fetches the config from <paramref name="node"/>.
     /// </summary>
-    protected virtual void Publish(BucketConfig config) => ConfigHandler.Publish(config);
+    /// <returns>The config, or null when the node has nothing newer than <paramref name="knownVersion"/>.</returns>
+    protected abstract Task<TConfig?> FetchFromNodeAsync(IClusterNode node, ConfigVersion? knownVersion, TimeSpan timeout,
+        CancellationToken token);
+
+    /// <summary>
+    /// Sends a fetched config that is newer than <see cref="CurrentVersion"/> to the config handler entry of its kind.
+    /// </summary>
+    protected abstract void Publish(TConfig config);
 
     /// <summary>
     /// Gets the config over HTTP streaming from now on, because KV does not serve it.
@@ -117,14 +182,6 @@ internal abstract partial class ConfigRefresher : IDisposable
     /// Tells the context that every node failed to return the config.
     /// </summary>
     protected virtual void SignalRefreshFailed() => Context.SignalConfigRefreshFailed();
-
-    /// <summary>
-    /// The timeout of a config fetch. It is the poll interval, kept between 1 and 5 seconds.
-    /// </summary>
-    internal static TimeSpan GetFetchTimeout(TimeSpan pollInterval) =>
-        pollInterval < MinFetchTimeout ? MinFetchTimeout
-        : pollInterval > MaxFetchTimeout ? MaxFetchTimeout
-        : pollInterval;
 
     /// <summary>
     /// Starts the loop. The first poll is due one poll interval later.
@@ -310,7 +367,8 @@ internal abstract partial class ConfigRefresher : IDisposable
     }
 
     /// <summary>
-    /// Sleeps until the next fetch is due or a request comes, or runs one fetch pass.
+    /// Sleeps until the next fetch is due or a request comes, or runs one fetch pass. The pass publishes each newer
+    /// config it fetches, and then this method tracks the pushed version.
     /// </summary>
     private async Task RunOnceAsync(Task wakeUp, CancellationToken token)
     {
@@ -408,17 +466,10 @@ internal abstract partial class ConfigRefresher : IDisposable
             TrackPushedVersion(latestPushed!, currentVersion, config);
         }
 
-        if (config is null)
-        {
-            return;
-        }
-
-        if (currentVersion is null || config.ConfigVersion > currentVersion)
-        {
-            LogConfigPublished(Redactor.SystemData(Name), config.ConfigVersion, currentVersion);
-            Publish(config);
-        }
-        else if (pendingVersion is { } pushed && config.ConfigVersion < pushed)
+        // The pass has published the config if it is newer than the current one, which leaves only an older config to
+        // report.
+        if (config is not null && currentVersion is not null && config.ConfigVersion <= currentVersion
+            && pendingVersion is { } pushed && config.ConfigVersion < pushed)
         {
             LogFetchedConfigOlder(Redactor.SystemData(Name), config.ConfigVersion, pushed);
         }
@@ -426,7 +477,9 @@ internal abstract partial class ConfigRefresher : IDisposable
 
     /// <summary>
     /// Asks the nodes in turn until one answers. While a pushed version is pending, the pass goes on until a node
-    /// returns that version, because the node that pushed it can be ahead of the others.
+    /// returns that version, because the node that pushed it can be ahead of the others. Each fetched config that is
+    /// newer than <paramref name="currentVersion"/> and than the configs fetched before it in this pass is published at
+    /// once. Each next node is asked for a config newer than the newest one fetched so far.
     /// </summary>
     /// <remarks>
     /// Each of <paramref name="failedFirstConnects"/> is a node not asked whose first connect failed, and it counts as
@@ -436,33 +489,31 @@ internal abstract partial class ConfigRefresher : IDisposable
     /// and each answered KeyNotFound.
     /// </remarks>
     /// <returns>Whether a node answered, and the newest config the nodes returned.</returns>
-    private async Task<(bool Answered, BucketConfig? Config)> FetchAsync(List<IClusterNode> nodes,
+    private async Task<(bool Answered, TConfig? Config)> FetchAsync(List<IClusterNode> nodes,
         int failedFirstConnects, int firstAttempts, ConfigVersion? currentVersion, ConfigVersion? pendingVersion,
         CancellationToken token)
     {
         var timeout = GetFetchTimeout(Context.ClusterOptions.ConfigPollInterval);
-        BucketConfig? newest = null;
+        TConfig? newest = null;
         var behind = 0;
         var failed = 0;
         var keyNotFound = 0;
         foreach (var node in nodes)
         {
+            // A config published earlier in this pass can remove a node that is later in the list. A dead node is not
+            // asked and counts as a failed fetch.
+            if (node.IsDead)
+            {
+                failed++;
+                continue;
+            }
+
+            TConfig? config;
             try
             {
                 var knownVersion = newest?.ConfigVersion ?? currentVersion;
                 LogFetching(Redactor.SystemData(Name), Redactor.SystemData(node.EndPoint), knownVersion);
-                var config = await node.GetClusterMap(knownVersion, timeout, token).ConfigureAwait(false);
-                if (config is not null && (newest is null || config.ConfigVersion > newest.ConfigVersion))
-                {
-                    newest = config;
-                }
-
-                if (pendingVersion is null || newest?.ConfigVersion >= pendingVersion)
-                {
-                    return (true, newest);
-                }
-
-                behind++;
+                config = await FetchFromNodeAsync(node, knownVersion, timeout, token).ConfigureAwait(false);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
@@ -478,7 +529,28 @@ internal abstract partial class ConfigRefresher : IDisposable
                 // A failed node does not end the pass, so the next node can still answer.
                 failed++;
                 LogConfigFetchFailed(ex, Redactor.SystemData(Name), Redactor.SystemData(node.EndPoint));
+                continue;
             }
+
+            if (config is not null && (newest is null || config.ConfigVersion > newest.ConfigVersion))
+            {
+                newest = config;
+
+                // A lagging node can return a config between the current and the pushed version. It is published
+                // at once, as the next node can take up to the fetch timeout to answer.
+                if (currentVersion is null || config.ConfigVersion > currentVersion)
+                {
+                    LogConfigPublished(Redactor.SystemData(Name), config.ConfigVersion, currentVersion);
+                    Publish(config);
+                }
+            }
+
+            if (pendingVersion is null || newest?.ConfigVersion >= pendingVersion)
+            {
+                return (true, newest);
+            }
+
+            behind++;
         }
 
         if (failed + failedFirstConnects > 0 && failed == nodes.Count)
@@ -506,7 +578,7 @@ internal abstract partial class ConfigRefresher : IDisposable
     /// After a pass for a pushed version, marks the version done, sets when to ask again, or forgets the version after
     /// the last retry.
     /// </summary>
-    private void TrackPushedVersion(PushedVersion pushed, ConfigVersion? currentVersion, BucketConfig? fetched)
+    private void TrackPushedVersion(PushedVersion pushed, ConfigVersion? currentVersion, TConfig? fetched)
     {
         var pending = pushed.Version;
         if (fetched?.ConfigVersion >= pending)
@@ -627,48 +699,6 @@ internal abstract partial class ConfigRefresher : IDisposable
         public ConfigVersion Version { get; } = version;
     }
 
-    /// <summary>
-    /// Counts the retries for one pushed version against one effective version. The count starts again when
-    /// either version changes, because a config published by another handler moves the effective version,
-    /// and the next attempt is then a new question for the server.
-    /// </summary>
-    internal struct NullConfigRetryTracker
-    {
-        private ConfigVersion _pushedVersion;
-        private ConfigVersion? _effectiveVersion;
-
-        public int Retries { get; private set; }
-
-        public void Reset() => Retries = 0;
-
-        public bool TryNextRetry(ConfigVersion pushedVersion, ConfigVersion? effectiveVersion, out TimeSpan delay)
-        {
-            if (!pushedVersion.Equals(_pushedVersion) || !Nullable.Equals(effectiveVersion, _effectiveVersion))
-            {
-                _pushedVersion = pushedVersion;
-                _effectiveVersion = effectiveVersion;
-                Retries = 0;
-            }
-
-            if (Retries >= MaxNullConfigRetries)
-            {
-                delay = TimeSpan.Zero;
-                return false;
-            }
-
-            delay = GetNullConfigRetryDelay(Retries);
-            Retries++;
-            return true;
-        }
-    }
-
-    internal static TimeSpan GetNullConfigRetryDelay(int retry)
-    {
-        // Doubles from the initial delay up to the maximum. The shift is capped to avoid overflow.
-        var ticks = InitialNullConfigRetryDelay.Ticks << Math.Min(retry, 20);
-        return TimeSpan.FromTicks(Math.Min(ticks, MaxNullConfigRetryDelay.Ticks));
-    }
-
     [LoggerMessage(0, LogLevel.Debug, "New config {fetchedVersion} for {name}, the client had {currentVersion}")]
     private partial void LogConfigPublished(Redacted<string> name, ConfigVersion fetchedVersion, ConfigVersion? currentVersion);
 
@@ -699,7 +729,7 @@ internal abstract partial class ConfigRefresher : IDisposable
     [LoggerMessage(8, LogLevel.Debug, "The config refresher of {name} stopped")]
     private partial void LogLoopExited(Redacted<string> name);
 
-    [LoggerMessage(9, LogLevel.Warning, "Server returned an older config than was pushed for {name}, fetched {fetchedVersion}, pushed {pushedVersion}")]
+    [LoggerMessage(9, LogLevel.Debug, "Server returned an older config than was pushed for {name}, fetched {fetchedVersion}, pushed {pushedVersion}")]
     private partial void LogFetchedConfigOlder(Redacted<string> name, ConfigVersion fetchedVersion, ConfigVersion pushedVersion);
 
     [LoggerMessage(10, LogLevel.Warning, "No live KV node to fetch the config of {name} from")]

@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -7,6 +8,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.View;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.HTTP;
@@ -37,14 +39,25 @@ namespace Couchbase.Diagnostics
             ServiceType.Analytics
         };
 
-        internal static async Task<IPingReport> CreatePingReportAsync(ClusterContext context, BucketConfig? config, PingOptions options)
+        /// <param name="context">The cluster context.</param>
+        /// <param name="config">The config of the bucket or of the cluster, for the revision.</param>
+        /// <param name="bucketName">The name of the bucket, or null for the cluster.</param>
+        /// <param name="options">The ping options.</param>
+        internal static async Task<IPingReport> CreatePingReportAsync(ClusterContext context, ConfigBase? config,
+            string? bucketName, PingOptions options)
         {
-            var bucketNodes = context.GetNodes(config?.Name ?? BucketConfig.GlobalBucketName);
+            var bucketNodes = context.GetNodes(NodesName(config, bucketName));
             var endpoints =
                 await GetEndpointDiagnosticsAsync(context, bucketNodes, context.Nodes, true, options.ServiceTypesValue,
                    options.Token).ConfigureAwait(false);
             return new PingReport(options.ReportIdValue ?? Guid.NewGuid().ToString(), config?.Rev ?? 0, endpoints);
         }
+
+        /// <summary>
+        /// The name to read the KV nodes of. A bucket with no config yet reads every node of the client.
+        /// </summary>
+        internal static string? NodesName(ConfigBase? config, string? bucketName) =>
+            config is null ? null : bucketName;
 
         internal static async Task<IDiagnosticsReport> CreateDiagnosticsReportAsync(ClusterContext context, string reportId)
         {
@@ -114,6 +127,12 @@ namespace Couchbase.Diagnostics
                                 {
                                     //Ignore as the ping is on a timer is a race condition when the connection is closed
                                 }
+                                catch (Exception e)
+                                {
+                                    // The ping does not go through the RetryOrchestrator, which counts the other errors.
+                                    context.PeriodicStats?.RecordError(StatsService.Kv, RequestErrors.TypeOf(e, token, readOnly: true));
+                                    throw;
+                                }
                                 finally
                                 {
                                     op.StopRecording();
@@ -138,7 +157,8 @@ namespace Couchbase.Diagnostics
                         {
                             pingTasks.Add(RecordLatencyAsync(endPointDiagnostics,
 #pragma warning disable CS0618 // Type or member is obsolete
-                                () => bucket.ViewQueryAsync<object, object>("p", "p"), token));
+                                () => bucket.ViewQueryAsync<object, object>("p", "p",
+                                    new ViewOptions { ExpectedErrorValue = typeof(ViewNotFoundException) }), token));
 #pragma warning restore CS0618 // Type or member is obsolete
                         }
 
@@ -258,7 +278,8 @@ namespace Couchbase.Diagnostics
                     $"{nameof(httpClientFactory)} should not be null when {nameof(ping)} is true.");
 
                 pingTasks.Add(RecordLatencyAsync(endPointDiagnostics,
-                    () => PingHttpServiceAsync(httpClientFactory!, pingUri, serviceTimeout, token), token));
+                    () => PingHttpServiceAsync(httpClientFactory!, pingUri, serviceTimeout, token, StatsServiceOf(serviceType)),
+                    token));
             }
 
             serviceEndpoints.Add(endPointDiagnostics);
@@ -278,6 +299,18 @@ namespace Couchbase.Diagnostics
         /// <summary>
         /// The node's own service URI with the health endpoint path.
         /// </summary>
+        // RFC 0087: pings count in the periodic stats, under the service pinged.
+        internal static StatsService? StatsServiceOf(ServiceType serviceType) => serviceType switch
+        {
+            ServiceType.Query => StatsService.Query,
+            ServiceType.Analytics => StatsService.Analytics,
+            ServiceType.Search => StatsService.Search,
+            ServiceType.Views => StatsService.Views,
+            ServiceType.Management => StatsService.Management,
+            ServiceType.Eventing => StatsService.Eventing,
+            _ => null,
+        };
+
         internal static Uri? BuildPingUri(Uri? serviceUri, string pingPath) =>
             serviceUri is null
                 ? null
@@ -290,15 +323,23 @@ namespace Couchbase.Diagnostics
         /// The service timeout applies even when the caller supplies a token, one hung node must not stall the whole pass.
         /// </remarks>
         internal static async Task PingHttpServiceAsync(ICouchbaseHttpClientFactory httpClientFactory, Uri pingUri,
-            TimeSpan serviceTimeout, CancellationToken token)
+            TimeSpan serviceTimeout, CancellationToken token, StatsService? service = null)
         {
             using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeoutSource.CancelAfter(serviceTimeout);
 
-            using var httpClient = httpClientFactory.Create();
+            using var httpClient = service is { } counted ? httpClientFactory.Create(counted) : httpClientFactory.Create();
             httpClient.Timeout = Timeout.InfiniteTimeSpan;
-            using var response = await httpClient.GetAsync(pingUri, timeoutSource.Token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            try
+            {
+                using var response = await httpClient.GetAsync(pingUri, timeoutSource.Token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+            }
+            catch (Exception e) when (service is not null)
+            {
+                httpClientFactory.RecordError(service.Value, e, token, readOnly: true);
+                throw;
+            }
         }
 
         internal static EndpointDiagnostics CreateEndpointHealth(string? bucketName, DateTime createdAt, IConnection connection, bool ping)

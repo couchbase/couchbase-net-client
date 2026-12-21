@@ -340,17 +340,18 @@ public class BucketConfigExtensionTests
     [Fact]
     public void Test_GlobalConfig_With_No_Nodes()
     {
-       var bucketConfig = ResourceHelper.ReadResource("config-global-no-nodes.json", InternalSerializationContext.Default.BucketConfig);
-       var nodeAdapters = bucketConfig.GetNodes();
+       var clusterConfig = ResourceHelper.ReadResource("config-global-no-nodes.json", InternalSerializationContext.Default.ClusterConfig);
+       var nodeAdapters = clusterConfig.GetNodes();
     }
 
     // Host 1 runs KV but the nodes list does not hold it yet, as when it joins in a rebalance.
     [Theory]
-    [InlineData(BucketConfig.GlobalBucketName)]
-    [InlineData("default")]
-    public void GetClusterNodes_ListsEveryNodesExtEntryWithItsOwnServices(string name)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetClusterNodes_ListsEveryNodesExtEntryWithItsOwnServices(bool clusterConfig)
     {
-        var config = JoiningKvNodeConfig(name, nodesList: ["10.0.0.1"]);
+        var bucketConfig = JoiningKvNodeConfig("default", nodesList: ["10.0.0.1"]);
+        ConfigBase config = clusterConfig ? AsClusterConfig(bucketConfig) : bucketConfig;
 
         var clusterNodes = config.GetClusterNodes();
 
@@ -1190,7 +1191,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 15, queryPort: 8093);
         await bucket.ConfigUpdatedAsync(incoming).WaitAsync(Deadline);
@@ -1205,7 +1206,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 15, queryPort: 8093);
         incoming.IgnoreRev = true;
@@ -1221,7 +1222,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 21, queryPort: 8093);
         await bucket.ConfigUpdatedAsync(incoming).WaitAsync(Deadline);
@@ -1238,7 +1239,7 @@ public class BucketConfigExtensionTests
     {
         var bucket = CreateBucket(QueryConfig(rev: 10, queryPort: 8093));
         var clusterNodeA = ClusterNodeAt(bucket, NodeA);
-        await bucket.Context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 20, queryPort: 9093)).WaitAsync(Deadline);
 
         var incoming = QueryConfig(rev: 20, queryPort: 8093);
         await bucket.ConfigUpdatedAsync(incoming).WaitAsync(Deadline);
@@ -1275,7 +1276,7 @@ public class BucketConfigExtensionTests
 
         var clusterConfig = ClusterQueryConfig(rev: 20, queryPort: 9093);
         clusterConfig.NodesExt.Add(new NodesExt { Hostname = "nodeC", Services = new Services { N1Ql = 8093 } });
-        await bucket.Context.ConfigUpdatedAsync(clusterConfig).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(clusterConfig).WaitAsync(Deadline);
         await bucketUpdate.WaitAsync(Deadline);
 
         Assert.Equal(new ConfigVersion(0, 20), nodeAViewBefore);
@@ -1292,7 +1293,7 @@ public class BucketConfigExtensionTests
         var nodeFactory = new Mock<IClusterNodeFactory>(MockBehavior.Strict);
         var bucket = CreateBucket(CreateConfig(rev: 1, activeNode: 0), nodeFactory: nodeFactory);
         SetupCreateNode(nodeFactory, bucket.Context, NodeC);
-        await bucket.Context.ConfigUpdatedAsync(AsClusterConfig(CreateConfigWithNodeC(rev: 2))).WaitAsync(Deadline);
+        await bucket.Context.ClusterConfigUpdatedAsync(AsClusterConfig(CreateConfigWithNodeC(rev: 2))).WaitAsync(Deadline);
         var clusterNodeC = Assert.Single(bucket.Context.Nodes, node => node.EndPoint.Equals(NodeC));
 
         var incoming = CreateConfigWithNodeC(rev: 3);
@@ -1438,23 +1439,23 @@ public class BucketConfigExtensionTests
 
     // A recreated cluster behind the same host names starts again at low revisions.
     [Fact]
-    public async Task ConfigUpdatedAsync_ClusterConfigAfterRebootstrap_ReplacesViewOfOldCluster()
+    public async Task ClusterConfigUpdatedAsync_AfterRebootstrap_ReplacesViewOfOldCluster()
     {
         var (context, oldNode, nodeFactory) = CreateContextWithOldClusterNode();
 
         await RebootstrapToNewClusterAsync(context, nodeFactory);
-        await context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
+        await context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
 
         AssertNodeView(oldNode, rev: 6, queryPort: 7093);
     }
 
     [Fact]
-    public async Task ConfigUpdatedAsync_ClusterConfigOlderThanNodeViewWithoutRebootstrap_KeepsNodeView()
+    public async Task ClusterConfigUpdatedAsync_OlderThanNodeViewWithoutRebootstrap_KeepsNodeView()
     {
         var (context, oldNode, nodeFactory) = CreateContextWithOldClusterNode();
         SetupCreateNode(nodeFactory, context, new HostEndpointWithPort("nodeB", 11210));
 
-        await context.ConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
+        await context.ClusterConfigUpdatedAsync(ClusterQueryConfig(rev: 6, queryPort: 7093)).WaitAsync(Deadline);
 
         AssertNodeView(oldNode, rev: 100, queryPort: 9093);
     }
@@ -1501,7 +1502,7 @@ public class BucketConfigExtensionTests
         var seedEndPoint = new HostEndpointWithPort("nodeB", 11210);
         var seed = new Mock<IClusterNode>();
         seed.Setup(x => x.EndPoint).Returns(seedEndPoint);
-        seed.Setup(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+        seed.Setup(x => x.GetClusterConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => ClusterQueryConfig(rev: 2, queryPort: 8093));
         nodeFactory.Setup(x => x.CreateAndConnectAsync(seedEndPoint, It.IsAny<CancellationToken>()))
             .ReturnsAsync(seed.Object);
@@ -1523,16 +1524,22 @@ public class BucketConfigExtensionTests
     /// <summary>
     /// The cluster config that matches <see cref="QueryConfig"/>.
     /// </summary>
-    private static BucketConfig ClusterQueryConfig(ulong rev, int queryPort) => AsClusterConfig(QueryConfig(rev, queryPort));
+    private static ClusterConfig ClusterQueryConfig(ulong rev, int queryPort) => AsClusterConfig(QueryConfig(rev, queryPort));
 
     /// <summary>
-    /// Makes a bucket config the cluster config with the same nodes. A cluster config has no vbucket map.
+    /// The cluster config with the version, the nodes and the cluster capabilities of a bucket config.
     /// </summary>
-    private static BucketConfig AsClusterConfig(BucketConfig config)
+    private static ClusterConfig AsClusterConfig(BucketConfig config)
     {
-        config.Name = BucketConfig.GlobalBucketName;
-        config.VBucketServerMap = new VBucketServerMapDto();
-        return config;
+        var clusterConfig = new ClusterConfig
+        {
+            RevEpoch = config.RevEpoch,
+            Rev = config.Rev,
+            NodesExt = config.NodesExt,
+            ClusterCapabilities = config.ClusterCapabilities
+        };
+        clusterConfig.OnDeserialized();
+        return clusterConfig;
     }
 
     private static ClusterNode GetClusterNode(CouchbaseBucket bucket, HostEndpointWithPort endPoint)
@@ -1734,82 +1741,4 @@ public class BucketConfigExtensionTests
             .Returns((HostEndpointWithPort ep, NodeAdapter nodeAdapter, IBucket owner) =>
                 CreateNode(context, ep, nodeAdapter, owner));
     }
-
-    #region MergeClusterLabels
-
-    [Fact]
-    public void MergeClusterLabels_IncomingHasNewName_BothConfigsGetNewName()
-    {
-        var current = new BucketConfig { ClusterName = "OldCluster", ClusterUuid = "uuid-1" };
-        var incoming = new BucketConfig { ClusterName = "NewCluster", ClusterUuid = "uuid-1" };
-
-        incoming.MergeClusterLabels(current);
-
-        Assert.Equal("NewCluster", current.ClusterName);
-        Assert.Equal("NewCluster", incoming.ClusterName);
-    }
-
-    [Fact]
-    public void MergeClusterLabels_IncomingHasNullName_BothConfigsKeepCurrentName()
-    {
-        var current = new BucketConfig { ClusterName = "OldCluster", ClusterUuid = "uuid-1" };
-        var incoming = new BucketConfig { ClusterName = null, ClusterUuid = "uuid-1" };
-
-        incoming.MergeClusterLabels(current);
-
-        Assert.Equal("OldCluster", current.ClusterName);
-        Assert.Equal("OldCluster", incoming.ClusterName);
-    }
-
-    [Fact]
-    public void MergeClusterLabels_BothNull_BothRemainNull()
-    {
-        var current = new BucketConfig { ClusterName = null, ClusterUuid = null };
-        var incoming = new BucketConfig { ClusterName = null, ClusterUuid = null };
-
-        incoming.MergeClusterLabels(current);
-
-        Assert.Null(current.ClusterName);
-        Assert.Null(incoming.ClusterName);
-    }
-
-    [Fact]
-    public void MergeClusterLabels_LabelsEqual_NoMutation()
-    {
-        var current = new BucketConfig { ClusterName = "Same", ClusterUuid = "uuid-1" };
-        var incoming = new BucketConfig { ClusterName = "Same", ClusterUuid = "uuid-1" };
-
-        incoming.MergeClusterLabels(current);
-
-        Assert.Equal("Same", current.ClusterName);
-        Assert.Equal("Same", incoming.ClusterName);
-    }
-
-    [Fact]
-    public void MergeClusterLabels_IncomingHasNewUuid_BothConfigsGetNewUuid()
-    {
-        var current = new BucketConfig { ClusterName = "Cluster", ClusterUuid = "old-uuid" };
-        var incoming = new BucketConfig { ClusterName = "Cluster", ClusterUuid = "new-uuid" };
-
-        incoming.MergeClusterLabels(current);
-
-        Assert.Equal("new-uuid", current.ClusterUuid);
-        Assert.Equal("new-uuid", incoming.ClusterUuid);
-    }
-
-    [Fact]
-    public void MergeClusterLabels_IncomingHasNewNameAndNullUuid_MergesBothFields()
-    {
-        var current = new BucketConfig { ClusterName = "OldCluster", ClusterUuid = "old-uuid" };
-        var incoming = new BucketConfig { ClusterName = "NewCluster", ClusterUuid = null };
-
-        incoming.MergeClusterLabels(current);
-
-        Assert.Equal("NewCluster", current.ClusterName);
-        Assert.Equal("NewCluster", incoming.ClusterName);
-        Assert.Equal("old-uuid", current.ClusterUuid);
-        Assert.Equal("old-uuid", incoming.ClusterUuid);
-    }
-
-    #endregion
 }

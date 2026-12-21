@@ -31,14 +31,20 @@ namespace Couchbase.Core.Bootstrapping
         private readonly ClusterLifetime _lifetime;
         private readonly Func<IDnsResolver> _getDnsResolver;
         private readonly Func<List<IClusterNode>> _getAllNodes;
-        private readonly Action<BucketConfig> _updateAppTelemetryConfig;
+        private readonly Action<ClusterConfig> _updateAppTelemetryConfig;
         private readonly Action _subscribeToConfigUpdates;
         private readonly NetworkSelector _networkSelector;
+
+        // True after the first DNS SRV lookup, so the next ones are logged as re-resolutions.
+        private bool _lookedUpDnsSrv;
+
+        // True after the WARN about the record name of the other service, so it is logged once.
+        private bool _warnedOtherService;
 
         internal ClusterBootstrap(ClusterOptions clusterOptions, ClusterLifetime lifetime,
             Func<IDnsResolver> getDnsResolver, IClusterNodeFactory clusterNodeFactory, ClusterTopology topology,
             GlobalConfigRefresher globalConfigRefresher, Func<List<IClusterNode>> getAllNodes,
-            Action<BucketConfig> updateAppTelemetryConfig, Action subscribeToConfigUpdates,
+            Action<ClusterConfig> updateAppTelemetryConfig, Action subscribeToConfigUpdates,
             NetworkSelector networkSelector, ILogger<ClusterBootstrap> logger, Redactor redactor)
         {
             _networkSelector = networkSelector;
@@ -63,7 +69,7 @@ namespace Couchbase.Core.Bootstrapping
         /// <param name="cancellationToken">Cancels the bootstrap.</param>
         /// <returns>The cluster config that the bootstrap stored and the host that returned it, or null when it stored
         /// none, as with a server before 6.5.</returns>
-        internal async Task<(BucketConfig Config, HostEndpointWithPort Host)?> RunAsync(bool rebootstrap,
+        internal async Task<(ClusterConfig Config, HostEndpointWithPort Host)?> RunAsync(bool rebootstrap,
             CancellationToken cancellationToken)
         {
             if (_clusterOptions.ConnectionStringValue == null)
@@ -93,21 +99,27 @@ namespace Couchbase.Core.Bootstrapping
                             ? _clusterOptions.ConnectionStringValue.DnsSrvUri
                             : _clusterOptions.ConnectionStringValue.GetDnsBootStrapUri();
 
-                        var servers = (await dnsResolver.GetDnsSrvEntriesAsync(bootstrapUri, cts.Token)
-                            .ConfigureAwait(false)).ToList();
-                        if (servers.Any())
+                        var lookup = await DnsSrvLookup.LookupAsync(dnsResolver, bootstrapUri, cts.Token)
+                            .ConfigureAwait(false);
+                        if (lookup is not null)
                         {
-                            _logger.LogInformation("Successfully retrieved DNS SRV entries: [{servers}]",
-                                _redactor.SystemData(string.Join(",", servers)));
-                            _clusterOptions.ConnectionStringValue =
-                                new ConnectionString(_clusterOptions.ConnectionStringValue, servers, true, bootstrapUri);
-                            bootstrappedFromDnsSrv = true;
-                        }
-                        else
-                        {
-                            _logger.LogInformation(
-                                "Bootstrapping: the DNS SRV succeeded, but no records were returned for {bootstrapUri}.",
-                                _redactor.SystemData(bootstrapUri));
+                            var connectionString = _clusterOptions.ConnectionStringValue;
+                            DnsSrvLog.Log(_logger, _redactor, bootstrapUri.Host, lookup, _lookedUpDnsSrv,
+                                connectionString.IsDnsSrv ? connectionString.Hosts.ToList() : null);
+                            if (!_warnedOtherService)
+                            {
+                                _warnedOtherService = DnsSrvLog.WarnIfOtherService(_logger, _redactor,
+                                    bootstrapUri.Host, lookup, _clusterOptions.EffectiveEnableTls);
+                            }
+
+                            _lookedUpDnsSrv = true;
+
+                            if (lookup.Targets.Count > 0)
+                            {
+                                _clusterOptions.ConnectionStringValue =
+                                    new ConnectionString(connectionString, lookup.Targets, true, bootstrapUri);
+                                bootstrappedFromDnsSrv = true;
+                            }
                         }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -120,9 +132,14 @@ namespace Couchbase.Core.Bootstrapping
                         // DnsClient wraps OperationCanceledException in a DnsResponseException
                         throw new OperationCanceledException(cancellationToken);
                     }
+                    catch (Exception) when (contextToken.IsCancellationRequested)
+                    {
+                        // The cluster closed during the lookup, which is no problem to report.
+                    }
                     catch (Exception exception)
                     {
-                        _logger.LogInformation(exception, "Error trying to retrieve DNS SRV entries.");
+                        // The lookup gives its own failures as an outcome, so this is unexpected.
+                        _logger.LogWarning(exception, "The DNS SRV lookup could not complete, so the SDK uses the hosts of the connection string.");
                     }
                 }
 
@@ -130,8 +147,8 @@ namespace Couchbase.Core.Bootstrapping
                 //if this is non null that means and we haven't bootstrapped
                 //then bootstrapping has failed and we can throw the agg exception
                 List<ExceptionDispatchInfo> exceptions = null;
-                BucketConfig config = null;
-                (BucketConfig Config, HostEndpointWithPort Host)? stored = null;
+                ClusterConfig config = null;
+                (ClusterConfig Config, HostEndpointWithPort Host)? stored = null;
 
                 //Try to bootstrap each node in the servers list - either from DNS-SRV lookup or from client configuration
                 foreach (var server in _clusterOptions.ConnectionStringValue.GetBootstrapEndpoints(_clusterOptions
@@ -148,8 +165,8 @@ namespace Couchbase.Core.Bootstrapping
                             .ConfigureAwait(false);
 
                         config = rebootstrap && bootstrappedFromDnsSrv
-                            ? await node.GetClusterMapAndPickNetwork(cts.Token).ConfigureAwait(false)
-                            : await node.GetClusterMap(cancellationToken: cts.Token).ConfigureAwait(false);
+                            ? await node.GetClusterConfigAndPickNetwork(cts.Token).ConfigureAwait(false)
+                            : await node.GetClusterConfig(cancellationToken: cts.Token).ConfigureAwait(false);
                         if (config is null)
                         {
                             // The selector ignored the config, as no node has an address on the picked network.
@@ -162,7 +179,6 @@ namespace Couchbase.Core.Bootstrapping
                         {
                             existingNode.ForgetNodesAdapterVersion();
                         }
-                        config.Name = BucketConfig.GlobalBucketName;
 
                         // Bootstrap replaces both, so a DNS SRV move to a cluster with lower revisions takes effect.
                         await _topology.StoreBootstrapConfigAsync(config).ConfigureAwait(false);

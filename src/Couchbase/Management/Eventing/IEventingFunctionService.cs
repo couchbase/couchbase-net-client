@@ -13,6 +13,11 @@ namespace Couchbase.Management.Eventing
     internal interface IEventingFunctionService
     {
         /// <summary>
+        /// Counts a failed request in the periodic stats (RFC 0087).
+        /// </summary>
+        void RecordError(Exception error, CancellationToken callerToken, bool readOnly);
+
+        /// <summary>
         /// Sends a GET request to the eventing management service for a specific eventing function.
         /// </summary>
         /// <param name="uri">The URI with path of the resource.</param>

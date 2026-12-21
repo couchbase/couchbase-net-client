@@ -279,7 +279,14 @@ namespace Couchbase
             return false;
         }
 
-        public override string ToString()
+        public override string ToString() => Format(includeUserInfo: true);
+
+        /// <summary>
+        /// The connection string with no user info, for logs. A user name can identify a person.
+        /// </summary>
+        internal string ToStringWithoutUserInfo() => Format(includeUserInfo: false);
+
+        private string Format(bool includeUserInfo)
         {
             var builder = new StringBuilder();
 
@@ -291,7 +298,7 @@ namespace Couchbase
                 _ => "http://"
             });
 
-            if (!string.IsNullOrEmpty(Username))
+            if (includeUserInfo && !string.IsNullOrEmpty(Username))
             {
                 builder.Append(Uri.EscapeDataString(Username));
                 builder.Append('@');

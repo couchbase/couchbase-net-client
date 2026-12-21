@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
@@ -23,6 +24,9 @@ namespace Couchbase.Views
     [Obsolete("The View service has been deprecated use the Query service instead.")]
     internal sealed class ViewClient : HttpServiceBase, IViewClient
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Views;
+
         private readonly ITypeSerializer _serializer;
         private readonly ILogger<ViewClient> _logger;
         private readonly Redactor _redactor;
@@ -82,6 +86,7 @@ namespace Couchbase.Views
                     {
                         Content = content
                     };
+                    HttpRequestPhases.Attach(request, (query as ViewQuery)?.Phases);
 
                     requestStopwatch.Restart();
                     var response = await httpClient.SendAsync(request, HttpClientFactory.DefaultCompletionOption, query.Token)
@@ -211,6 +216,7 @@ namespace Couchbase.Views
             UpdateLastActivity();
             rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             success = true;
+            viewResult.Stats = RowErrorStats;
             return viewResult;
 
             }

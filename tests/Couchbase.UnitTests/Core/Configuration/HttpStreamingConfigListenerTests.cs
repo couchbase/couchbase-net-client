@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -29,7 +30,7 @@ namespace Couchbase.UnitTests.Core.Configuration
                 .Replace("\r", string.Empty).Replace("\n", string.Empty);
             var published = new TaskCompletionSource<BucketConfig>(TaskCreationOptions.RunContinuationsAsynchronously);
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>()))
+            configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback<BucketConfig>(config => published.TrySetResult(config));
             const string testName = nameof(StreamedConfig_WithAHostPlaceholder_IsPublishedWithTheNodeHost);
             await using var configListener = CreateListener(testName, new StreamsOneLineMessageHandler(json),
@@ -63,7 +64,7 @@ namespace Couchbase.UnitTests.Core.Configuration
 
             var published = new List<BucketConfig>();
             var configHandler = new Mock<IConfigHandler>();
-            configHandler.Setup(x => x.Publish(It.IsAny<BucketConfig>()))
+            configHandler.Setup(x => x.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback<BucketConfig>(config =>
                 {
                     lock (published)
@@ -236,8 +237,6 @@ namespace Couchbase.UnitTests.Core.Configuration
             configListener.StartListening();
             await atFirstNode.Task;
 
-            // Only the test thread disposes: two threads through Dispose can Cancel a source the
-            // other has already disposed.
             configListener.Dispose();
             release.TrySetResult(true);
 
@@ -245,6 +244,29 @@ namespace Couchbase.UnitTests.Core.Configuration
             await configListener.DisposeAsync();
 
             Assert.Equal(1, messageHandler.Calls.Count);
+        }
+
+        [Fact]
+        public async Task Disposing_During_A_Read_Of_An_Open_Stream_Ends_The_Read()
+        {
+            // The server keeps the stream open and sends no line, as between two config changes.
+            var messageHandler = new OpenStreamMessageHandler();
+            var configListener = CreateListener(
+                nameof(Disposing_During_A_Read_Of_An_Open_Stream_Ends_The_Read), messageHandler);
+            configListener.Delay = (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token);
+            try
+            {
+                configListener.StartListening();
+                await messageHandler.Stream.ReadStarted.WaitAsync(Deadline);
+
+                // Returns only once the loop has finished, which needs the read to end.
+                await configListener.DisposeAsync().AsTask().WaitAsync(Deadline);
+            }
+            finally
+            {
+                // Ends the read when the listener did not, so a failed test leaves no loop behind.
+                messageHandler.Stream.Dispose();
+            }
         }
 
         private static HttpStreamingConfigListener CreateListener(string testName,
@@ -283,13 +305,58 @@ namespace Couchbase.UnitTests.Core.Configuration
 
             return new HttpStreamingConfigListener(mockBucket.Object,
                 clusterOptions, httpClientFactory, configHandler, networkSelector ?? TestNetworkSelector.Create(),
-                mockLogger);
+                mockLogger, TestConfigReceiptLog.Create());
         }
 
         class StreamsOneLineMessageHandler(string line) : HttpMessageHandler
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
                 Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(line + "\n") });
+        }
+
+        class OpenStreamMessageHandler : HttpMessageHandler
+        {
+            public OpenStream Stream { get; } = new();
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(Stream) });
+        }
+
+        /// <summary>
+        /// A stream whose read ends only when the stream is disposed.
+        /// </summary>
+        internal sealed class OpenStream : Stream
+        {
+            private readonly TaskCompletionSource<int> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<bool> _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task ReadStarted => _readStarted.Task;
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            {
+                _readStarted.TrySetResult(true);
+                return _closed.Task;
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) =>
+                ReadAsync(buffer, offset, count, CancellationToken.None).GetAwaiter().GetResult();
+
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            protected override void Dispose(bool disposing)
+            {
+                _closed.TrySetException(new ObjectDisposedException(nameof(OpenStream)));
+                base.Dispose(disposing);
+            }
         }
 
         class ThrowsEveryTimeMessageHandler : HttpMessageHandler

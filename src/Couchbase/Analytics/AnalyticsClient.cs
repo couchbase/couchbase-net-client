@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -27,6 +28,9 @@ namespace Couchbase.Analytics
 {
     internal class AnalyticsClient : HttpServiceBase, IAnalyticsClient
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Analytics;
+
         internal const string AnalyticsRequiresUnreferencedMembersWarning =
             "Couchbase Analytics might require types that cannot be statically analyzed. Make sure all required types are preserved.";
         internal const string AnalyticsRequiresDynamicCodeWarning =
@@ -66,6 +70,40 @@ namespace Couchbase.Analytics
             Justification = "This type may not be constructed without encountering a warning.")]
         public async Task<IAnalyticsResult<T>> QueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request = null)
         {
+            AnalyticsResultBase<T> result;
+            try
+            {
+                result = await SendQueryAsync<T>(statement, options, request).ConfigureAwait(false);
+            }
+            catch (Exception e) when (request is null)
+            {
+                // Index management does not use the retry orchestrator, which counts the other errors (RFC 0087).
+                HttpClientFactory.RecordError(StatsService, e.GetType());
+                throw;
+            }
+
+            if (result.RetryReason == RetryReason.NoRetry)
+            {
+                if (result.ErrorType() is { } errorType)
+                {
+                    HttpClientFactory.RecordError(StatsService, errorType);
+                }
+                else
+                {
+                    result.Stats = RowErrorStats;
+                }
+            }
+            else if (request is null)
+            {
+                // Nothing retries it, so this attempt is the failure.
+                HttpClientFactory.RecordError(StatsService, (result.NoRetryException ?? new CouchbaseException()).GetType());
+            }
+
+            return result;
+        }
+
+        private async Task<AnalyticsResultBase<T>> SendQueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request)
+        {
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.AnalyticsQuery, options)
                 .WithOperationId(options)
                 .WithLocalAddress();
@@ -95,6 +133,7 @@ namespace Couchbase.Analytics
                     {
                         Content = content
                     };
+                    HttpRequestPhases.Attach(httpRequestMessage, requestBase?.Phases);
 
                     if (options.PriorityValue != 0)
                     {
@@ -269,7 +308,7 @@ namespace Couchbase.Analytics
         /// <param name="context">Error context</param>
         /// <param name="couchbaseExceptionFallback">Flag on whether a fallback CouchbaseException should be created</param>
         /// <returns>Nullable Exception</returns>
-        private CouchbaseException? CreateExceptionForError<T>(AnalyticsResultBase<T> result, AnalyticsErrorContext context, bool couchbaseExceptionFallback)
+        internal static CouchbaseException? CreateExceptionForError<T>(AnalyticsResultBase<T> result, AnalyticsErrorContext context, bool couchbaseExceptionFallback)
         {
             if (result.LinkNotFound()) return new LinkNotFoundException(context);
             if (result.DataverseExists()) return new DataverseExistsException(context);

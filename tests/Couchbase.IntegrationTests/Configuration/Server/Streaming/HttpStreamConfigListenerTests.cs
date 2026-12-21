@@ -35,7 +35,7 @@ namespace Couchbase.IntegrationTests.Configuration.Server.Streaming
             _fixture.Log("START");
             var handler = new Mock<IConfigHandler>();
             handler
-                .Setup(m => m.Publish(It.IsAny<BucketConfig>()))
+                .Setup(m => m.PublishBucketConfig(It.IsAny<BucketConfig>()))
                 .Callback((BucketConfig config) =>
                 {
                     // ReSharper disable once AccessToDisposedClosure
@@ -47,7 +47,8 @@ namespace Couchbase.IntegrationTests.Configuration.Server.Streaming
             mockBucket.Setup(m => m.Name).Returns("default");
 
             using var listener = new HttpStreamingConfigListener(mockBucket.Object, _fixture.ClusterOptions, httpClientFactory, handler.Object,
-                context.NetworkSelector, new Mock<ILogger<HttpStreamingConfigListener>>().Object);
+                context.NetworkSelector, new Mock<ILogger<HttpStreamingConfigListener>>().Object,
+                context.ConfigReceiptLog);
 
             listener.StartListening();
             _fixture.Log("LISTENING");

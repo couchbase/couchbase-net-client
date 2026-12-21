@@ -51,7 +51,7 @@ namespace Couchbase.UnitTests.Core.Retry
                 yield return [ new GetL<dynamic> {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.VBucketBelongsToAnotherServer];
                 yield return [ new GetL<dynamic> {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.VBucketBelongsToAnotherServer];
                 yield return [ new MultiLookup<dynamic>("key", Array.Empty<LookupInSpec>()) {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.VBucketBelongsToAnotherServer];
-                yield return [ new Config {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.VBucketBelongsToAnotherServer];
+                yield return [ new BucketConfigOperation {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.VBucketBelongsToAnotherServer];
                 yield return [ new Observe {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.VBucketBelongsToAnotherServer];
                 yield return [ new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
                 yield return [ new Set<dynamic>("fake", "fakeKey") { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
@@ -59,7 +59,7 @@ namespace Couchbase.UnitTests.Core.Retry
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
                 yield return [ new MultiLookup<dynamic>("key", Array.Empty<LookupInSpec>()) { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
-                yield return [ new Config { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
+                yield return [ new BucketConfigOperation { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
                 yield return [ new Observe { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.TemporaryFailure];
                 yield return [ new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
                 yield return [ new Set<dynamic>("fake", "fakeKey") { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
@@ -67,7 +67,7 @@ namespace Couchbase.UnitTests.Core.Retry
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
                 yield return [ new MultiLookup<dynamic>("key", Array.Empty<LookupInSpec>()) { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
-                yield return [ new Config { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
+                yield return [ new BucketConfigOperation { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
                 yield return [ new Observe { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.CircuitBreakerOpen];
                 yield return [ new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
                 yield return [ new Set<dynamic>("fake", "fakeKey") { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
@@ -75,7 +75,7 @@ namespace Couchbase.UnitTests.Core.Retry
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
                 yield return [ new MultiLookup<dynamic>("key", Array.Empty<LookupInSpec>()) { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
-                yield return [ new Config { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
+                yield return [ new BucketConfigOperation { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
                 yield return [ new Observe { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.UnknownCollection];
                 yield return [ new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
                 yield return [ new Set<dynamic>("fake", "fakeKey") { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
@@ -83,7 +83,7 @@ namespace Couchbase.UnitTests.Core.Retry
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
                 yield return [ new GetL<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
                 yield return [ new MultiLookup<dynamic>("key", Array.Empty<LookupInSpec>()) { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
-                yield return [ new Config { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
+                yield return [ new BucketConfigOperation { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
                 yield return [ new Observe { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.Locked];
                 yield return [ new Get<dynamic> { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.SyncWriteInProgress];
                 yield return [ new Set<dynamic>("fake", "fakeKey") { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.SyncWriteInProgress];
@@ -112,7 +112,7 @@ namespace Couchbase.UnitTests.Core.Retry
                 yield return [ new GetL<dynamic> {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.BucketNotConnected];
                 yield return [ new GetL<dynamic> {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.BucketNotConnected];
                 yield return [ new MultiLookup<dynamic>("key", Array.Empty<LookupInSpec>()) {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.BucketNotConnected];
-                yield return [ new Config {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.BucketNotConnected];
+                yield return [ new BucketConfigOperation {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.BucketNotConnected];
                 yield return [ new Observe {RetryStrategy = new BestEffortRetryStrategy()}, ResponseStatus.BucketNotConnected];
                 yield return [ new Set<dynamic>("fake", "fakeKey") { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.BucketNotConnected];
                 yield return [ new Add<dynamic>("fake", "fakeKey") { RetryStrategy = new BestEffortRetryStrategy() }, ResponseStatus.BucketNotConnected];

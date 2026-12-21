@@ -25,14 +25,18 @@ namespace Couchbase.Core.Configuration.Server.Streaming
         private readonly IConfigHandler _configHandler;
         private readonly IConfigUpdateEventSink _configSubscriber;
         private readonly NetworkSelector _networkSelector;
+        private readonly ConfigReceiptLog _receiptLog;
+        private readonly string? _bucketName;
         private readonly string _streamingUriPath;
         private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
         private Task? _backgroundTask = null;
         private readonly object _manageTaskLock = new object();
 
-        private bool _disposed;
+        private int _disposed;
 
         public bool Started { get; private set; }
+
+        internal IConfigUpdateEventSink ConfigSubscriber => _configSubscriber;
 
         /// <summary>
         /// Waits out the backoff between rounds. Replaced in tests, which need the duration asked
@@ -42,7 +46,8 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             static (duration, cancellationToken) => Task.Delay(duration, cancellationToken);
 
         public HttpStreamingConfigListener(IConfigUpdateEventSink configSubscriber, ClusterOptions clusterOptions, ICouchbaseHttpClientFactory httpClientFactory,
-            IConfigHandler configHandler, NetworkSelector networkSelector, ILogger<HttpStreamingConfigListener> logger)
+            IConfigHandler configHandler, NetworkSelector networkSelector, ILogger<HttpStreamingConfigListener> logger,
+            ConfigReceiptLog receiptLog)
         {
             _configSubscriber = configSubscriber ?? throw new ArgumentNullException(nameof(configSubscriber));
             _streamingUriPath = "/pools/default/bs/" + _configSubscriber.Name;
@@ -51,11 +56,13 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             _configHandler = configHandler ?? throw new ArgumentNullException(nameof(configHandler));
             _networkSelector = networkSelector ?? throw new ArgumentNullException(nameof(networkSelector));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _receiptLog = receiptLog ?? throw new ArgumentNullException(nameof(receiptLog));
+            _bucketName = _configSubscriber.Name;
         }
 
         public void StartListening()
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposed) != 0)
             {
                 throw new ObjectDisposedException(nameof(HttpStreamingConfigListener));
             }
@@ -127,6 +134,11 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                     HttpCompletionOption.ResponseHeadersRead,
                                     listenerToken).ConfigureAwait(false);
 
+                                // A read of the stream takes no token, so the dispose closes the response to end a
+                                // read that waits for the next config.
+                                using var closeOnDispose = listenerToken.Register(
+                                    static state => ((IDisposable)state!).Dispose(), response);
+
                                 response.EnsureSuccessStatusCode();
 
                                 using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
@@ -144,17 +156,26 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                 {
                                     if (config != string.Empty)
                                     {
-                                        var bucketConfig = ConfigParser.Parse(config, node.EndPoint.Host,
-                                            _networkSelector);
+                                        var bucketConfig = ConfigParser.ParseBucketConfig(config, node.EndPoint.Host,
+                                            _networkSelector, _receiptLog,
+                                            new ConfigSource(
+                                                new HostEndpointWithPort(streamingUri.Host, streamingUri.Port),
+                                                ConfigSourceKind.HttpStreaming),
+                                            _bucketName);
                                         if (bucketConfig is not null)
                                         {
-                                            _configHandler.Publish(bucketConfig);
+                                            _configHandler.PublishBucketConfig(bucketConfig);
                                         }
                                     }
 
                                     // on success, reset the exponential delay
                                     delayMs = InitialDelayMs;
                                 }
+                            }
+                            catch (Exception) when (listenerToken.IsCancellationRequested)
+                            {
+                                // The dispose ended the request or the read.
+                                break;
                             }
                             catch (Exception e)
                             {
@@ -188,10 +209,10 @@ namespace Couchbase.Core.Configuration.Server.Streaming
 
         public void Dispose()
         {
-            if (!_disposed)
+            // A bucket close and a cluster dispose can both get here, and only one of them may cancel and dispose the
+            // token source.
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                _disposed = true;
-
                 _cancellationTokenSource.Cancel();
                 _cancellationTokenSource.Dispose();
             }

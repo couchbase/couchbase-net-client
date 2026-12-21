@@ -38,10 +38,10 @@ namespace Couchbase.UnitTests.Core
         {
             // Arrange
 
-            var config = ResourceHelper.ReadResource(configPath, InternalSerializationContext.Default.BucketConfig);
+            var config = ResourceHelper.ReadResource(configPath, InternalSerializationContext.Default.ClusterConfig);
             config.ApplyNetwork(NetworkResolution.External);
 
-            var nodeAdapter = new NodeAdapter(null, config.NodesExt.First(), config);
+            var nodeAdapter = config.GetNodes().First();
             var clusterNode = CreateMockedNode("localhost", 11210, nodeAdapter);
 
             var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("username", "password"));

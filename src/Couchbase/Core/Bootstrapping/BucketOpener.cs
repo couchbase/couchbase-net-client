@@ -260,7 +260,7 @@ namespace Couchbase.Core.Bootstrapping
             BucketBase bucket;
             try
             {
-                _logger.LogDebug("Bootstrapping {bucket}", name);
+                _logger.LogDebug("Bootstrapping {bucket}", _redactor.MetaData(name));
                 config = await FetchBucketConfigAsync(node, name, token).ConfigureAwait(false);
 
                 //Determine the bucket type to create based off the bucket capabilities
@@ -328,7 +328,7 @@ namespace Couchbase.Core.Bootstrapping
             {
                 _logger.LogDebug("Bootstrapping: fetching the config using CCCP for bucket {name}.",
                     _redactor.MetaData(name));
-                config = await node.GetClusterMap(cancellationToken: token).ConfigureAwait(false);
+                config = await node.GetBucketConfig(cancellationToken: token).ConfigureAwait(false);
             }
             catch (DocumentNotFoundException)
             {

@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
@@ -10,6 +11,7 @@ using System.Threading.Tasks;
 using System.Threading.Tasks.Sources;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.Metrics;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Compression;
@@ -48,6 +50,9 @@ namespace Couchbase.Core.IO.Operations
         private long _respondedAt;
         private volatile bool _dispatched;
         private volatile bool _responded;
+
+        // RFC 0087 req phases of the whole request, across its attempts. Null for a request the periodic stats do not time.
+        private RequestPhaseTimer? _phases;
 
         // An OperationCancelCause. Set once for each attempt, by the first cancel.
         private int _cancelCause;
@@ -195,6 +200,9 @@ namespace Couchbase.Core.IO.Operations
             Volatile.Write(ref _cancelCause, (int) OperationCancelCause.None);
             Volatile.Write(ref _orphanLatencyRecorded, 0);
             _dispatchClock = dispatchClock;
+
+            // Not every reply is read, so the server time of the last attempt would count again for this one.
+            LastServerDuration = null;
         }
 
         /// <inheritdoc />
@@ -208,6 +216,7 @@ namespace Couchbase.Core.IO.Operations
             _responded = false;
             _dispatchedAt = clock.GetTimestamp();
             _dispatched = true;
+            _phases?.Mark(_dispatchedAt, RequestPhase.Net);
         }
 
         /// <inheritdoc />
@@ -218,6 +227,7 @@ namespace Couchbase.Core.IO.Operations
             {
                 _respondedAt = _dispatchClock!.GetTimestamp();
                 _responded = true;
+                _phases?.Mark(_respondedAt, RequestPhase.IoWait);
 
                 // A response to an attempt that already timed out. Record it here, before the connection handles the
                 // status: a terminal range scan status throws before the response reaches HandleOperationCompleted.
@@ -226,7 +236,18 @@ namespace Couchbase.Core.IO.Operations
                     TryRecordOrphanLatency();
                 }
             }
+            else if (_responded)
+            {
+                // A later response of a stream, after MarkMoreResponsesExpected.
+                MarkPhase(RequestPhase.IoWait);
+            }
         }
+
+        /// <summary>
+        /// Called by the connection after it handles a response of a stream that has more to come. The wait for the
+        /// next response is network and server time, not a wait for a thread.
+        /// </summary>
+        internal void MarkMoreResponsesExpected() => MarkPhase(RequestPhase.Net);
 
         // RFC 0084: a response after a timeout still gives the true latency of the attempt. The timeout already
         // counted the request, so only the latency is recorded, and only once.
@@ -253,6 +274,90 @@ namespace Couchbase.Core.IO.Operations
         /// <inheritdoc />
         public TimeSpan? DispatchLatency =>
             _dispatched && _responded ? _dispatchClock!.GetElapsedTime(_dispatchedAt, _respondedAt) : null;
+
+        /// <inheritdoc />
+        public PhaseTiming PhaseTiming { get; private set; }
+
+        /// <inheritdoc />
+        public void BeginRequestPhases(TimeProvider clock, RequestPhaseRecorder? recorder)
+        {
+            PhaseTiming = recorder is null ? PhaseTiming.NotTimed : PhaseTiming.Timed;
+            _phases = recorder is null ? null : new RequestPhaseTimer(clock, recorder);
+        }
+
+        /// <inheritdoc />
+        public void MarkQueued()
+        {
+            if (_phases is { } phases)
+            {
+                phases.Start(phases.Clock.GetTimestamp(), RequestPhase.Queue);
+            }
+        }
+
+        /// <inheritdoc />
+        public void EndAttemptPhases() => EndPhase();
+
+        /// <inheritdoc />
+        public long? RetryWaitStarted() => _phases?.Clock.GetTimestamp();
+
+        /// <inheritdoc />
+        public void RetryWaitEnded(long startedAt)
+        {
+            if (_phases is { } phases)
+            {
+                var now = phases.Clock.GetTimestamp();
+                phases.AddRetry(now - startedAt, now);
+            }
+        }
+
+        /// <inheritdoc />
+        public void FinishRequestPhases()
+        {
+            if (_phases is not { } phases)
+            {
+                return;
+            }
+
+            // The request ends where its last attempt or backoff ended. What follows, in the caller, is the
+            // application's time.
+            _phases = null;
+            var end = phases.InPhase ? phases.Clock.GetTimestamp() : phases.LastEnd;
+            phases.Recorder.Record(phases.Finish(end));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void MarkPhase(RequestPhase next)
+        {
+            if (_phases is { InPhase: true } phases)
+            {
+                phases.Mark(phases.Clock.GetTimestamp(), next);
+            }
+        }
+
+        private void EndPhase()
+        {
+            if (_phases is { InPhase: true } phases)
+            {
+                phases.End(phases.Clock.GetTimestamp());
+            }
+        }
+
+        // Completes a timed attempt. The completion can run the caller's continuation on this thread, the
+        // application's code included, and that time is the user phase.
+        private void CompleteTimed(RequestPhaseTimer phases, ResponseStatus status)
+        {
+            var clock = phases.Clock;
+            var completing = clock.GetTimestamp();
+            phases.End(completing);
+            if (LastServerDuration is { } server)
+            {
+                phases.AddServer(server);
+            }
+
+            _valueTaskSource.SetResult(status);
+            phases.Recorder.Record(RequestPhase.User,
+                (long) ((clock.GetTimestamp() - completing) * 1_000_000.0 / clock.TimestampFrequency));
+        }
 
         /// <inheritdoc />
         public IOrphanLatencyRecorder? OrphanLatencyRecorder { get; set; }
@@ -519,7 +624,8 @@ namespace Couchbase.Core.IO.Operations
         }
 
         /// <inheritdoc />
-        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector)
+        public BucketConfig? ReadConfig(ITypeTranscoder transcoder, string originHost, NetworkSelector selector,
+            ConfigReceiptLog receiptLog, ConfigSource source)
         {
             if (GetResponseStatus() != ResponseStatus.VBucketBelongsToAnotherServer)
             {
@@ -529,8 +635,8 @@ namespace Couchbase.Core.IO.Operations
             var offset = Header.BodyOffset;
             var length = Header.TotalLength - offset;
             return length > 0
-                ? ConfigParser.Parse(Data.Slice(offset, length), Header.DataType, originHost, transcoder,
-                    OperationCompressor, Span, selector)
+                ? ConfigParser.ParseBucketConfig(Data.Slice(offset, length), Header.DataType, originHost, transcoder,
+                    OperationCompressor, Span, selector, receiptLog, source, BucketName)
                 : null;
         }
 
@@ -760,6 +866,7 @@ namespace Couchbase.Core.IO.Operations
             _lastDispatchedTo = connection.RemoteHost;
 
             using var encodingSpan = Span.EncodingSpan();
+            MarkPhase(RequestPhase.Encode);
             BeginSend();
 
             var builder = OperationBuilderPool.Get();
@@ -799,6 +906,8 @@ namespace Couchbase.Core.IO.Operations
 
                 connection.AddTags(_dispatchSpan);
 
+                // The wait for a write slot and the write lock, up to MarkDispatched.
+                MarkPhase(RequestPhase.Queue);
                 await connection.SendAsync(buffer, this, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
 
@@ -840,6 +949,7 @@ namespace Couchbase.Core.IO.Operations
                 }
             }
 
+            EndPhase();
             _valueTaskSource.SetException(ex);
             return true;
         }
@@ -896,7 +1006,14 @@ namespace Couchbase.Core.IO.Operations
                         Timeout.TotalMilliseconds.ToStringInvariant()!);
                 }
 
-                _valueTaskSource.SetResult(status);
+                if (_phases is { InPhase: true } phases)
+                {
+                    CompleteTimed(phases, status);
+                }
+                else
+                {
+                    _valueTaskSource.SetResult(status);
+                }
             }
             catch (Exception ex)
             {

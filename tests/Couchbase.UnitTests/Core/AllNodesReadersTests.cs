@@ -79,7 +79,7 @@ public class AllNodesReadersTests
 
         var report = await DiagnosticsReportProvider.CreateDiagnosticsReportAsync(client.Context, "report")
             .WaitAsync(Timeout);
-        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig,
+        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig, bucketName: null,
             new PingOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(Timeout);
 
         foreach (var kv in new[] { report.Services["kv"], ping.Services["kv"] })
@@ -128,7 +128,7 @@ public class AllNodesReadersTests
     {
         using var client = OneBucketClient.Create();
 
-        var report = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig,
+        var report = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig, bucketName: null,
             new PingOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(Timeout);
 
         var kv = report.Services["kv"].ToList();
@@ -157,7 +157,7 @@ public class AllNodesReadersTests
         var options = new WaitUntilReadyOptions();
 
         var expected = WaitUntilReadyEvaluator.ExpectedServices(client.Context, client.Context.GlobalConfig,
-            options.EffectiveServiceTypes(client.Context), bucketLevel: false);
+            options.EffectiveServiceTypes(client.Context), bucketName: null);
         var states = await PollClusterAsync(client.Context, options);
 
         Assert.Equal(new HashSet<ServiceType> { ServiceType.Query }, expected);
@@ -246,7 +246,7 @@ public class AllNodesReadersTests
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
 
-        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig,
+        var ping = await DiagnosticsReportProvider.CreatePingReportAsync(client.Context, client.Context.GlobalConfig, bucketName: null,
             new PingOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(Timeout);
 
         Assert.Equal(connected, ping.Services["kv"].Select(e => e.Remote).OrderBy(r => r, StringComparer.Ordinal));
@@ -260,7 +260,8 @@ public class AllNodesReadersTests
 
         using var cts = new CancellationTokenSource(Timeout);
         var pass = await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, new WaitUntilReadyOptions(),
-            bucketLevel: true, client.Bucket.CurrentConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
+            OneBucketClient.BucketName, client.Bucket.CurrentConfig, NullLogger.Instance, cts.Token)
+            .WaitAsync(Timeout);
         // Online on the first pass, so the wait has no backoff delay.
         await client.Bucket.WaitUntilReadyAsync(Timeout).WaitAsync(Timeout);
 
@@ -409,11 +410,11 @@ public class AllNodesReadersTests
             await client.Bucket.ForceConfigUpdateAsync().WaitAsync(Timeout);
         }
 
-        connected.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+        connected.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
             It.IsAny<CancellationToken>()), Times.Exactly(calls));
         foreach (var node in notConnected)
         {
-            node.Verify(x => x.GetClusterMap(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
+            node.Verify(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }
     }
@@ -431,7 +432,7 @@ public class AllNodesReadersTests
         var context = (ClusterContext)typeof(Cluster)
             .GetField("_context", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(cluster)!;
-        using var client = new OneBucketClient(context, hostWithoutFeatures: null);
+        using var client = new OneBucketClient(context, hostWithoutFeatures: null, OneBucketClient.BucketName);
 
         var reached = new HashSet<IClusterNode>();
         var everyNode = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -455,6 +456,32 @@ public class AllNodesReadersTests
         Assert.All(client.KvNodes,
             node => node.Verify(n => n.ReauthenticateKvConnectionsAsync(It.IsAny<CancellationToken>()), Times.Once));
         client.QueryNode.Verify(n => n.ReauthenticateKvConnectionsAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // A bucket can be named CLUSTER. Its ping reads its own nodes and not the cluster nodes.
+    [Fact]
+    public async Task BucketPing_BucketNamedCluster_HoldsOnlyTheBucketEntries()
+    {
+        using var client = OneBucketClient.Create(bucketName: "CLUSTER");
+
+        var report = await client.Bucket.PingAsync(new PingOptions().ServiceTypes(ServiceType.KeyValue))
+            .WaitAsync(Timeout);
+
+        var kv = report.Services["kv"].ToList();
+        Assert.All(kv, e => Assert.Equal("CLUSTER", e.Scope));
+        Assert.Equal(client.BucketRemotes, kv.Select(e => e.Remote).OrderBy(r => r, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task BucketWaitPass_BucketNamedClusterWithOneKvNodeWithNoConnection_CountsIt()
+    {
+        using var client = OneBucketClient.Create(bucketName: "CLUSTER");
+        OneBucketClient.RemoveConnections(client.BucketNodes[OneBucketClient.KvHosts[1]]);
+
+        var pass = await EvaluateBucketPassAsync(client, new WaitUntilReadyOptions());
+
+        Assert.Equal(1, pass.KvNodesWithNoConnection);
+        Assert.Equal(ClusterState.Degraded, pass.Readiness.State);
     }
 
     [Fact]
@@ -492,7 +519,7 @@ public class AllNodesReadersTests
         WaitUntilReadyOptions options)
     {
         using var cts = new CancellationTokenSource(Timeout);
-        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, bucketLevel: false,
+        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, bucketName: null,
             client.Context.GlobalConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
 
@@ -500,7 +527,7 @@ public class AllNodesReadersTests
         WaitUntilReadyOptions options)
     {
         using var cts = new CancellationTokenSource(Timeout);
-        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, bucketLevel: true,
+        return await WaitUntilReadyEvaluator.EvaluatePassAsync(client.Context, options, client.Bucket.Name,
             client.Bucket.CurrentConfig, NullLogger.Instance, cts.Token).WaitAsync(Timeout);
     }
 
@@ -510,7 +537,7 @@ public class AllNodesReadersTests
     {
         using var cts = new CancellationTokenSource(Timeout);
         var states = new List<ClusterState>();
-        await WaitUntilReadyEvaluator.PollAsync(context, options, bucketLevel: false,
+        await WaitUntilReadyEvaluator.PollAsync(context, options, bucketName: null,
             () => context.GlobalConfig,
             _ => new ValueTask<bool>(true),
             states.Add,
@@ -539,9 +566,8 @@ public class AllNodesReadersTests
         var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
         OneBucketClient.Configure(options);
         var context = new ClusterContext(new CancellationTokenSource(), options);
-        context.Topology.GlobalConfig = new BucketConfig
+        context.Topology.GlobalConfig = new ClusterConfig
         {
-            Name = BucketConfig.GlobalBucketName,
             NodesExt = [new NodesExt { Hostname = "node-0", Services = new Services { Kv = 11210, Capi = 8092 } }]
         };
 
@@ -570,12 +596,12 @@ public class AllNodesReadersTests
 
         private ulong _lastConnectionId;
 
-        internal OneBucketClient(ClusterContext context, string? hostWithoutFeatures)
+        internal OneBucketClient(ClusterContext context, string? hostWithoutFeatures, string bucketName)
         {
             Context = context;
-            context.Topology.GlobalConfig = Config(BucketConfig.GlobalBucketName, withQueryHost: true);
+            context.Topology.GlobalConfig = new ClusterConfig { NodesExt = CreateNodesExt(withQueryHost: true) };
 
-            Bucket = new CouchbaseBucket(BucketName,
+            Bucket = new CouchbaseBucket(bucketName,
                 context,
                 new Mock<IScopeFactory>().Object,
                 new Mock<IRetryOrchestrator>().Object,
@@ -585,7 +611,7 @@ public class AllNodesReadersTests
                 NoopRequestTracer.Instance,
                 new Mock<IOperationConfigurator>().Object,
                 new BestEffortRetryStrategy(),
-                Config(BucketName, withQueryHost: false),
+                Config(bucketName, withQueryHost: false),
                 context.ServiceProvider.GetRequiredService<IConfigRefresherFactory>());
 
             for (var i = 0; i < KvHosts.Length; i++)
@@ -638,11 +664,12 @@ public class AllNodesReadersTests
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
 
-        public static OneBucketClient Create(string? hostWithoutFeatures = null)
+        public static OneBucketClient Create(string? hostWithoutFeatures = null, string bucketName = BucketName)
         {
             var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
             Configure(options);
-            return new OneBucketClient(new ClusterContext(new CancellationTokenSource(), options), hostWithoutFeatures);
+            return new OneBucketClient(new ClusterContext(new CancellationTokenSource(), options), hostWithoutFeatures,
+                bucketName);
         }
 
         /// <summary>
@@ -723,6 +750,13 @@ public class AllNodesReadersTests
 
         private static BucketConfig Config(string name, bool withQueryHost)
         {
+            // A bucket config lists its KV hosts in nodes too, or the KV service of the host is not ready yet.
+            var nodes = withQueryHost ? null : KvHosts.Select(host => new Node { Hostname = $"{host}:8091" }).ToList();
+            return new BucketConfig { Name = name, NodesExt = CreateNodesExt(withQueryHost), Nodes = nodes! };
+        }
+
+        private static List<NodesExt> CreateNodesExt(bool withQueryHost)
+        {
             var nodesExt = KvHosts
                 .Select(host => new NodesExt
                 {
@@ -735,9 +769,7 @@ public class AllNodesReadersTests
                 nodesExt.Add(new NodesExt { Hostname = QueryHost, Services = new Services { N1Ql = 8093 } });
             }
 
-            // A bucket config lists its KV hosts in nodes too, or the KV service of the host is not ready yet.
-            var nodes = withQueryHost ? null : KvHosts.Select(host => new Node { Hostname = $"{host}:8091" }).ToList();
-            return new BucketConfig { Name = name, NodesExt = nodesExt, Nodes = nodes! };
+            return nodesExt;
         }
     }
 }

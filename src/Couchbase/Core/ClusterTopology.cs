@@ -1,5 +1,6 @@
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Logging;
 using Couchbase.Management.Buckets;
@@ -22,9 +23,10 @@ namespace Couchbase.Core
         private readonly ILogger<ClusterTopology> _logger;
         private readonly Redactor _redactor;
         private readonly IClusterNodeFactory _clusterNodeFactory;
-        private BucketConfig _clusterCapsConfig;
-        private BucketConfig _clusterNodesConfig;
-        private BucketConfig _reconciledClusterNodesConfig;
+        private ConfigBase _clusterCapsConfig;
+        private ClusterLabelsAtVersion _clusterLabels;
+        private ConfigBase _clusterNodesConfig;
+        private ConfigBase _reconciledClusterNodesConfig;
         private readonly ClusterLifetime _lifetime;
         private readonly Action _recomputeClusterFeatureSupport;
         private readonly Action _clusterNodesChanged;
@@ -49,13 +51,13 @@ namespace Couchbase.Core
         /// </summary>
         internal ClusterNodeList Nodes { get; } = new();
 
-        internal BucketConfig GlobalConfig { get; set; }
+        internal ClusterConfig GlobalConfig { get; set; }
 
         /// <summary>
         /// The newest config from any source that carries cluster capabilities. A bucket config is often newer than
         /// <see cref="GlobalConfig"/>, so it can bring new capabilities first after an upgrade.
         /// </summary>
-        internal BucketConfig ClusterCapsConfig => Volatile.Read(ref _clusterCapsConfig);
+        internal ConfigBase ClusterCapsConfig => Volatile.Read(ref _clusterCapsConfig);
 
         /// <summary>
         /// Raised when <see cref="ClusterCapsConfig"/> changes the set of cluster capabilities.
@@ -77,12 +79,12 @@ namespace Couchbase.Core
         /// Stores the config as <see cref="ClusterCapsConfig"/> if it carries cluster capabilities and is newer,
         /// or always when <paramref name="replace"/> is set.
         /// </summary>
-        internal void UpdateClusterCapsConfig(BucketConfig config, bool replace = false)
+        internal void UpdateClusterCapsConfig(ConfigBase config, bool replace = false)
         {
             // A config with no capabilities must not erase the known ones.
             if (config.ClusterCapabilities is not { Count: > 0 }) return;
 
-            BucketConfig current;
+            ConfigBase current;
             do
             {
                 current = Volatile.Read(ref _clusterCapsConfig);
@@ -99,18 +101,72 @@ namespace Couchbase.Core
         }
 
         /// <summary>
+        /// The cluster labels of the newest config that carries a cluster name or UUID, or null while none is known.
+        /// Spans and metrics read them.
+        /// </summary>
+        internal ClusterLabels ClusterLabels => Volatile.Read(ref _clusterLabels)?.Labels;
+
+        /// <summary>
+        /// Takes the cluster labels of the config if it carries any and is newer, or always when
+        /// <paramref name="replace"/> is set. A newer config with no name keeps the known name, and the same goes for
+        /// the UUID. A replace takes the labels of the config as they are, and forgets the labels when it has none.
+        /// </summary>
+        internal void UpdateClusterLabels(ConfigBase config, bool replace = false)
+        {
+            var name = config.ClusterName;
+            var uuid = config.ClusterUuid;
+
+            if (name is null && uuid is null)
+            {
+                // A config with no labels must not erase the known ones, or block a config of the same version that has
+                // them. A replace forgets the labels, and the next config that has labels sets them at any version.
+                if (replace) Volatile.Write(ref _clusterLabels, null);
+                return;
+            }
+
+            ClusterLabelsAtVersion current;
+            ClusterLabelsAtVersion next;
+            do
+            {
+                current = Volatile.Read(ref _clusterLabels);
+
+                // Bucket and cluster configs share one revision space, and lagging nodes send older configs late.
+                if (!replace && current is not null && config.ConfigVersion <= current.Version) return;
+
+                var known = current?.Labels;
+                var fallback = replace ? null : known;
+                var nextName = name ?? fallback?.ClusterName;
+                var nextUuid = uuid ?? fallback?.ClusterUuid;
+                var labels = known is not null && known.IsSame(nextName, nextUuid)
+                    ? known
+                    : new ClusterLabels(nextName, nextUuid);
+                next = new ClusterLabelsAtVersion(labels, config.ConfigVersion);
+            }
+            while (!ReferenceEquals(Interlocked.CompareExchange(ref _clusterLabels, next, current), current));
+        }
+
+        /// <summary>
+        /// The cluster labels with the version of the config they come from, so one swap moves both.
+        /// </summary>
+        private sealed class ClusterLabelsAtVersion(ClusterLabels labels, ConfigVersion version)
+        {
+            public ClusterLabels Labels { get; } = labels;
+            public ConfigVersion Version { get; } = version;
+        }
+
+        /// <summary>
         /// The newest config of any kind. The cluster nodes follow its node list, because a bucket config is often
         /// newer than the cluster config.
         /// </summary>
-        internal BucketConfig ClusterNodesConfig => Volatile.Read(ref _clusterNodesConfig);
+        internal ConfigBase ClusterNodesConfig => Volatile.Read(ref _clusterNodesConfig);
 
         /// <summary>
         /// Stores the config as <see cref="ClusterNodesConfig"/> if it is newer or forced, or always when
         /// <paramref name="replace"/> is set.
         /// </summary>
-        internal void UpdateClusterNodesConfig(BucketConfig config, bool replace = false)
+        internal void UpdateClusterNodesConfig(ConfigBase config, bool replace = false)
         {
-            BucketConfig current;
+            ConfigBase current;
             do
             {
                 current = Volatile.Read(ref _clusterNodesConfig);
@@ -125,13 +181,13 @@ namespace Couchbase.Core
         /// <summary>
         /// Whether a config is older than <see cref="ClusterNodesConfig"/>. A forced config is never older.
         /// </summary>
-        private bool IsOlderThanClusterNodesConfig(BucketConfig config) =>
+        private bool IsOlderThanClusterNodesConfig(ConfigBase config) =>
             !config.IgnoreRev && ClusterNodesConfig is { } view && config.ConfigVersion < view.ConfigVersion;
 
         /// <summary>
         /// Whether the cluster nodes already follow this config, so a config at its revision needs no node work.
         /// </summary>
-        private bool IsReconciled(BucketConfig view) =>
+        private bool IsReconciled(ConfigBase view) =>
             ReferenceEquals(Volatile.Read(ref _reconciledClusterNodesConfig), view);
 
         internal void AddNode(IClusterNode node)
@@ -226,10 +282,11 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Stores the config of a bootstrap as <see cref="GlobalConfig"/>, <see cref="ClusterCapsConfig"/> and
-        /// <see cref="ClusterNodesConfig"/>, in place of any newer one, under the config lock.
+        /// Stores the config of a bootstrap as <see cref="GlobalConfig"/>, <see cref="ClusterCapsConfig"/>,
+        /// <see cref="ClusterLabels"/> and <see cref="ClusterNodesConfig"/>, in place of any newer one, under the config
+        /// lock.
         /// </summary>
-        internal async Task StoreBootstrapConfigAsync(BucketConfig config)
+        internal async Task StoreBootstrapConfigAsync(ClusterConfig config)
         {
             // The wait ignores a dispose, as the caller's seed handover handles one and closes the seed.
             await _configMutex.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -237,6 +294,7 @@ namespace Couchbase.Core
             {
                 GlobalConfig = config;
                 UpdateClusterCapsConfig(config, replace: true);
+                UpdateClusterLabels(config, replace: true);
                 UpdateClusterNodesConfig(config, replace: true);
             }
             finally
@@ -358,7 +416,8 @@ namespace Couchbase.Core
         /// </remarks>
         internal Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config)
         {
-            _logger.LogDebug("ProcessClusterMap: {0} - {1}", bucket.Name, config.ConfigVersion);
+            _logger.LogDebug("ProcessClusterMap: bucket {bucketName}, revision {revision}", _redactor.MetaData(bucket.Name),
+                config.ConfigVersion);
             List<NodeAdapter> mapNodes;
             List<HostEndpointWithPort> endPoints;
             try
@@ -576,7 +635,7 @@ namespace Couchbase.Core
 
         /// <summary>
         /// Brings the cluster nodes in line with a config, under the config lock. Each entry of
-        /// <see cref="BucketConfigExtensions.GetClusterNodes"/> gets a cluster node, also a host where a bucket has a
+        /// <see cref="ConfigBase.GetClusterNodes"/> gets a cluster node, also a host where a bucket has a
         /// node. Each cluster node that the config does not list is removed and disposed.
         /// </summary>
         /// <remarks>
@@ -596,7 +655,7 @@ namespace Couchbase.Core
         /// a newer view.
         /// </para>
         /// </remarks>
-        private void ReconcileClusterNodes(BucketConfig config)
+        private void ReconcileClusterNodes(ConfigBase config)
         {
             var changed = false;
             while (true)
@@ -667,7 +726,7 @@ namespace Couchbase.Core
             }
         }
 
-        private BucketConfig GetNewerClusterNodesConfig(BucketConfig config) =>
+        private ConfigBase GetNewerClusterNodesConfig(ConfigBase config) =>
             ClusterNodesConfig is { } view && view.ConfigVersion > config.ConfigVersion ? view : null;
 
         /// <summary>
@@ -675,7 +734,7 @@ namespace Couchbase.Core
         /// removed, it gives the nodes their view adapter, marks the view as reconciled and returns true.
         /// Otherwise it changes nothing and returns false.
         /// </summary>
-        private bool TryMatchClusterNodes(BucketConfig view)
+        private bool TryMatchClusterNodes(ConfigBase view)
         {
             if (IsReconciled(view))
             {
@@ -724,67 +783,67 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Applies a config from the config handler. Every config updates the cluster capabilities, and a cluster
-        /// config also updates <see cref="GlobalConfig"/> and the cluster nodes, under the config lock.
+        /// Applies the part of a config that every config carries, the cluster capabilities and the cluster labels.
         /// </summary>
-        internal async Task ApplyClusterConfigAsync(BucketConfig globalConfig)
+        internal void ApplyClusterPart(ConfigBase config)
         {
-            // Every config reaches here, bucket configs included.
-            UpdateClusterCapsConfig(globalConfig);
+            UpdateClusterCapsConfig(config);
+            UpdateClusterLabels(config);
+        }
 
-            // Merge ClusterLabels: prefer incoming values (latest from server), carry forward current values as fallback.
-            // Both configs are updated so labels survive even if GlobalConfig is replaced.
-            if (GlobalConfig is not null)
+        /// <summary>
+        /// Applies a cluster config from the config handler. It updates the cluster capabilities, then
+        /// <see cref="GlobalConfig"/> and the cluster nodes, under the config lock.
+        /// </summary>
+        internal async Task ApplyClusterConfigAsync(ClusterConfig globalConfig)
+        {
+            ApplyClusterPart(globalConfig);
+
+            using var cts = new CancellationTokenSource();
+            await _configMutex.WaitAsync(cts.Token).ConfigureAwait(false);
+
+            try
             {
-                globalConfig.MergeClusterLabels(GlobalConfig);
-            }
+                _logger.LogDebug("Got global config revision: {rev}", globalConfig.Rev);
 
-            if (globalConfig.Name == BucketConfig.GlobalBucketName)
-            {
-                using var cts = new CancellationTokenSource();
-                await _configMutex.WaitAsync(cts.Token).ConfigureAwait(false);
-
-                try
+                // Compare versions first, so a duplicate skips the compare of the nodes.
+                var current = GlobalConfig;
+                if (current is not null && (!globalConfig.IsNewerThan(current) || globalConfig.Equals(current)))
                 {
-                    _logger.LogDebug("Got global config revision: {rev}", globalConfig.Rev);
+                    return;
+                }
 
-                    if (!globalConfig.HasConfigChanges(GlobalConfig, BucketConfig.GlobalBucketName))
+                // A newer bucket config can have removed nodes that this config still lists. So an older config
+                // changes no node, but it is still the newest cluster config and the poll sends its version.
+                // A config at the revision of a reconciled view has no node work left.
+                var view = ClusterNodesConfig;
+                ConfigBase target = globalConfig;
+                if (!globalConfig.IgnoreRev && view is not null && globalConfig.ConfigVersion <= view.ConfigVersion)
+                {
+                    if (globalConfig.ConfigVersion < view.ConfigVersion || IsReconciled(view))
                     {
+                        if (_logger.IsEnabled(LogLevel.Debug))
+                        {
+                            _logger.LogDebug("Storing global config revision {rev} with no node change, as config revision {view} set the nodes.",
+                                globalConfig.ConfigVersion, view.ConfigVersion);
+                        }
+
+                        GlobalConfig = globalConfig;
                         return;
                     }
 
-                    // A newer bucket config can have removed nodes that this config still lists. So an older config
-                    // changes no node, but it is still the newest cluster config and the poll sends its version.
-                    // A config at the revision of a reconciled view has no node work left.
-                    var view = ClusterNodesConfig;
-                    var target = globalConfig;
-                    if (!globalConfig.IgnoreRev && view is not null && globalConfig.ConfigVersion <= view.ConfigVersion)
-                    {
-                        if (globalConfig.ConfigVersion < view.ConfigVersion || IsReconciled(view))
-                        {
-                            if (_logger.IsEnabled(LogLevel.Debug))
-                            {
-                                _logger.LogDebug("Storing global config revision {rev} with no node change, as config revision {view} set the nodes.",
-                                    globalConfig.ConfigVersion, view.ConfigVersion);
-                            }
-
-                            GlobalConfig = globalConfig;
-                            return;
-                        }
-
-                        // The view at this revision has not finished a reconcile, as its apply waits for the lock.
-                        target = view;
-                    }
-
-                    ReconcileClusterNodes(target);
-
-                    GlobalConfig = globalConfig;
-                    UpdateClusterNodesConfig(globalConfig);
+                    // The view at this revision has not finished a reconcile, as its apply waits for the lock.
+                    target = view;
                 }
-                finally
-                {
-                    _configMutex.Release();
-                }
+
+                ReconcileClusterNodes(target);
+
+                GlobalConfig = globalConfig;
+                UpdateClusterNodesConfig(globalConfig);
+            }
+            finally
+            {
+                _configMutex.Release();
             }
         }
     }

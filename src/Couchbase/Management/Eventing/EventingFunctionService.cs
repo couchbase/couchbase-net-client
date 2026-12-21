@@ -1,4 +1,5 @@
 #nullable enable
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System;
 using System.Net.Http;
 using System.Threading;
@@ -14,6 +15,9 @@ namespace Couchbase.Management.Eventing
     /// <inheritdoc cref="IEventingFunctionService" />
     internal class EventingFunctionService : HttpServiceBase, IEventingFunctionService
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Eventing;
+
         private readonly IServiceUriProvider _serviceUriProvider;
         private readonly ILogger<EventingFunctionService> _logger;
         private readonly Redactor _redactor;
@@ -26,6 +30,10 @@ namespace Couchbase.Management.Eventing
             _logger = logger;
             _redactor = redactor;
         }
+
+        /// <inheritdoc />
+        public void RecordError(Exception error, CancellationToken callerToken, bool readOnly) =>
+            HttpClientFactory.RecordError(StatsService, error, callerToken, readOnly);
 
         /// <inheritdoc />
         public Task<HttpResponseMessage> GetAsync(Uri requestUri, IRequestSpan parentSpan, IRequestSpan encodeSpan, CancellationToken token)

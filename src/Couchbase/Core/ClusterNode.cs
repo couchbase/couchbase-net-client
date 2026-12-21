@@ -11,6 +11,7 @@ using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
@@ -31,12 +32,13 @@ using Microsoft.Extensions.ObjectPool;
 
 namespace Couchbase.Core
 {
-    [DebuggerDisplay("{EndPoint}-{_bucketName}-Rev#{NodesAdapter?.ConfigVersion}")]
+    [DebuggerDisplay("{_cachedToString}-Rev#{NodesAdapter?.ConfigVersion}")]
     internal sealed partial class ClusterNode : IClusterNode, IKvHandshakeNode, IOrphanLatencyRecorder, IEquatable<ClusterNode>
     {
         private readonly Guid _id = Guid.NewGuid();
         private readonly ClusterContext _context;
         private readonly TimeProvider _timeProvider;
+        private readonly PeriodicStatsCollector _periodicStats;
         private readonly ILogger<ClusterNode> _logger;
         private readonly Redactor _redactor;
         private readonly IRequestTracer _tracer;
@@ -53,7 +55,7 @@ namespace Couchbase.Core
         private readonly string _cachedToString;
         private readonly ObservableCollection<HostEndpointWithPort> _keyEndPoints = new();
         private volatile bool _disposed;
-        private string _bucketName = BucketConfig.GlobalBucketName;
+        private string _bucketName;
         private IBucket _owner;
         private readonly IOperationConfigurator _operationConfigurator;
         private readonly KvConnectionInitializer _connectionInitializer;
@@ -65,6 +67,7 @@ namespace Couchbase.Core
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
             _timeProvider = TimeProviderOf(context);
+            _periodicStats = context?.PeriodicStats;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _circuitBreaker = circuitBreaker ?? throw new ArgumentException(nameof(circuitBreaker));
             _operationBuilderPool =
@@ -85,7 +88,7 @@ namespace Couchbase.Core
                 _bucketName = bucketName;
             }
 
-            _cachedToString = $"{EndPoint}-{_bucketName}";
+            _cachedToString = _bucketName is null ? EndPoint.ToString() : $"{EndPoint}-{_bucketName}";
 
             KeyEndPoints = new ReadOnlyObservableCollection<HostEndpointWithPort>(_keyEndPoints);
             UpdateKeyEndPoints();
@@ -112,6 +115,7 @@ namespace Couchbase.Core
         {
             _context = context;
             _timeProvider = TimeProviderOf(context);
+            _periodicStats = context?.PeriodicStats;
             _operationBuilderPool = operationBuilderPool;
             _circuitBreaker = circuitBreaker;
             _operationConfigurator = operationConfigurator;
@@ -159,7 +163,7 @@ namespace Couchbase.Core
         /// <remarks>
         /// Cluster and bucket configs share one revision space, so the newest config has the newest view.
         /// The node keeps its adapter when the new adapter comes from an older config, unless that config has
-        /// <see cref="BucketConfig.IgnoreRev"/> set, as on a rebootstrap. An adapter from an equal or newer config
+        /// <see cref="ConfigBase.IgnoreRev"/> set, as on a rebootstrap. An adapter from an equal or newer config
         /// replaces it. After <see cref="ForgetNodesAdapterVersion"/>, the next adapter replaces it whatever its version.
         /// </remarks>
         public NodeAdapter NodesAdapter
@@ -380,29 +384,52 @@ namespace Couchbase.Core
             return manifestOp.GetValue();
         }
 
-        public Task<BucketConfig> GetClusterMap(ConfigVersion? latestVersionOnClient = default, TimeSpan? timeout = default,
-            CancellationToken cancellationToken = default) =>
-            FetchClusterMapAsync(latestVersionOnClient, timeout, pickNetworkAgain: false, cancellationToken);
+        /// <inheritdoc />
+        public Task<ClusterConfig> GetClusterConfig(ConfigVersion? latestVersionOnClient = default,
+            TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
+            FetchConfigAsync(
+                new ClusterConfigOperation
+                {
+                    NetworkSelector = _context.NetworkSelector,
+                    ReceiptLog = _context.ConfigReceiptLog
+                },
+                latestVersionOnClient, timeout, cancellationToken);
 
         /// <inheritdoc />
-        public Task<BucketConfig> GetClusterMapAndPickNetwork(CancellationToken cancellationToken) =>
-            FetchClusterMapAsync(latestVersionOnClient: null, timeout: null, pickNetworkAgain: true, cancellationToken);
+        public Task<ClusterConfig> GetClusterConfigAndPickNetwork(CancellationToken cancellationToken) =>
+            FetchConfigAsync(
+                new ClusterConfigOperation
+                {
+                    NetworkSelector = _context.NetworkSelector,
+                    ReceiptLog = _context.ConfigReceiptLog,
+                    PickNetworkAgain = true
+                },
+                latestVersionOnClient: null, timeout: null, cancellationToken);
 
-        private async Task<BucketConfig> FetchClusterMapAsync(ConfigVersion? latestVersionOnClient, TimeSpan? timeout,
-            bool pickNetworkAgain, CancellationToken cancellationToken)
+        /// <inheritdoc />
+        public Task<BucketConfig> GetBucketConfig(ConfigVersion? latestVersionOnClient = default,
+            TimeSpan? timeout = default, CancellationToken cancellationToken = default) =>
+            FetchConfigAsync(
+                new BucketConfigOperation
+                {
+                    NetworkSelector = _context.NetworkSelector,
+                    ReceiptLog = _context.ConfigReceiptLog,
+                    ConfigBucketName = FixedBucketName
+                },
+                latestVersionOnClient, timeout, cancellationToken);
+
+        private async Task<TConfig> FetchConfigAsync<TConfig>(ConfigOperation<TConfig> configOp,
+            ConfigVersion? latestVersionOnClient, TimeSpan? timeout, CancellationToken cancellationToken)
+            where TConfig : ConfigBase
         {
             // TODO: we should address implicit usage of default cancellation token.
             using var rootSpan = _tracer.KvRootSpan(OuterRequestSpans.ServiceSpan.Internal.GetClusterMap);
-            using var configOp = new Config
-            {
-                OperationBuilderPool = _operationBuilderPool,
-                Opaque = SequenceGenerator.GetNext(),
-                EndPoint = EndPoint,
-                Span = rootSpan,
-                Timeout = timeout ?? _context.ClusterOptions.KvTimeout,
-                NetworkSelector = _context.NetworkSelector,
-                PickNetworkAgain = pickNetworkAgain
-            };
+            using var ownedOp = configOp;
+            configOp.OperationBuilderPool = _operationBuilderPool;
+            configOp.Opaque = SequenceGenerator.GetNext();
+            configOp.EndPoint = EndPoint;
+            configOp.Span = rootSpan;
+            configOp.Timeout = timeout ?? _context.ClusterOptions.KvTimeout;
 
             //This is necessary for compression
             _operationConfigurator.Configure(configOp);
@@ -454,11 +481,13 @@ namespace Couchbase.Core
             BucketConfig config;
             try
             {
-                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector);
+                config = op.ReadConfig(_context.GlobalTranscoder, EndPoint.Host, _context.NetworkSelector,
+                    _context.ConfigReceiptLog, new ConfigSource(EndPoint, ConfigSourceKind.NotMyVBucket));
             }
             catch (Exception e)
             {
-                if (_logger.IsEnabled(LogLevel.Warning))
+                // The config log gave the WARN with the body, so this only adds the op at DEBUG.
+                if (_logger.IsEnabled(LogLevel.Debug))
                 {
                     LogNotMyVBucketConfigUnreadable(e, op.OpCode, _redactor.SystemData(EndPoint), op.Opaque);
                 }
@@ -605,11 +634,22 @@ namespace Couchbase.Core
             TimeSpan? operationLatency;
             var appTelemetryRequestType = AppTelemetryUtils.GetAppTelemetryKvRequestType(op);
 
-            // Only time the ops that App Telemetry records, so the others read no clock.
-            op.BeginAttempt(appTelemetryRequestType is null ? null : _timeProvider);
+            // RFC 0087 periodic stats count every attempt except connection and config housekeeping, and time the
+            // sampled ones. Ops that neither App Telemetry nor the stats time read no clock.
+            var stats = _periodicStats;
+            var counted = stats is not null && !PeriodicStatsCollector.IsHousekeeping(op.OpCode);
+            // A request the retry orchestrator sampled is timed on every attempt; any other op is sampled here.
+            var timed = counted && op.PhaseTiming switch
+            {
+                PhaseTiming.Timed => true,
+                PhaseTiming.NotTimed => false,
+                _ => stats!.ShouldTime(),
+            };
+            op.BeginAttempt(appTelemetryRequestType is null && !timed ? null : _timeProvider);
             op.OrphanLatencyRecorder = this;
             try
             {
+                op.MarkQueued();
                 // Await the send in case the send throws an exception (i.e. SendQueueFullException)
                 await sender(op, state, tokenPair).ConfigureAwait(false);
 
@@ -780,6 +820,15 @@ namespace Couchbase.Core
                 LogKvOperationFailed(e, op.OpCode,_redactor.SystemData(EndPoint),_redactor.OperationKey(op), op.Opaque, op.Header.Status, EffectiveConfigVersion(op));
 
                 throw;
+            }
+            finally
+            {
+                op.EndAttemptPhases();
+                if (counted)
+                {
+                    stats!.Kv.RecordAttempt(timed ? op.DispatchLatency : null, timed ? op.LastServerDuration : null,
+                        stats);
+                }
             }
         }
 
@@ -1079,7 +1128,7 @@ namespace Couchbase.Core
         [LoggerMessage(305, LogLevel.Warning, "Failed to refill connection pool after JWT re-authentication on {endpoint}. The scale controller will retry.")]
         private partial void LogPoolRefillAfterReauthFailed(Exception ex, Redacted<HostEndpointWithPort> endpoint);
 
-        [LoggerMessage(106, LogLevel.Warning, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
+        [LoggerMessage(106, LogLevel.Debug, "The SDK cannot read the config in the not-my-vbucket reply to op {opCode} with opaque {opaque} from {endpoint}. The op goes on without it.")]
         private partial void LogNotMyVBucketConfigUnreadable(Exception ex, OpCode opCode, Redacted<HostEndpointWithPort> endpoint, uint opaque);
 
         [LoggerMessage(500, LogLevel.Debug, "The first connect to {endpoint} failed. The node keeps trying in the background.")]

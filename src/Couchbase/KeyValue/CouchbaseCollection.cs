@@ -9,6 +9,7 @@ using Couchbase.Core;
 using Couchbase.Core.Compatibility;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
@@ -186,13 +187,14 @@ namespace Couchbase.KeyValue
                     limit = samplingScan.Limit;
                 }
 
-                var emptyPartitions = 0;
                 var count = 0ul;
-                while (emptyPartitions < partitionCount)
+
+                // RFC 73: read each partition to its end before the scan on the next one is created. The server
+                // limits the number of open scans and answers Busy to a create above the limit. If partitions were
+                // left part-read, the retries of that create would wait for scans that nothing reads or closes.
+                foreach (var partitionScan in partitionScans)
                 {
-                    // A partition with no documents in range answers the create with KeyNotFound. It is done too.
-                    foreach (var partitionScan in partitionScans.Where(x =>
-                                 x.Status is not (ResponseStatus.RangeScanComplete or ResponseStatus.KeyNotFound)))
+                    do
                     {
                         options.TokenValue.ThrowIfEitherCancellationRequested(cancellationToken);
 
@@ -215,7 +217,7 @@ namespace Couchbase.KeyValue
                                 var overLimit = isSamplingScan && count >= limit;
                                 if (overLimit || scanResult == null)
                                 {
-                                    // The finally block closes the scans that are still open.
+                                    // The finally block closes the scan if it is still open.
                                     endedByScan = true;
                                     completed = true;
                                     yield break;
@@ -226,10 +228,9 @@ namespace Couchbase.KeyValue
                                 count++;
                             }
                         }
-                    }
-                    emptyPartitions = partitionScans.Count(x =>
-                        x.Status == ResponseStatus.RangeScanComplete ||
-                        x.Status == ResponseStatus.KeyNotFound);
+
+                        // A partition with no documents in range answers the create with KeyNotFound. It is done too.
+                    } while (partitionScan.Status is not (ResponseStatus.RangeScanComplete or ResponseStatus.KeyNotFound));
                 }
 
                 completed = true;
@@ -1470,7 +1471,16 @@ namespace Couchbase.KeyValue
             if (RequiresCid())
             {
                 //Get the collection ID
-                await PopulateCidAsync(parentSpan: parentSpan).ConfigureAwait(false);
+                try
+                {
+                    await PopulateCidAsync(parentSpan: parentSpan).ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    // The request fails before it is sent, so the RetryOrchestrator does not count it (RFC 0087).
+                    _bucket.Context?.PeriodicStats?.RecordError(StatsService.Kv, e.GetType());
+                    throw;
+                }
             }
         }
 

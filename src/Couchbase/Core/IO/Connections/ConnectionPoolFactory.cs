@@ -1,5 +1,6 @@
 using System;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.IO.Connections.DataFlow;
 using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
@@ -13,6 +14,7 @@ namespace Couchbase.Core.IO.Connections
     /// </summary>
     internal class ConnectionPoolFactory : IConnectionPoolFactory
     {
+        private readonly PeriodicStatsSource? _periodicStats;
         private readonly IConnectionFactory _connectionFactory;
         private readonly ClusterOptions _clusterOptions;
         private readonly IConnectionPoolScaleControllerFactory _scaleControllerFactory;
@@ -22,13 +24,15 @@ namespace Couchbase.Core.IO.Connections
 
         public ConnectionPoolFactory(IConnectionFactory connectionFactory, ClusterOptions clusterOptions,
             IConnectionPoolScaleControllerFactory scaleControllerFactory, Redactor redactor,
-            ILogger<DataFlowConnectionPool> dataFlowLogger, TimeProvider timeProvider)
+            ILogger<DataFlowConnectionPool> dataFlowLogger, TimeProvider timeProvider,
+            PeriodicStatsSource? periodicStats = null)
         {
             _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
             _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
             _clusterOptions = clusterOptions ?? throw new ArgumentNullException(nameof(clusterOptions));
             _scaleControllerFactory = scaleControllerFactory ?? throw new ArgumentNullException(nameof(scaleControllerFactory));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
+            _periodicStats = periodicStats;
             _dataFlowLogger = dataFlowLogger ?? throw new ArgumentNullException(nameof(dataFlowLogger));
         }
 
@@ -52,7 +56,8 @@ namespace Couchbase.Core.IO.Connections
                 {
                     ConnectTimeout = _clusterOptions.KvConnectTimeout,
                     ConnectClock = _timeProvider,
-                    ConnectRedactor = _redactor
+                    ConnectRedactor = _redactor,
+                ConnectStats = _periodicStats?.Collector
                 };
             }
 
@@ -74,7 +79,8 @@ namespace Couchbase.Core.IO.Connections
                 MaximumSize = maximumSize,
                 ConnectTimeout = _clusterOptions.KvConnectTimeout,
                 ConnectClock = _timeProvider,
-                ConnectRedactor = _redactor
+                ConnectRedactor = _redactor,
+                ConnectStats = _periodicStats?.Collector
             };
         }
     }

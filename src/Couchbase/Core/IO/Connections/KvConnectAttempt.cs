@@ -169,6 +169,36 @@ namespace Couchbase.Core.IO.Connections
         };
 
         /// <summary>
+        /// The category of a failed attempt, from the error of the step or the error that ended the connection.
+        /// </summary>
+        /// <param name="error">The error of the step that failed. Set to <paramref name="connectionError"/> when that
+        /// one gives the category.</param>
+        /// <param name="connectionError">The error that ended the connection, or null.</param>
+        /// <param name="attempt">The attempt.</param>
+        /// <param name="deadlineExpired">Whether the attempt's KvConnectTimeout deadline ended it.</param>
+        public static KvConnectFailureCategory Classify(ref Exception error, Exception? connectionError,
+            KvConnectAttempt attempt, bool deadlineExpired)
+        {
+            var category = Classify(error, attempt.Stage, deadlineExpired, attempt.UsesTls);
+
+            // When the connection ends during a step, the step gets only a general transport failure. The error
+            // that ended the connection says why, for example a TLS 1.3 alert at the HELLO read (RFC 0087).
+            if (connectionError is not null && !deadlineExpired)
+            {
+                var connectionCategory = Classify(connectionError, attempt.Stage, deadlineExpired: false,
+                    attempt.UsesTls);
+                if (connectionCategory == KvConnectFailureCategory.TlsFailure ||
+                    category == KvConnectFailureCategory.Other)
+                {
+                    error = connectionError;
+                    category = connectionCategory;
+                }
+            }
+
+            return category;
+        }
+
+        /// <summary>
         /// The category of a failed attempt.
         /// </summary>
         /// <param name="error">The error that ended the attempt.</param>
@@ -342,21 +372,7 @@ namespace Couchbase.Core.IO.Connections
             var level = LogLevel.Warning;
             try
             {
-                var category = KvConnectAttempt.Classify(error, attempt.Stage, deadlineExpired, attempt.UsesTls);
-
-                // When the connection ends during a step, the step gets only a general transport failure. The error
-                // that ended the connection says why, for example a TLS 1.3 alert at the HELLO read (RFC 0087).
-                if (connectionError is not null && !deadlineExpired)
-                {
-                    var connectionCategory = KvConnectAttempt.Classify(connectionError, attempt.Stage,
-                        deadlineExpired: false, attempt.UsesTls);
-                    if (connectionCategory == KvConnectFailureCategory.TlsFailure ||
-                        category == KvConnectFailureCategory.Other)
-                    {
-                        error = connectionError;
-                        category = connectionCategory;
-                    }
-                }
+                var category = KvConnectAttempt.Classify(ref error, connectionError, attempt, deadlineExpired);
 
                 // The node does not host the bucket. That is expected at bootstrap, so it is not a warning.
                 level = category == KvConnectFailureCategory.BucketNotOnNode ? LogLevel.Debug : LogLevel.Warning;

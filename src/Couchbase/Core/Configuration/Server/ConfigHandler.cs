@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Threading.Tasks.Dataflow;
@@ -20,13 +19,15 @@ namespace Couchbase.Core.Configuration.Server
     internal class ConfigHandler : IConfigHandler
     {
         private readonly ILogger<ConfigHandler> _logger;
-        private readonly Redactor _redactor;
 
-        // Holds the names of pending configs in arrival order and processes them one at a time.
-        private ActionBlock<string>? _configQueue;
+        // Holds the bucket name of each pending config in arrival order, or null for the cluster config, and
+        // processes them one at a time.
+        private ActionBlock<string?>? _configQueue;
 
-        // One config per name until the worker takes it. A newer config replaces it and keeps its place.
-        private readonly Dictionary<string, BucketConfig> _pendingConfigs = new();
+        // One cluster config and one config per bucket until the worker takes it. A newer config replaces it and keeps
+        // its place. Both are guarded by the lock on _pendingBucketConfigs.
+        private ClusterConfig? _pendingClusterConfig;
+        private readonly Dictionary<string, BucketConfig> _pendingBucketConfigs = new();
 
         private readonly CancellationTokenSource _tokenSource = new();
         private readonly ClusterContext _context;
@@ -37,6 +38,8 @@ namespace Couchbase.Core.Configuration.Server
 
         private readonly HashSet<IConfigUpdateEventSink> _configChangedSubscribers = new();
 
+        // Set once the cluster context takes configs, see SubscribeCluster.
+        private volatile bool _clusterSubscribed;
         private volatile bool _running;
         private volatile bool _disposed;
 
@@ -45,7 +48,6 @@ namespace Couchbase.Core.Configuration.Server
             _context = context ?? throw new ArgumentNullException(nameof(context));
             _configListenerFactory = configListenerFactory ?? throw new ArgumentNullException(nameof(configListenerFactory));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            _redactor = context.ServiceProvider.GetRequiredService<Redactor>();
         }
 
         public void Start()
@@ -55,7 +57,9 @@ namespace Couchbase.Core.Configuration.Server
                 throw new InvalidOperationException($"{nameof(ConfigHandler)} has already been started.");
             }
 
-            _configQueue = new ActionBlock<string>(name => ProcessAsync(TakePendingConfig(name)),
+            _configQueue = new ActionBlock<string?>(bucketName => bucketName is null
+                    ? ProcessClusterConfigAsync(TakePendingClusterConfig())
+                    : ProcessBucketConfigAsync(TakePendingBucketConfig(bucketName)),
                 new ExecutionDataflowBlockOptions
                 {
                     MaxDegreeOfParallelism = 1,
@@ -78,26 +82,61 @@ namespace Couchbase.Core.Configuration.Server
                 if ((name is null || listener.Key == name) && !listener.Value.Started)
                 {
                     _logger.LogDebug("Starting the HTTP streaming listener of {name}.", listener.Key);
-                    listener.Value.StartListening();
+                    try
+                    {
+                        listener.Value.StartListening();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // The bucket of this listener closed during the walk. The other listeners still start.
+                    }
                 }
             }
         }
 
-        private BucketConfig TakePendingConfig(string name)
+        private ClusterConfig TakePendingClusterConfig()
         {
-            lock (_pendingConfigs)
+            lock (_pendingBucketConfigs)
             {
-                var config = _pendingConfigs[name];
-                _pendingConfigs.Remove(name);
+                var config = _pendingClusterConfig!;
+                _pendingClusterConfig = null;
                 return config;
             }
         }
 
-        private async Task ProcessAsync(BucketConfig newMap)
+        private BucketConfig TakePendingBucketConfig(string bucketName)
+        {
+            lock (_pendingBucketConfigs)
+            {
+                var config = _pendingBucketConfigs[bucketName];
+                _pendingBucketConfigs.Remove(bucketName);
+                return config;
+            }
+        }
+
+        private async Task ProcessClusterConfigAsync(ClusterConfig config)
         {
             try
             {
-                _context.UpdateAppTelemetryConfig(newMap);
+                _context.UpdateAppTelemetryClusterConfig(config);
+
+                _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", config.Rev);
+                if (_clusterSubscribed)
+                {
+                    await _context.ClusterConfigUpdatedAsync(config).ConfigureAwait(false);
+                }
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "Error processing new clusterOptions");
+            }
+        }
+
+        private async Task ProcessBucketConfigAsync(BucketConfig config)
+        {
+            try
+            {
+                _context.UpdateAppTelemetryBucketConfig(config);
 
                 List<IConfigUpdateEventSink> subscribers;
                 lock (_configChangedSubscribers)
@@ -105,8 +144,21 @@ namespace Couchbase.Core.Configuration.Server
                     subscribers = _configChangedSubscribers.ToList();
                 }
 
-                _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", newMap.Rev);
-                var tasks = subscribers.Select(p => p.ConfigUpdatedAsync(newMap));
+                _logger.LogDebug(LoggingEvents.ConfigEvent, "Receiving new map revision {revision}", config.Rev);
+                if (_clusterSubscribed)
+                {
+                    // A failure here must not keep the config from the buckets.
+                    try
+                    {
+                        _context.BucketConfigUpdated(config);
+                    }
+                    catch (Exception e)
+                    {
+                        _logger.LogWarning(e, "Error applying a bucket config to the cluster context");
+                    }
+                }
+
+                var tasks = subscribers.Select(p => p.ConfigUpdatedAsync(config));
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
             catch (Exception e)
@@ -115,55 +167,76 @@ namespace Couchbase.Core.Configuration.Server
             }
         }
 
-        public void Publish(BucketConfig config)
+        public void PublishClusterConfig(ClusterConfig config)
         {
             //A null config should not make it to the processor
-            if(config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
+            if (config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
 
-            // Trace only: this runs for every config a not-my-vbucket reply carries, before the newer check, and
-            // serializing it is costly during a rebalance.
-            if (_logger.IsEnabled(LogLevel.Trace))
+            var configQueue = GetQueueForPublish();
+            lock (_pendingBucketConfigs)
             {
-                try
+                if (_pendingClusterConfig is { } pending)
                 {
-                    _logger.LogTrace(LoggingEvents.ConfigEvent, "Publishing config {config}",
-                        _redactor.SystemData(
-                            JsonSerializer.Serialize(config, InternalSerializationContext.Default.BucketConfig)));
+                    if (config.IsNewerThan(pending))
+                    {
+                        _pendingClusterConfig = config;
+                    }
+
+                    return;
                 }
-                catch (Exception ex)
+
+                _pendingClusterConfig = config;
+                if (!configQueue.Post(null))
                 {
-                    _logger.LogWarning(ex, "Failed to serialize config");
+                    _pendingClusterConfig = null;
+                    _logger.LogWarning(LoggingEvents.ConfigEvent, "Failed to queue new cluster configuration.");
                 }
             }
+        }
 
+        public void PublishBucketConfig(BucketConfig config)
+        {
+            //A null config should not make it to the processor
+            if (config == null) ThrowHelper.ThrowArgumentNullException(nameof(config));
+
+            var configQueue = GetQueueForPublish();
+            var name = config.Name;
+            lock (_pendingBucketConfigs)
+            {
+                if (_pendingBucketConfigs.TryGetValue(name, out var pending))
+                {
+                    if (config.IsNewerThan(pending))
+                    {
+                        _pendingBucketConfigs[name] = config;
+                    }
+
+                    return;
+                }
+
+                _pendingBucketConfigs.Add(name, config);
+                if (!configQueue.Post(name))
+                {
+                    _pendingBucketConfigs.Remove(name);
+                    _logger.LogWarning(LoggingEvents.ConfigEvent, "Failed to queue new cluster configuration.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Returns the queue, or throws when the handler is stopped.
+        /// </summary>
+        private ActionBlock<string?> GetQueueForPublish()
+        {
             var configQueue = _configQueue;
             if (configQueue?.Completion.IsCompleted ?? true)
             {
                 throw new ContextStoppedException("ConfigHandler is in stopped mode.");
             }
 
-            // A config with no name is the cluster config.
-            var name = config.Name ?? BucketConfig.GlobalBucketName;
-            lock (_pendingConfigs)
-            {
-                if (_pendingConfigs.TryGetValue(name, out var pending))
-                {
-                    if (config.IsNewerThan(pending))
-                    {
-                        _pendingConfigs[name] = config;
-                    }
-
-                    return;
-                }
-
-                _pendingConfigs.Add(name, config);
-                if (!configQueue.Post(name))
-                {
-                    _pendingConfigs.Remove(name);
-                    _logger.LogWarning(LoggingEvents.ConfigEvent, "Failed to queue new cluster configuration.");
-                }
-            }
+            return configQueue;
         }
+
+        public void SubscribeCluster() => _clusterSubscribed = true;
 
         public void Subscribe(IConfigUpdateEventSink bucket)
         {
@@ -195,12 +268,20 @@ namespace Couchbase.Core.Configuration.Server
                 _configChangedSubscribers.Remove(configSubscriber);
             }
 
-            if (configSubscriber is MemcachedBucket)
+            var listeners = _httpConfigListeners;
+            if (listeners is null
+                || !listeners.TryGetValue(configSubscriber.Name, out var listener)
+                || !ReferenceEquals(listener.ConfigSubscriber, configSubscriber))
             {
-                if (_httpConfigListeners?.TryRemove(configSubscriber.Name, out var listener) ?? false)
-                {
-                    listener.Dispose();
-                }
+                return;
+            }
+
+            // The entry is removed only while it still holds this listener, as a bucket with the same name may have
+            // subscribed since.
+            var entry = new KeyValuePair<string, HttpStreamingConfigListener>(configSubscriber.Name, listener);
+            if (((ICollection<KeyValuePair<string, HttpStreamingConfigListener>>)listeners).Remove(entry))
+            {
+                listener.Dispose();
             }
         }
 
@@ -214,6 +295,7 @@ namespace Couchbase.Core.Configuration.Server
 
             _running = false;
             _disposed = true;
+            _clusterSubscribed = false;
 
             _tokenSource.Cancel();
             _tokenSource.Dispose();

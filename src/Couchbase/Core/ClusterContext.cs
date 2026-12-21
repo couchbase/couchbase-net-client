@@ -2,8 +2,10 @@ using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.OrphanResponseReporting;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
@@ -23,7 +25,7 @@ using System.Threading.Tasks;
 
 namespace Couchbase.Core
 {
-    internal class ClusterContext : IDisposable, IConfigUpdateEventSink
+    internal class ClusterContext : IDisposable
     {
         /// <summary>
         /// Transcoder for use on internal key/value operations.
@@ -64,6 +66,38 @@ namespace Couchbase.Core
         /// </summary>
         public SdkInstanceId InstanceId { get; } = new();
 
+        /// <summary>
+        /// The periodic stats of this cluster (RFC 0087), or null when they are disabled.
+        /// </summary>
+        public PeriodicStatsCollector PeriodicStats { get; }
+
+        private readonly PeriodicStatsReporter _periodicStatsReporter;
+
+        // The KV requests queued for a connection or sent and not yet answered, for the in-flight peak of the
+        // periodic stats. The reporter reads it once a second, so the KV path keeps no shared count.
+        private long KvInFlight()
+        {
+            long total = 0;
+            foreach (var node in GetAllNodes())
+            {
+                if (node.ConnectionPool is not { } pool)
+                {
+                    continue;
+                }
+
+                total += pool.PendingSends;
+                foreach (var connection in pool.GetConnections())
+                {
+                    if (connection is MultiplexingConnection multiplexing)
+                    {
+                        total += multiplexing.InFlightCount;
+                    }
+                }
+            }
+
+            return total;
+        }
+
         public ClusterContext(ICluster cluster, CancellationTokenSource tokenSource, ClusterOptions options)
         {
             Cluster = cluster;
@@ -75,13 +109,37 @@ namespace Couchbase.Core
             // Register this instance of ClusterContext
             options.AddClusterService(this);
             options.AddClusterService(InstanceId);
+            var periodicStats = new PeriodicStatsSource();
+            options.AddClusterService(periodicStats);
 
             ServiceProvider = options.BuildServiceProvider();
 
+            // RFC 0087 periodic stats, made here as the collector reads the provider's clock.
+            if (options.PeriodicStats.Mode != PeriodicStatsMode.Disabled)
+            {
+                var clock = ServiceProvider.GetRequiredService<TimeProvider>();
+                periodicStats.Collector = new PeriodicStatsCollector(clock, options.PeriodicStats.SampleEvery)
+                {
+                    StartedAt = clock.GetUtcNow(),
+                };
+            }
+
+            PeriodicStats = periodicStats.Collector;
+
             _logger = ServiceProvider.GetRequiredService<ILogger<ClusterContext>>();
+            if (PeriodicStats is not null)
+            {
+                _periodicStatsReporter = new PeriodicStatsReporter(PeriodicStats, options.PeriodicStats,
+                    InstanceId.Text, ServiceProvider.GetRequiredService<TimeProvider>(), new SystemSampler(),
+                    KvInFlight, ServiceProvider.GetRequiredService<ILogger<PeriodicStatsReporter>>());
+                _periodicStatsReporter.Start();
+            }
+
             _redactor = ServiceProvider.GetRequiredService<Redactor>();
             NetworkSelector = new NetworkSelector(options,
                 ServiceProvider.GetRequiredService<ILogger<NetworkSelector>>(), _redactor);
+            ConfigReceiptLog = new ConfigReceiptLog(ServiceProvider.GetRequiredService<ILogger<ConfigReceiptLog>>(),
+                _redactor);
 
             _configHandler = ServiceProvider.GetRequiredService<IConfigHandler>();
             var clusterNodeFactory = ServiceProvider.GetRequiredService<IClusterNodeFactory>();
@@ -95,16 +153,16 @@ namespace Couchbase.Core
                 ServiceProvider.GetRequiredService<ILogger<ConfigPushHandler>>(), _redactor);
             _clusterBootstrap = new ClusterBootstrap(options, _lifetime,
                 () => ServiceProvider.GetRequiredService<IDnsResolver>(), clusterNodeFactory, Topology,
-                GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryConfig, () => _configHandler.Subscribe(this),
+                GlobalConfigRefresher, GetAllNodes, UpdateAppTelemetryClusterConfig, () => _configHandler.SubscribeCluster(),
                 NetworkSelector, ServiceProvider.GetRequiredService<ILogger<ClusterBootstrap>>(), _redactor);
             var timeProvider = ServiceProvider.GetRequiredService<TimeProvider>();
             var openBuckets = new OpenBucketsView(Buckets);
             var httpClusterMap = ServiceProvider.GetRequiredService<IHttpClusterMapFactory>().Create(this);
             _bucketOpener = new BucketOpener(options, _lifetime, openBuckets, RegisterBucket,
-                UpdateAppTelemetryConfig, Topology, clusterNodeFactory,
+                UpdateAppTelemetryBucketConfig, Topology, clusterNodeFactory,
                 () => ServiceProvider.GetRequiredService<IBucketFactory>(), httpClusterMap, NetworkSelector,
                 timeProvider, ServiceProvider.GetRequiredService<ILogger<BucketOpener>>(), _redactor);
-            Rebootstrapper = new Rebootstrapper(options, _lifetime, openBuckets, UpdateAppTelemetryConfig, Topology,
+            Rebootstrapper = new Rebootstrapper(options, _lifetime, openBuckets, UpdateAppTelemetryBucketConfig, Topology,
                 _clusterBootstrap, clusterNodeFactory, timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(), _redactor);
 
@@ -125,6 +183,11 @@ namespace Couchbase.Core
         /// Picks the network of the cluster and gives the network that each config is mapped on.
         /// </summary>
         internal NetworkSelector NetworkSelector { get; }
+
+        /// <summary>
+        /// Logs each config when the SDK parses it (RFC 0087).
+        /// </summary>
+        internal ConfigReceiptLog ConfigReceiptLog { get; }
 
         /// <summary>
         /// Bootstraps again when no node returns a config, and reloads the open buckets.
@@ -157,9 +220,11 @@ namespace Couchbase.Core
         /// </summary>
         public ICouchbaseServiceProvider ServiceProvider { get; }
 
-        public BucketConfig GlobalConfig => Topology.GlobalConfig;
+        public ClusterConfig GlobalConfig => Topology.GlobalConfig;
 
-        internal BucketConfig ClusterCapsConfig => Topology.ClusterCapsConfig;
+        internal ConfigBase ClusterCapsConfig => Topology.ClusterCapsConfig;
+
+        internal ClusterLabels ClusterLabels => Topology.ClusterLabels;
 
         internal event Action ClusterCapsChanged { add => Topology.ClusterCapsChanged += value; remove => Topology.ClusterCapsChanged -= value; }
 
@@ -172,8 +237,6 @@ namespace Couchbase.Core
         /// Handles the config pushes that the server sends on the KV connections of every node.
         /// </summary>
         internal ConfigPushHandler ConfigPushHandler { get; }
-
-        public bool IsGlobal => GlobalConfig != null && GlobalConfig.IsGlobal;
 
         internal bool HasOpenBuckets => !Buckets.IsEmpty;
 
@@ -257,21 +320,20 @@ namespace Couchbase.Core
         }
 
         /// <summary>
-        /// Feeds a config to App Telemetry. Skips configs of closed buckets, because they can still be queued.
+        /// Feeds a cluster config to App Telemetry.
         /// </summary>
-        internal void UpdateAppTelemetryConfig(BucketConfig config)
+        internal void UpdateAppTelemetryClusterConfig(ClusterConfig config) =>
+            ServiceProvider.GetService<IAppTelemetryCollector>()?.OnClusterConfigUpdated(config);
+
+        /// <summary>
+        /// Feeds a bucket config to App Telemetry. Skips configs of closed buckets, because they can still be queued.
+        /// </summary>
+        internal void UpdateAppTelemetryBucketConfig(BucketConfig config)
         {
-            var collector = ServiceProvider.GetService<IAppTelemetryCollector>();
-
-            // A config with no name comes from a connection with no bucket, so it is the cluster config.
-            if (config.Name is null || config.IsGlobal)
-            {
-                collector?.OnConfigUpdated(config);
-                return;
-            }
-
             if (!Buckets.ContainsKey(config.Name)) return;
-            collector?.OnConfigUpdated(config);
+
+            var collector = ServiceProvider.GetService<IAppTelemetryCollector>();
+            collector?.OnBucketConfigUpdated(config);
 
             // The bucket can close during the update, after RemoveBucket dropped its endpoints. Drop them again.
             if (!Buckets.ContainsKey(config.Name))
@@ -284,7 +346,7 @@ namespace Couchbase.Core
         {
             //Ignore any null configs if config deduping is enabled
             if (bucketConfig == null) return;
-            _configHandler.Publish(bucketConfig);
+            _configHandler.PublishBucketConfig(bucketConfig);
         }
 
         public IClusterNode GetRandomNodeForService(ServiceType service, string bucketName = null)
@@ -368,7 +430,7 @@ namespace Couchbase.Core
         /// </summary>
         public IEnumerable<IClusterNode> GetNodes(string bucketName)
         {
-            if (bucketName is null or BucketConfig.GlobalBucketName)
+            if (bucketName is null)
             {
                 return GetAllNodes();
             }
@@ -464,7 +526,10 @@ namespace Couchbase.Core
 
         public Task ProcessClusterMapAsync(BucketBase bucket, BucketConfig config) => Topology.ProcessClusterMapAsync(bucket, config);
 
-        public async Task ConfigUpdatedAsync(BucketConfig globalConfig)
+        /// <summary>
+        /// Applies a cluster config from the config handler.
+        /// </summary>
+        internal async Task ClusterConfigUpdatedAsync(ClusterConfig globalConfig)
         {
 #if DEBUG
             _logger.LogDebug("Global nodes: {nodes}", this.Nodes.Count);
@@ -477,8 +542,10 @@ namespace Couchbase.Core
             await Topology.ApplyClusterConfigAsync(globalConfig).ConfigureAwait(false);
         }
 
-        public string Name => BucketConfig.GlobalBucketName;
-        public IEnumerable<IClusterNode> ClusterNodes => Nodes;
+        /// <summary>
+        /// Applies the cluster capabilities and the cluster labels of a bucket config from the config handler.
+        /// </summary>
+        internal void BucketConfigUpdated(BucketConfig bucketConfig) => Topology.ApplyClusterPart(bucketConfig);
 
         public void Dispose()
         {
@@ -521,6 +588,9 @@ namespace Couchbase.Core
             }
 
             RemoveAllNodes(KvConnectionEnding.ClusterDisposed);
+
+            // Last, so that the final stats include the connections that the dispose closed.
+            _periodicStatsReporter?.Dispose();
         }
     }
 }

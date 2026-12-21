@@ -31,7 +31,7 @@ namespace Couchbase.Core.DI
         public HttpStreamingConfigListener Create(IConfigUpdateEventSink configSubscriber, IConfigHandler configHandler) =>
             new HttpStreamingConfigListener(configSubscriber, _clusterOptions,
                 _serviceProvider.GetRequiredService<ICouchbaseHttpClientFactory>(), // Get each time so it's not a singleton
-                configHandler, _context.NetworkSelector, _logger);
+                configHandler, _context.NetworkSelector, _logger, _context.ConfigReceiptLog);
     }
 }
 

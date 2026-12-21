@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -82,7 +83,7 @@ namespace Couchbase.Management.Buckets
             {
                 // create bucket
                 var content = new FormUrlEncodedContent(settings!.ToFormValues());
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -132,6 +133,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (BucketExistsException buc)
             {
+                _httpClientFactory.RecordError(StatsService.Management, buc, options.TokenValue, readOnly: false);
                 tracker.SetError(buc);
                 _logger.LogError("Failed to create bucket with name {settings.Name} because it already exists",
                     _redactor.MetaData(settings.Name));
@@ -140,6 +142,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to create bucket with name {settings.Name} - {uri}",
@@ -185,7 +188,7 @@ namespace Couchbase.Management.Buckets
             {
                 // upsert bucket
                 var content = new FormUrlEncodedContent(settings!.ToFormValues(isUpdate: true));
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -223,6 +226,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 operationElapsed = requestStopwatch.Elapsed;
                 _logger.LogError(exception, "Failed to upsert bucket with name {settings.Name} - {uri}",
@@ -263,7 +267,7 @@ namespace Couchbase.Management.Buckets
                 bucketName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -312,6 +316,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 operationElapsed = requestStopwatch.Elapsed;
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to drop bucket with name {bucketName}",
@@ -355,7 +360,7 @@ namespace Couchbase.Management.Buckets
                 bucketName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.PostAsync(uri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -417,6 +422,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (BucketNotFoundException buc)
             {
+                _httpClientFactory.RecordError(StatsService.Management, buc, options.TokenValue, readOnly: false);
                 tracker.SetError(buc);
                 _logger.LogError("Unable to flush bucket with name {bucketName} because it does not exist",
                     _redactor.MetaData(bucketName));
@@ -425,6 +431,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (BucketIsNotFlushableException buc)
             {
+                _httpClientFactory.RecordError(StatsService.Management, buc, options.TokenValue, readOnly: false);
                 tracker.SetError(buc);
                 _logger.LogError("Failed to flush bucket with name {bucketName} because it is not flushable",
                     _redactor.MetaData(bucketName));
@@ -433,6 +440,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 operationElapsed = requestStopwatch.Elapsed;
                 _logger.LogError(exception, "Failed to flush bucket with name {bucketName}",
@@ -474,7 +482,7 @@ namespace Couchbase.Management.Buckets
 
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -520,6 +528,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to get all buckets - {uri}", _redactor.SystemData(uri));
@@ -562,7 +571,7 @@ namespace Couchbase.Management.Buckets
                 bucketName);
             try
             {
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
@@ -614,6 +623,7 @@ namespace Couchbase.Management.Buckets
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: true);
                 operationElapsed = requestStopwatch.Elapsed;
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to get bucket with name {bucketName} - {uri}",

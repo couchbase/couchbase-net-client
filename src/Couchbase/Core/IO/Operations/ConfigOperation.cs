@@ -47,7 +47,11 @@ namespace Couchbase.Core.IO.Operations
     Revision     (32-39): 0x0102030405060708 (72623859790382856 in base-10)
     */
 
-    internal sealed class Config : OperationBase<BucketConfig>
+    /// <summary>
+    /// Fetches the config that the connection has selected. The two sealed operations below say which kind of
+    /// config the reply holds.
+    /// </summary>
+    internal abstract class ConfigOperation<TConfig> : OperationBase<TConfig> where TConfig : ConfigBase
     {
         /// <inheritdoc />
         // cluster map request, no document key.
@@ -65,10 +69,9 @@ namespace Couchbase.Core.IO.Operations
         internal NetworkSelector NetworkSelector { get; init; }
 
         /// <summary>
-        /// True when the parse picks the network again on this config, for the seed fetch of a rebootstrap from new
-        /// DNS SRV records.
+        /// The config log of the cluster, which logs the config when it is parsed.
         /// </summary>
-        internal bool PickNetworkAgain { get; init; }
+        internal ConfigReceiptLog ReceiptLog { get; init; }
 
         protected override void BeginSend()
         {
@@ -107,9 +110,9 @@ namespace Couchbase.Core.IO.Operations
 
         public override OpCode OpCode => OpCode.GetClusterConfig;
 
-        public override BucketConfig GetValue()
+        public override TConfig GetValue()
         {
-            BucketConfig bucketConfig = null;
+            TConfig config = null;
             if (GetSuccess() && Data.Length > 0)
             {
                 try
@@ -120,8 +123,7 @@ namespace Couchbase.Core.IO.Operations
                     var offset = Header.BodyOffset;
                     var length = Header.TotalLength - Header.BodyOffset;
 
-                    bucketConfig = ConfigParser.Parse(buffer.Slice(offset, length), Header.DataType, EndPoint.Host,
-                        Transcoder, OperationCompressor, Span, NetworkSelector, PickNetworkAgain);
+                    config = Parse(buffer.Slice(offset, length));
                 }
                 catch (Exception e)
                 {
@@ -130,8 +132,50 @@ namespace Couchbase.Core.IO.Operations
                 }
             }
 
-            return bucketConfig;
+            return config;
         }
+
+        /// <summary>
+        /// Where the config came from, for the config log.
+        /// </summary>
+        protected ConfigSource Source => new(EndPoint, ConfigSourceKind.KvFetch);
+
+        /// <summary>
+        /// Parses the config in the body of the reply with the parser entry of its kind.
+        /// </summary>
+        protected abstract TConfig Parse(ReadOnlyMemory<byte> body);
+    }
+
+    /// <summary>
+    /// Fetches the cluster config on a connection with no bucket.
+    /// </summary>
+    internal sealed class ClusterConfigOperation : ConfigOperation<ClusterConfig>
+    {
+        /// <summary>
+        /// True when the parse picks the network again on this config, for the seed fetch of a rebootstrap from new
+        /// DNS SRV records.
+        /// </summary>
+        internal bool PickNetworkAgain { get; init; }
+
+        protected override ClusterConfig Parse(ReadOnlyMemory<byte> body) =>
+            ConfigParser.ParseClusterConfig(body, Header.DataType, EndPoint.Host, Transcoder, OperationCompressor, Span,
+                NetworkSelector, ReceiptLog, Source, PickNetworkAgain);
+    }
+
+    /// <summary>
+    /// Fetches the config of the bucket that the connection has selected.
+    /// </summary>
+    internal sealed class BucketConfigOperation : ConfigOperation<BucketConfig>
+    {
+        /// <summary>
+        /// The bucket of the connection. Only the log of a config that the SDK cannot read uses it, so it is kept
+        /// apart from <see cref="OperationBase.BucketName"/>, which goes on spans.
+        /// </summary>
+        internal string ConfigBucketName { get; init; }
+
+        protected override BucketConfig Parse(ReadOnlyMemory<byte> body) =>
+            ConfigParser.ParseBucketConfig(body, Header.DataType, EndPoint.Host, Transcoder, OperationCompressor, Span,
+                NetworkSelector, ReceiptLog, Source, ConfigBucketName);
     }
 }
 

@@ -537,9 +537,8 @@ namespace Couchbase.UnitTests.Core
 
         private static NodeAdapter Adapter(string host, Services services)
         {
-            var config = new BucketConfig
+            var config = new ClusterConfig
             {
-                Name = BucketConfig.GlobalBucketName,
                 NodesExt = [new NodesExt { Hostname = host, Services = services }]
             };
             config.OnDeserialized();

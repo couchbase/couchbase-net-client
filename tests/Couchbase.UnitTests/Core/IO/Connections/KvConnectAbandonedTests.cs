@@ -78,7 +78,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Equal(LogLevel.Warning, entry.Level);
         }
 
-        private (IConnectionPool Pool, Func<(LogLevel Level, string Message)[]> Entries) Create(PoolKind kind)
+        private (IConnectionPool Pool, Func<LogEntry[]> Entries) Create(PoolKind kind)
         {
             var connection = new Mock<IConnection>();
             connection.SetupGet(c => c.LocalEndPoint).Returns(new IPEndPoint(IPAddress.Loopback, 53170));

@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -33,6 +34,9 @@ namespace Couchbase.Query
     /// </summary>
     internal sealed class QueryClient : HttpServiceBase, IQueryClient
     {
+        /// <inheritdoc />
+        protected override StatsService StatsService => StatsService.Query;
+
         internal const string Error5000MsgQueryPortIndexNotFound = "queryport.indexNotFound";
         internal const string TransactionsBeginWork = "BEGIN WORK";
 
@@ -107,6 +111,33 @@ namespace Couchbase.Query
         /// <inheritdoc />
         public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
         {
+            QueryResultBase<T> result;
+            try
+            {
+                result = await SendQueryAsync<T>(statement, options, request).ConfigureAwait(false);
+            }
+            catch (Exception e) when (request is null)
+            {
+                // Index management does not use the retry orchestrator, which counts the other errors (RFC 0087).
+                HttpClientFactory.RecordError(StatsService, e.GetType());
+                throw;
+            }
+
+            if (result.RetryReason == RetryReason.NoRetry)
+            {
+                result.Stats = RowErrorStats;
+            }
+            else if (request is null)
+            {
+                // Nothing retries it, so this attempt is the failure.
+                HttpClientFactory.RecordError(StatsService, (result.NoRetryException ?? new CouchbaseException()).GetType());
+            }
+
+            return result;
+        }
+
+        private async Task<QueryResultBase<T>> SendQueryAsync<T>(string statement, QueryOptions options, IRequest? request)
+        {
             //It's possible to reuse the QueryOptions which may cause odd threading behaviour
             //So we'll clone it if it has already been used
             options = options.CloneIfUsedAlready();
@@ -131,6 +162,9 @@ namespace Couchbase.Query
                 rootSpan.WithStatement(statement, options.HasParameters);
             }
 
+            // Every attempt is timed as part of the request, the PREPARE of a prepared statement too.
+            var phases = (request as RequestBase)?.Phases;
+
             bool success = false;
             try
             {
@@ -139,7 +173,7 @@ namespace Couchbase.Query
                 {
                     // don't use prepared plan, execute query directly
                     options.Statement(statement);
-                    var resultAdhoc = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request).ConfigureAwait(false);
+                    var resultAdhoc = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, phases, request).ConfigureAwait(false);
                     rootSpan.SetStatus(RequestSpanStatusCode.Ok);
                     success = true;
                     return resultAdhoc;
@@ -155,7 +189,7 @@ namespace Couchbase.Query
 
                         // plan is valid, execute query with it
                         options.Prepared(queryPlan, statement);
-                        var resultCached = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request).ConfigureAwait(false);
+                        var resultCached = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, phases, request).ConfigureAwait(false);
                         rootSpan.SetStatus(RequestSpanStatusCode.Ok);
                         success = true;
                         return resultCached;
@@ -181,7 +215,7 @@ namespace Couchbase.Query
                     _logger.LogDebug("Using enhanced prepared statement behavior for request {currentContextId}", options.CurrentContextId);
                     // execute combined prepare & execute query
                     options.AutoExecute(true);
-                    var result = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan).ConfigureAwait(false);
+                    var result = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, phases).ConfigureAwait(false);
 
                     // add/replace query plan name in query cache
                     if (result is StreamingQueryResult<T> streamingResult) // NOTE: hack to not make 'PreparedPlanName' property public
@@ -198,7 +232,7 @@ namespace Couchbase.Query
                 _logger.LogDebug("Using legacy prepared statement behavior for request {currentContextId}", options.CurrentContextId);
 
                 // older style, prepare then execute
-                var preparedResult = await ExecuteQuery<QueryPlan>(options, _queryPlanSerializer, rootSpan).ConfigureAwait(false);
+                var preparedResult = await ExecuteQuery<QueryPlan>(options, _queryPlanSerializer, rootSpan, phases).ConfigureAwait(false);
                 queryPlan = await preparedResult.FirstAsync().ConfigureAwait(false);
 
                 // add plan to cache and execute
@@ -206,7 +240,7 @@ namespace Couchbase.Query
                 options.Prepared(queryPlan, statement);
 
                 // execute query using plan
-                var finalResult = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, request).ConfigureAwait(false);
+                var finalResult = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, phases, request).ConfigureAwait(false);
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
                 success = true;
                 return finalResult;
@@ -220,7 +254,8 @@ namespace Couchbase.Query
             }
         }
 
-        private async Task<IQueryResult<T>> ExecuteQuery<T>(QueryOptions options, ITypeSerializer serializer, IRequestSpan span, IRequest? request = null)
+        private async Task<QueryResultBase<T>> ExecuteQuery<T>(QueryOptions options, ITypeSerializer serializer, IRequestSpan span,
+            HttpRequestPhases? phases, IRequest? request = null)
         {
             using var cts = options.Token.FallbackToTimeout(options.TimeoutValue ?? ClusterOptions.Default.QueryTimeout);
 
@@ -288,6 +323,7 @@ namespace Couchbase.Query
                     {
                         Content = content
                     };
+                    HttpRequestPhases.Attach(httpRequestMessage, phases);
 
     #if NET5_0_OR_GREATER
                     //oddly only works when set on the HttpRequestMessage - this just forwards what was set from ClusterOptions.Experiments

@@ -15,7 +15,7 @@ namespace Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 #nullable enable
 
 [InterfaceStability(Level.Volatile)]
-internal class AppTelemetryCollector : IAppTelemetryCollector
+internal partial class AppTelemetryCollector : IAppTelemetryCollector
 {
     // AppTelemetryOptions.Enabled. When false, App Telemetry stays off for the life of the cluster.
     private readonly bool _enabledInOptions;
@@ -33,8 +33,12 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
     private bool _enabled;
     // Set when no node advertises an App Telemetry path, so nothing would ever read the metrics.
     private bool _paused;
-    private readonly Dictionary<string, (ConfigVersion Version, string Network, IReadOnlyList<Uri> Uris)> _configUris = new();
+    // The endpoints of the cluster config, and of each bucket config by bucket name.
+    private TrackedConfig? _clusterConfigUris;
+    private readonly Dictionary<string, TrackedConfig> _bucketConfigUris = new();
     private IReadOnlyList<Uri> _remotes = Array.Empty<Uri>();
+    // True once the "off" line is logged, so it is logged once (RFC 0087, "App telemetry").
+    private bool _loggedOff;
 
     //Shim for unit tests
     internal ConcurrentDictionary<NodeAndBucket, AppTelemetryMetricSet> MetricSets => _metricSets;
@@ -72,6 +76,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
 
         if (!_enabledInOptions)
         {
+            LogOffOnce("disabled by the user (AppTelemetry.Enabled is false)");
             Disable();
             return;
         }
@@ -89,7 +94,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
         Enable();
     }
 
-    public void OnConfigUpdated(BucketConfig config)
+    public void OnClusterConfigUpdated(ClusterConfig config)
     {
         if (!_enabledInOptions || _endpoint is not null) return;
 
@@ -97,10 +102,43 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
         {
             try
             {
-                if (TrackConfigLocked(config))
+                if (TryTrackLocked(_clusterConfigUris, config, out var tracked))
                 {
-                    PublishRemotesLocked();
+                    _clusterConfigUris = tracked;
+                    if (RecomputeRemotesLocked())
+                    {
+                        PublishRemotesLocked();
+                    }
                 }
+
+                LogOffIfNoEndpointLocked();
+            }
+            catch (Exception e)
+            {
+                _logger?.LogDebug(e, "App Telemetry could not process config revision {revision}.", config.Rev);
+            }
+        }
+    }
+
+    public void OnBucketConfigUpdated(BucketConfig config)
+    {
+        if (!_enabledInOptions || _endpoint is not null) return;
+
+        lock (_remotesLock)
+        {
+            try
+            {
+                _bucketConfigUris.TryGetValue(config.Name, out var current);
+                if (TryTrackLocked(current, config, out var tracked))
+                {
+                    _bucketConfigUris[config.Name] = tracked;
+                    if (RecomputeRemotesLocked())
+                    {
+                        PublishRemotesLocked();
+                    }
+                }
+
+                LogOffIfNoEndpointLocked();
             }
             catch (Exception e)
             {
@@ -115,7 +153,7 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
 
         lock (_remotesLock)
         {
-            if (_configUris.Remove(configName) && RecomputeRemotesLocked())
+            if (_bucketConfigUris.Remove(configName) && RecomputeRemotesLocked())
             {
                 PublishRemotesLocked();
             }
@@ -123,36 +161,35 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
     }
 
     /// <summary>
-    /// Stores the URIs of a config newer than the one already tracked under its name.
-    /// Returns true if the overall endpoint set changed.
+    /// Builds the entry of a config newer than <paramref name="current"/>, the entry tracked for the same config.
+    /// Returns false when the config changes nothing.
     /// </summary>
-    private bool TrackConfigLocked(BucketConfig config)
+    private bool TryTrackLocked(TrackedConfig? current, ConfigBase config, out TrackedConfig tracked)
     {
-        var name = config.Name ?? BucketConfig.GlobalBucketName;
-
         // Polling republishes the same revision from every node, so skip those before building URIs. A rebootstrap
         // can map the same revision on another network, which changes the URIs.
-        if (!config.IgnoreRev && _configUris.TryGetValue(name, out var tracked)
-                              && (config.ConfigVersion < tracked.Version
-                                  || (config.ConfigVersion == tracked.Version
-                                      && string.Equals(config.NetworkResolution, tracked.Network, StringComparison.Ordinal))))
+        if (!config.IgnoreRev && current is not null
+                              && (config.ConfigVersion < current.Version
+                                  || (config.ConfigVersion == current.Version
+                                      && string.Equals(config.NetworkResolution, current.Network, StringComparison.Ordinal))))
         {
+            tracked = current;
             return false;
         }
 
-        var uris = config.GetAppTelemetryUris(TlsEnabled);
-
-        _configUris[name] = (config.ConfigVersion, config.NetworkResolution, uris);
-        return RecomputeRemotesLocked();
+        tracked = new TrackedConfig(config.ConfigVersion, config.NetworkResolution,
+            config.GetAppTelemetryUris(TlsEnabled));
+        return true;
     }
 
     private bool RecomputeRemotesLocked()
     {
         // The cluster config stops updating once a bucket is open. A bucket config lists every node, so it replaces it.
-        var hasBucket = _configUris.Keys.Any(name => name != BucketConfig.GlobalBucketName);
-        var remotes = _configUris
-            .Where(p => !hasBucket || p.Key != BucketConfig.GlobalBucketName)
-            .SelectMany(p => p.Value.Uris)
+        IEnumerable<TrackedConfig> tracked = _bucketConfigUris.Count > 0 || _clusterConfigUris is null
+            ? _bucketConfigUris.Values
+            : [_clusterConfigUris];
+        var remotes = tracked
+            .SelectMany(p => p.Uris)
             .Distinct()
             .OrderBy(p => p.OriginalString, StringComparer.Ordinal)
             .ToList();
@@ -195,6 +232,27 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
             _logger?.LogDebug("App Telemetry endpoints are available. Resuming App Telemetry collection.");
         }
     }
+
+    private void LogOffIfNoEndpointLocked()
+    {
+        if (_remotes.Count == 0)
+        {
+            LogOffOnce("the cluster does not advertise a telemetry endpoint");
+        }
+    }
+
+    /// <summary>
+    /// Logs once that App Telemetry is off, and why.
+    /// </summary>
+    private void LogOffOnce(string reason)
+    {
+        if (_loggedOff || _logger is null) return;
+        _loggedOff = true;
+        LogOff(_logger, reason);
+    }
+
+    [LoggerMessage(LogLevel.Information, "App telemetry is off: {Reason}")]
+    private static partial void LogOff(ILogger logger, string reason);
 
     private void UpdateCollectingLocked() => _collecting = _enabled && !_paused;
 
@@ -308,4 +366,6 @@ internal class AppTelemetryCollector : IAppTelemetryCollector
         _webSocketTokenSource?.Cancel();
         _webSocketClientHandler?.Dispose();
     }
+
+    private sealed record TrackedConfig(ConfigVersion Version, string Network, IReadOnlyList<Uri> Uris);
 }

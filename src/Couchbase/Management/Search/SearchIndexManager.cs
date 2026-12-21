@@ -1,4 +1,5 @@
 using System;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -138,7 +139,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -148,6 +149,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to allow querying for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -177,7 +179,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -187,6 +189,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to disallow querying for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -216,7 +219,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.DeleteAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -226,6 +229,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to drop index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -255,7 +259,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -265,6 +269,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to freeze index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -293,7 +298,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.GetAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 var operationElapsed = requestStopwatch.Elapsed;
 
@@ -323,6 +328,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: true);
                 var operationElapsed = requestStopwatch.Elapsed;
                 MetricTracker.AppTelemetry.TrackError(
                     AppTelemetryServiceType.Search,
@@ -360,7 +366,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.GetAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -373,6 +379,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: true);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to get index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -402,7 +409,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.GetAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -416,6 +423,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: true);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to get index document count with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -445,7 +453,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -455,6 +463,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to pause ingest for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -484,7 +493,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -494,6 +503,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to resume ingest for index with name {indexName} - {baseUri}",
                     _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -523,7 +533,7 @@ namespace Couchbase.Management.Search
             {
                 rootSpan.WithRemoteAddress(baseUri);
 
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -533,6 +543,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to unfreeze index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
@@ -566,7 +577,7 @@ namespace Couchbase.Management.Search
 
                 var json = JsonConvert.SerializeObject(indexDefinition, Formatting.None);
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
-                using var httpClient = _httpClientFactory.Create();
+                using var httpClient = _httpClientFactory.Create(StatsService.Search);
                 var result = await httpClient.PutAsync(baseUri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
 
                 //Handle any errors that may exist
@@ -576,6 +587,7 @@ namespace Couchbase.Management.Search
             }
             catch (Exception exception)
             {
+                _httpClientFactory.RecordError(StatsService.Search, exception, options.TokenValue, readOnly: false);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to upsert index with name {indexDefinition.Name} - {baseUri}",
                     _redactor.MetaData(indexDefinition.Name), _redactor.SystemData(baseUri));

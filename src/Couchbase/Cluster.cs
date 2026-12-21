@@ -52,6 +52,9 @@ namespace Couchbase
         private readonly IRetryOrchestrator _retryOrchestrator;
         private readonly object _syncObject = new object();
         private bool _disposed;
+
+        // The connection string without user info, under which this Cluster is counted as open (RFC 0087).
+        private readonly string? _openClustersKey;
         private readonly ClusterContext _context;
         // Test seam: lets unit tests supply the config that capability checks read.
         internal ClusterContext Context => _context;
@@ -144,6 +147,11 @@ namespace Couchbase
 
             var bootstrapperFactory = _context.ServiceProvider.GetRequiredService<IBootstrapperFactory>();
             _bootstrapper = bootstrapperFactory.Create(clusterOptions.BootstrapPollInterval);
+
+            // Counted last, as Dispose releases the count, and a constructor that throws gives no Cluster to dispose.
+            _openClustersKey = clusterOptions.ConnectionStringValue?.ToStringWithoutUserInfo() ?? string.Empty;
+            var open = OpenClusters.Process.Open(_openClustersKey);
+            SdkStartupLog.Log(_logger, _redactor, clusterOptions, _context.InstanceId, _openClustersKey, open);
         }
 
         /// <inheritdoc />
@@ -423,7 +431,7 @@ namespace Couchbase
             options ??= new PingOptions();
 
             return await DiagnosticsReportProvider.
-               CreatePingReportAsync(_context, _context.GlobalConfig, options).
+               CreatePingReportAsync(_context, _context.GlobalConfig, bucketName: null, options).
                ConfigureAwait(false);
         }
 
@@ -452,7 +460,7 @@ namespace Couchbase
             var bootstrappable = (IBootstrappable)this;
             try
             {
-                await WaitUntilReadyEvaluator.PollAsync(_context, options, bucketLevel: false,
+                await WaitUntilReadyEvaluator.PollAsync(_context, options, bucketName: null,
                     () => _context.GlobalConfig,
                     async cancellationToken =>
                     {
@@ -467,7 +475,7 @@ namespace Couchbase
                             }
                         }
 
-                        if (!_context.IsGlobal)
+                        if (_context.GlobalConfig is null)
                             throw new NotSupportedException(
                                 "Cluster level WaitUntilReady is only supported by Couchbase Server 6.5 or greater. " +
                                 "If you think this exception is caused by another error, please check your SDK logs for detail.");
@@ -831,6 +839,10 @@ namespace Couchbase
                 if (_disposed) return;
                 LazyTransactions.Value?.Dispose();
                 _disposed = true;
+                if (_openClustersKey is not null)
+                {
+                    OpenClusters.Process.Close(_openClustersKey);
+                }
 
                 _reauthCts?.Cancel();
                 _reauthCts?.Dispose();

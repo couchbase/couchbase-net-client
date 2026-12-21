@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Sockets;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -86,8 +87,9 @@ namespace Couchbase.Core.IO.Connections
         private readonly long _readyAt;
 
         public KvReadyConnection(ILogger logger, Redactor? redactor, HostEndpointWithPort endPoint, string? bucketName,
-            TimeProvider clock)
+            TimeProvider clock, PeriodicStatsCollector? stats = null)
         {
+            Stats = stats;
             Logger = logger;
             Redactor = redactor;
             EndPoint = endPoint;
@@ -97,6 +99,9 @@ namespace Couchbase.Core.IO.Connections
         }
 
         public ILogger Logger { get; }
+
+        /// <summary>The periodic stats that count the disconnect, or null when they are disabled.</summary>
+        public PeriodicStatsCollector? Stats { get; }
 
         public Redactor? Redactor { get; }
 
@@ -122,6 +127,8 @@ namespace Couchbase.Core.IO.Connections
         {
             try
             {
+                ready.Stats?.Kv.RecordDisconnect(ending.IsUnexpected);
+
                 var logger = ready.Logger;
                 var level = ending.IsUnexpected ? LogLevel.Warning : LogLevel.Information;
                 if (!logger.IsEnabled(level))

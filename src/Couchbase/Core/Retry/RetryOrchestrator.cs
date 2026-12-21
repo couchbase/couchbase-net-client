@@ -4,12 +4,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.Metrics;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Core.Retry.Query;
+using Couchbase.Core.Retry.Search;
+using Couchbase.Analytics;
+using Couchbase.Views;
 using Couchbase.KeyValue;
 using Couchbase.Utils;
 using Couchbase.Core.IO;
@@ -22,9 +26,15 @@ namespace Couchbase.Core.Retry
     internal partial class RetryOrchestrator(
         TimeProvider timeProvider,
         ILogger<RetryOrchestrator> logger,
-        Redactor redactor)
+        Redactor redactor,
+        PeriodicStatsSource? periodicStats)
         : IRetryOrchestrator
     {
+        public RetryOrchestrator(TimeProvider timeProvider, ILogger<RetryOrchestrator> logger, Redactor redactor)
+            : this(timeProvider, logger, redactor, null)
+        {
+        }
+
         private readonly ILogger<RetryOrchestrator> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         private readonly Redactor _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
 
@@ -37,6 +47,18 @@ namespace Couchbase.Core.Retry
         {
             using var ctsp = CancellationTokenPairSourcePool.Shared.Rent(timeProvider, request.Timeout, request.Token);
             var token = ctsp.Token;
+
+            // RFC 0087: sample the request once, for all its attempts and its req phases. The service client
+            // puts them on the message of each attempt, for the HTTP handler.
+            HttpRequestPhases? phases = null;
+            if (periodicStats?.Collector is { } sampler && ServiceOf(request) is { } statsService
+                && request is RequestBase requestBase)
+            {
+                phases = sampler.ShouldTime()
+                    ? new HttpRequestPhases(sampler.Clock, sampler.For(statsService).Requests)
+                    : HttpRequestPhases.NotTimed;
+                requestBase.Phases = phases;
+            }
 
             Type? outcomeErrorType = null;
             try
@@ -70,8 +92,9 @@ namespace Couchbase.Core.Retry
 
                             var retryDelay = backoff.CalculateBackoff(request);
 
-                            await Delay(retryDelay, request.Token).ConfigureAwait(false);
+                            await RetryDelayAsync(retryDelay, request.Token, phases).ConfigureAwait(false);
                             request.IncrementAttempts(reason);
+                            periodicStats?.Collector?.RecordRetry(reason);
                             continue;
                         }
 
@@ -95,7 +118,7 @@ namespace Couchbase.Core.Retry
 
                                 try
                                 {
-                                    await Delay(cappedDuration, token).ConfigureAwait(false);
+                                    await RetryDelayAsync(cappedDuration, token, phases).ConfigureAwait(false);
                                 }
                                 catch
                                 {
@@ -103,6 +126,7 @@ namespace Couchbase.Core.Retry
                                 }
 
                                 request.IncrementAttempts(reason);
+                                periodicStats?.Collector?.RecordRetry(reason);
 
                                 //temp fix for query unit tests
                                 if (request.Attempts > 9)
@@ -156,12 +180,28 @@ namespace Couchbase.Core.Retry
             {
                 //stop recording metrics and either return result or throw exception
                 request.StopRecording(outcomeErrorType);
+                phases?.Finish();
+
+                // RFC 0087: a request that fails is one error.
+                if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
+                    && outcomeErrorType != (request as RequestBase)?.ExpectedErrorType
+                    && ServiceOf(request) is { } service)
+                {
+                    stats.RecordError(service, outcomeErrorType);
+                }
             }
         }
 
         public async Task<ResponseStatus> RetryAsync(BucketBase bucket, IOperation operation, CancellationTokenPair tokenPair = default)
         {
             Type? outcomeErrorType = null;
+
+            // RFC 0087: sample the request once, so that all its attempts and its req phases are timed, or none.
+            if (periodicStats?.Collector is { } sampler && !PeriodicStatsCollector.IsHousekeeping(operation.OpCode))
+            {
+                operation.BeginRequestPhases(sampler.Clock, sampler.ShouldTime() ? sampler.Kv.Requests : null);
+            }
+
             try
             {
                 Exception? lastRetriedException = null;
@@ -205,7 +245,7 @@ namespace Couchbase.Core.Retry
 
                             case (ResponseStatus.UnknownScope or ResponseStatus.UnknownCollection, _):
                                 // LogRefreshingCollectionId(e);
-                                if (!await RefreshCollectionId(bucket, operation)
+                                if (!await RefreshCollectionIdTimedAsync(bucket, operation)
                                         .ConfigureAwait(false))
                                 {
                                     // rethrow if we fail to refresh the collection ID so we hit retry logic
@@ -221,7 +261,7 @@ namespace Couchbase.Core.Retry
                             case (ResponseStatus.EConfigOnly, _):
                                 //If EConfigOnly is returned by the server. We force a config check
                                 //to ensure that the config is not stale. See NCBC-3492/CBD-5609
-                                await bucket.ForceConfigUpdateAsync().ConfigureAwait(false);
+                                await ForceConfigUpdateTimedAsync(bucket, operation).ConfigureAwait(false);
                                 break;
                         }
 
@@ -290,6 +330,51 @@ namespace Couchbase.Core.Retry
             finally
             {
                 operation.StopRecording(outcomeErrorType);
+                operation.FinishRequestPhases();
+
+                // RFC 0087: a request that fails is one error, also when the SDK handles it, as for one read of
+                // GetAnyReplica. A failed collection ID fetch counts for the request that needed the ID.
+                if (outcomeErrorType is not null && periodicStats?.Collector is { } stats
+                    && !PeriodicStatsCollector.IsHousekeeping(operation.OpCode))
+                {
+                    stats.RecordError(StatsService.Kv, outcomeErrorType);
+                }
+            }
+        }
+
+        // RFC 0087 req phases: these two round trips run between attempts, so they count as retry and not as the
+        // SDK's own work.
+        private async Task<bool> RefreshCollectionIdTimedAsync(BucketBase bucket, IOperation operation)
+        {
+            var startedAt = operation.RetryWaitStarted();
+            try
+            {
+                return await RefreshCollectionId(bucket, operation).ConfigureAwait(false);
+            }
+            finally
+            {
+                EndRetryWait(operation, startedAt);
+            }
+        }
+
+        private static async Task ForceConfigUpdateTimedAsync(BucketBase bucket, IOperation operation)
+        {
+            var startedAt = operation.RetryWaitStarted();
+            try
+            {
+                await bucket.ForceConfigUpdateAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                EndRetryWait(operation, startedAt);
+            }
+        }
+
+        private static void EndRetryWait(IOperation operation, long? startedAt)
+        {
+            if (startedAt is { } started)
+            {
+                operation.RetryWaitEnded(started);
             }
         }
 
@@ -347,8 +432,17 @@ namespace Couchbase.Core.Retry
                 // Reset first so operation is not marked as sent if canceled during the delay
                 ResetAndIncrementAttempts(operation, reason);
 
-                await Delay(action.DurationValue.GetValueOrDefault(), tokenPair)
-                    .ConfigureAwait(false);
+                var waitStartedAt = operation.RetryWaitStarted();
+                try
+                {
+                    await RetryDelayAsync(action.DurationValue.GetValueOrDefault(), tokenPair)
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    EndRetryWait(operation, waitStartedAt);
+                }
+
                 return true;
             }
 
@@ -356,8 +450,42 @@ namespace Couchbase.Core.Retry
             return false;
         }
 
-        private static void ResetAndIncrementAttempts(IOperation operation, RetryReason reason)
+        // A retry backoff, counted for the in-flight peak of the periodic stats.
+        private async Task RetryDelayAsync(TimeSpan delay, CancellationToken token,
+            HttpRequestPhases? phases = null)
         {
+            var stats = periodicStats?.Collector;
+            stats?.RetryWaitStarted();
+            var startedAt = phases?.RetryWaitStarted();
+            try
+            {
+                await Delay(delay, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                stats?.RetryWaitEnded();
+                if (startedAt is { } started)
+                {
+                    phases!.RetryWaitEnded(started);
+                }
+            }
+        }
+
+        private static StatsService? ServiceOf(IRequest request) => request switch
+        {
+            QueryRequest => StatsService.Query,
+            IAnalyticsRequest => StatsService.Analytics,
+            FtsSearchRequest => StatsService.Search,
+#pragma warning disable CS0618 // The view service is deprecated, but still has a line.
+            ViewQuery => StatsService.Views,
+#pragma warning restore CS0618
+            _ => null,
+        };
+
+        private void ResetAndIncrementAttempts(IOperation operation, RetryReason reason)
+        {
+            periodicStats?.Collector?.RecordRetry(reason);
+
             // Reset first so operation is not marked as sent if canceled during the delay
             // no need to reset op if the circuit breaker is open as it was not actually sent
             if (reason != RetryReason.CircuitBreakerOpen)

@@ -124,9 +124,6 @@ namespace Couchbase
                     Logger.LogDebug(
                         "Processing cluster map for #rev{revision} on {bucketName} - old rev#{oldRevision}",
                         newConfig.ConfigVersion, Name, current.Config?.ConfigVersion);
-
-                    Logger.LogDebug("New config {config}", Redactor.SystemData(JsonSerializer.Serialize(newConfig,
-                        InternalSerializationContext.Default.BucketConfig!)));
                 }
 
                 // Every accepted config updates the nodes, so no port or address change is missed.
@@ -184,7 +181,7 @@ namespace Couchbase
             {
                 try
                 {
-                    var config = await configNode.GetClusterMap(CurrentConfig?.ConfigVersion).ConfigureAwait(false);
+                    var config = await configNode.GetBucketConfig(CurrentConfig?.ConfigVersion).ConfigureAwait(false);
                     Context.PublishConfig(config);
                 }
                 catch (Exception ex)
@@ -255,6 +252,7 @@ namespace Couchbase
             query.Timeout = options.TimeoutValue ?? Context.ClusterOptions.ViewTimeout;
             query.Serializer = options.SerializerValue;
             query.RetryStrategy = options.RetryStrategyValue ?? RetryStrategy;
+            query.ExpectedErrorType = options.ExpectedErrorValue;
             query.RequestSpan(options.RequestSpanValue);
 
             if (options.ViewOrderingValue == ViewOrdering.Decesending)

@@ -173,7 +173,7 @@ namespace Couchbase.UnitTests.Core.IO.Operations
         {
             string[] expected =
             [
-                "Config",                       // cluster map request
+                "ConfigOperation`1",            // cluster map request, base of both config operations
                 "GetCid",                       // the key is a collection name - this resolves CIDs
                 "GetErrorMap",                  // writes no key
                 "GetManifest",                  // manifest request

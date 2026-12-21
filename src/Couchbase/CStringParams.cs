@@ -22,6 +22,8 @@ namespace Couchbase
         public const string ConfigPollFloorInterval = "config_poll_floor_interval";
         public const string ConfigIdleRedialTimeout = "config_idle_redial_timeout";
         public const string NumKvConnections = "num_kv_connections";
+        [InterfaceStability(Level.Volatile)]
+        public const string MaxAllowedInstances = "max_allowed_instances";
         public const string MaxKvConnections = "max_kv_connections";
         public const string MaxHttpConnections = "max_http_connections";
         public const string IdleHttpConnectionTimeout = "idle_http_connection_timeout";
@@ -45,6 +47,15 @@ namespace Couchbase
 
         [InterfaceStability(Level.Volatile)]
         public const string AppTelemetryPingTimeout = "app_telemetry_ping_timeout";
+
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsMode = "periodic_stats_mode";
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsInterval = "periodic_stats_interval";
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsSubWindows = "periodic_stats_sub_windows";
+        [InterfaceStability(Level.Volatile)]
+        public const string PeriodicStatsSampleEvery = "periodic_stats_sample_every";
 
         [InterfaceStability(Level.Uncommitted)]
         public const string RandomSeedNodes = "random_seed_nodes";
