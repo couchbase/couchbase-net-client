@@ -200,6 +200,9 @@ namespace Couchbase.Core
                     else if (value is not null)
                     {
                         RefreshServicePointOptions();
+
+                        // The same addresses, so the URIs stay valid. Keeping the new adapter lets the old one go.
+                        _builtAdapter = value;
                     }
                 }
             }
