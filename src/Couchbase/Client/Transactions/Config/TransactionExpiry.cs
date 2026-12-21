@@ -14,12 +14,11 @@ internal static class TransactionExpiry
     private static readonly DateTimeOffset LatestExpiry = DateTimeOffset.FromUnixTimeSeconds(uint.MaxValue);
 
     /// <summary>
-    /// Checks an expiry from the user.
+    /// Checks an expiry from the user, when the option is set. The latest end time is checked when the mutation is
+    /// staged, by <see cref="ToAbsolute"/>, as only then is the end time known.
     /// </summary>
     /// <returns>The expiry, or null if it is zero, which means that the document does not expire.</returns>
-    /// <exception cref="InvalidArgumentException">
-    /// The expiry is not zero and is less than 1 second, or it ends after 2106-02-07T06:28:15Z.
-    /// </exception>
+    /// <exception cref="InvalidArgumentException">The expiry is not zero and is less than 1 second.</exception>
     public static TimeSpan? Validate(TimeSpan expiry)
     {
         if (expiry == TimeSpan.Zero)
@@ -33,12 +32,23 @@ internal static class TransactionExpiry
                 $"The expiry must be zero (the document does not expire) or at least 1 second, but it is {expiry}.");
         }
 
-        if (expiry > LatestExpiry - DateTimeOffset.UtcNow)
+        return expiry;
+    }
+
+    /// <summary>
+    /// Gets the time at which a mutation staged at <paramref name="now"/> expires.
+    /// </summary>
+    /// <exception cref="InvalidArgumentException">The time is after 2106-02-07T06:28:15Z, the latest time that the
+    /// server can store.</exception>
+    public static DateTimeOffset ToAbsolute(TimeSpan expiry, DateTimeOffset now)
+    {
+        // Compare before adding, as now + TimeSpan.MaxValue does not fit in a DateTimeOffset.
+        if (expiry > LatestExpiry - now)
         {
             throw new InvalidArgumentException(
                 $"The expiry {expiry} is too long. The document must expire at or before {LatestExpiry:u}.");
         }
 
-        return expiry;
+        return now + expiry;
     }
 }

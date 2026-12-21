@@ -690,7 +690,7 @@ namespace Couchbase.Client.Transactions
         private async Task<TransactionGetResult> CreateStagedReplace(TransactionGetResult doc, object content,
             string opId, bool accessDeleted, IRequestSpan? parentSpan, ITypeTranscoder? transcoder, TimeSpan? expiry)
         {
-            DateTimeOffset? absoluteExpiry = expiry?.ToEpochTtl();
+            DateTimeOffset? absoluteExpiry = expiry is { } e ? TransactionExpiry.ToAbsolute(e, DateTimeOffset.UtcNow) : null;
             using var traceSpan = TraceSpan(parent: parentSpan);
             _ = _atr ?? throw new ArgumentNullException(nameof(_atr), "ATR should have already been initialized");
             try
@@ -876,7 +876,7 @@ namespace Couchbase.Client.Transactions
             object content, string opId, ulong? cas = null, IRequestSpan? parentSpan = null,
             ITypeTranscoder? transcoder = null, TimeSpan? expiry = null)
         {
-            DateTimeOffset? absoluteExpiry = expiry?.ToEpochTtl();
+            DateTimeOffset? absoluteExpiry = expiry is { } e ? TransactionExpiry.ToAbsolute(e, DateTimeOffset.UtcNow) : null;
             using var traceSpan = TraceSpan(parent: parentSpan);
             try
             {

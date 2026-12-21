@@ -54,6 +54,9 @@ public class TransactionExpiryTests
             yield return new object[] { insert, TimeSpan.FromSeconds(1) };
             yield return new object[] { insert, TimeSpan.FromMinutes(10) };
             yield return new object[] { insert, TimeSpan.FromDays(365) };
+            // The end time is only checked at staging.
+            yield return new object[] { insert, TimeSpan.FromSeconds(uint.MaxValue) };
+            yield return new object[] { insert, TimeSpan.MaxValue };
         }
     }
 
@@ -71,9 +74,6 @@ public class TransactionExpiryTests
             yield return new object[] { insert, TimeSpan.FromTicks(-1) };
             yield return new object[] { insert, TimeSpan.FromSeconds(-1) };
             yield return new object[] { insert, TimeSpan.MinValue };
-            // The end time does not fit in the 32-bit expiry field.
-            yield return new object[] { insert, TimeSpan.FromSeconds(uint.MaxValue) };
-            yield return new object[] { insert, TimeSpan.MaxValue };
         }
     }
 
@@ -81,6 +81,43 @@ public class TransactionExpiryTests
     [MemberData(nameof(InvalidExpiries))]
     public void Expiry_OutOfRange_Throws(bool insert, TimeSpan expiry) =>
         Assert.Throws<InvalidArgumentException>(() => Build(insert, expiry));
+
+    #endregion
+
+    #region ToAbsolute
+
+    // The server stores the expiry as an unsigned 32-bit number of seconds since the Unix epoch.
+    private static readonly DateTimeOffset LatestExpiry = DateTimeOffset.FromUnixTimeSeconds(uint.MaxValue);
+    private static readonly DateTimeOffset Now = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void ToAbsolute_AddsTheExpiryToNow() =>
+        Assert.Equal(Now.AddMinutes(10), TransactionExpiry.ToAbsolute(TimeSpan.FromMinutes(10), Now));
+
+    [Fact]
+    public void ToAbsolute_EndingAtTheLatestTime_IsKept() =>
+        Assert.Equal(LatestExpiry, TransactionExpiry.ToAbsolute(LatestExpiry - Now, Now));
+
+    public static IEnumerable<object[]> TooLongExpiries()
+    {
+        yield return new object[] { LatestExpiry - Now + TimeSpan.FromSeconds(1) };
+        yield return new object[] { TimeSpan.FromSeconds(uint.MaxValue) };
+        yield return new object[] { TimeSpan.MaxValue };
+    }
+
+    [Theory]
+    [MemberData(nameof(TooLongExpiries))]
+    public void ToAbsolute_EndingAfterTheLatestTime_Throws(TimeSpan expiry) =>
+        Assert.Throws<InvalidArgumentException>(() => TransactionExpiry.ToAbsolute(expiry, Now));
+
+    [Fact]
+    public void ToAbsolute_ChecksTheLimitAgainstTheTimeOfStaging()
+    {
+        // Valid when the option is set, but no longer at a later staging time: the check must use the staging time.
+        var expiry = LatestExpiry - Now;
+        Assert.Equal(expiry, TransactionInsertOptionsBuilder.Create().Expiry(expiry).Build().Expiry);
+        Assert.Throws<InvalidArgumentException>(() => TransactionExpiry.ToAbsolute(expiry, Now.AddSeconds(2)));
+    }
 
     #endregion
 
@@ -177,6 +214,16 @@ public class TransactionExpiryTests
         Assert.NotNull(staged);
         Assert.InRange(staged!.Value, before + expiry, after + expiry);
         Assert.Equal(staged, committed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TooLongExpiry_ThrowsWhenStaged(bool insert)
+    {
+        var ex = await Record.ExceptionAsync(() => StageAndCommit(insert, TimeSpan.MaxValue));
+
+        Assert.IsType<InvalidArgumentException>(ex);
     }
 
     #endregion

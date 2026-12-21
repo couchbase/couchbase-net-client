@@ -52,7 +52,7 @@ public class TransactionReplaceOptionsBuilder
     /// document keeps the expiry that it has.</param>
     /// <returns>This builder.</returns>
     /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">The expiry is not zero and is
-    /// less than 1 second, or it ends after 2106-02-07T06:28:15Z.</exception>
+    /// less than 1 second. The replace also throws it if the document would expire after 2106-02-07T06:28:15Z.</exception>
     public TransactionReplaceOptionsBuilder Expiry(TimeSpan expiry)
     {
         _expiry = TransactionExpiry.Validate(expiry);
