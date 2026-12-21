@@ -113,6 +113,8 @@ public static class OptionsUtil
                 return transcoder;
             case Transcoder.TranscoderOneofCase.RawString:
                return new Core.IO.Transcoders.RawStringTranscoder();
+            case Transcoder.TranscoderOneofCase.Legacy:
+                return new Core.IO.Transcoders.LegacyTranscoder();
             default:
                 return new Core.IO.Transcoders.JsonTranscoder();
         }
