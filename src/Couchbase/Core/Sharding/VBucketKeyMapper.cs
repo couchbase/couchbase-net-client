@@ -53,7 +53,8 @@ namespace Couchbase.Core.Sharding
             _endPoints = _vBucketServerMap.EndPoints;
             _bucketName = config.Name;
             _vBuckets = CreateVBuckets(_vBucketServerMap.VBucketMap);
-            _vForwardBuckets = _vBucketServerMap.VBucketMapForward is { } forwardChains
+            // A config with no forward map has an empty one, which needs no array of its own.
+            _vForwardBuckets = _vBucketServerMap.VBucketMapForward is { Length: > 0 } forwardChains
                 ? CreateVBuckets(forwardChains)
                 : Array.Empty<IVBucket>();
 
