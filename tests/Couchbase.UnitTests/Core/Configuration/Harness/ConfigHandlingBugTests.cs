@@ -134,6 +134,30 @@ namespace Couchbase.UnitTests.Core.Configuration.Harness
             Assert.Equal("uuid-1", harness.Context.ClusterLabels?.ClusterUuid);
         }
 
+        // NCBC-4478
+        // A bucket that closes leaves the open buckets first and unsubscribes from the config handler after. A reopen of
+        // the same bucket between the two steps subscribes while the closed bucket still holds the HTTP streaming listener
+        // of that name. The reopened bucket must still have a listener that starts when the refresher falls back to HTTP.
+        [Fact]
+        public async Task NCBC4478_BucketReopenedBeforeTheCloseUnsubscribes_StartsItsHttpListener()
+        {
+            await using var harness = ConfigHarness.Create(GlobalMap(), bootstrap: BootstrapMode.Sdk);
+            var closed = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+
+            using var hold = harness.HoldNextUnsubscribe(BucketName);
+            var close = Task.Run(closed.Dispose);
+            await hold.Reached.WaitAsync(Timeout);
+            var reopened = await harness.OpenBucketAsync(BucketMap()).WaitAsync(Timeout);
+            hold.Release();
+            await close.WaitAsync(Timeout);
+
+            harness.StartHttpStreaming(BucketName);
+
+            Assert.NotSame(closed, reopened);
+            Assert.True(harness.IsHttpStreaming(reopened), "The reopened bucket has no HTTP streaming listener.");
+            Assert.False(harness.IsHttpStreaming(closed));
+        }
+
         // Bug 3
         [Fact]
         public async Task NotMyVBucketBody_WithHostPlaceholder_UsesNodeHost()

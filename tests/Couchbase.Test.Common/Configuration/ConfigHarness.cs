@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Bootstrapping;
 using Couchbase.Core.Configuration.Server;
+using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.DI;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.Tracing;
@@ -271,6 +272,14 @@ namespace Couchbase.Test.Common.Configuration
             var setups = new ConnectionSetups(server);
             var nodeFactory = new NodeFactory(server, setups, mode);
             options.AddClusterService<IClusterNodeFactory, NodeFactory>(nodeFactory);
+            // The config handler of the SDK behind a gate for unsubscribes, and HTTP streaming listeners that stay off
+            // the network.
+            options.AddClusterService<IHttpStreamingConfigListenerFactory, RecordingListenerFactory>(sp =>
+                new RecordingListenerFactory(options, sp.GetRequiredService<ClusterContext>(),
+                    sp.GetRequiredService<ILogger<HttpStreamingConfigListener>>()));
+            options.AddClusterService<IConfigHandler, HarnessConfigHandler>(sp =>
+                new HarnessConfigHandler(new ConfigHandler(sp.GetRequiredService<ClusterContext>(),
+                    sp.GetRequiredService<IHttpStreamingConfigListenerFactory>(), sp.GetRequiredService<ILogger<ConfigHandler>>())));
             if (mode == ConnectionMode.Real)
             {
                 // The SDK pool factory then builds its pools on these connections.
@@ -737,6 +746,28 @@ namespace Couchbase.Test.Common.Configuration
 
             return false;
         }
+
+        /// <summary>
+        /// Holds the next unsubscribe of the bucket named <paramref name="bucketName"/> from the config handler, until the
+        /// hold is released or disposed. A bucket that closes leaves the open buckets first and unsubscribes after, so a
+        /// test can run work between the two steps.
+        /// </summary>
+        public UnsubscribeHold HoldNextUnsubscribe(string bucketName) =>
+            ((HarnessConfigHandler)_handler).HoldNextUnsubscribe(bucketName);
+
+        /// <summary>
+        /// Starts the HTTP streaming listener of the bucket named <paramref name="bucketName"/>, as the bucket refresher
+        /// does when no KV node serves the config.
+        /// </summary>
+        public void StartHttpStreaming(string bucketName) => _handler.StartHttpStreaming(bucketName);
+
+        /// <summary>
+        /// Whether the HTTP streaming listener that the handler made for <paramref name="bucket"/> has started. A listener
+        /// stays off the network, so a started one waits on its first request.
+        /// </summary>
+        public bool IsHttpStreaming(BucketBase bucket) =>
+            ((RecordingListenerFactory)Context.ServiceProvider.GetRequiredService<IHttpStreamingConfigListenerFactory>())
+            .For(bucket)?.Started == true;
 
         /// <summary>
         /// True when the handler has dispatched the config since the harness was created or <see cref="ForgetDispatched"/>
