@@ -130,7 +130,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                                 using var httpClient = _httpClientFactory.Create();
                                 httpClient.Timeout = Timeout.InfiniteTimeSpan;
 
-                                var response = await httpClient.GetAsync(streamingUri.Uri,
+                                using var response = await httpClient.GetAsync(streamingUri.Uri,
                                     HttpCompletionOption.ResponseHeadersRead,
                                     listenerToken).ConfigureAwait(false);
 
