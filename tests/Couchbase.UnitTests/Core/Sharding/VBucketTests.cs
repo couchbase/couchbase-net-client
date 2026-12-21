@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
@@ -241,5 +242,26 @@ namespace Couchbase.UnitTests.Core.Sharding
         }
 
         #endregion
+
+        [Fact]
+        public void ToString_UsesInvariantCultureForIndex_AndIsBuiltOnce()
+        {
+            var custom = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+            custom.NumberFormat.NegativeSign = "NEG";
+            var previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = custom;
+                var vBucket = new VBucket(_servers, -1, 0, new short[] { -1 }, 2, _vBucketServerMap, "default",
+                    new Mock<ILogger<VBucket>>().Object, new ConfigVersion(1, 2));
+
+                Assert.Equal("-1-1.2", vBucket.ToString());
+                Assert.Same(vBucket.ToString(), vBucket.ToString());
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
     }
 }
