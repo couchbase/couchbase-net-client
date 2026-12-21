@@ -280,6 +280,9 @@ namespace Couchbase.UnitTests.Core.Sharding
                     Assert.Null(forward);
                 }
             }
+
+            Assert.Same(Array.Empty<IVBucket>(), withEmpty.GetVBucketsForwards());
+            Assert.Same(Array.Empty<IVBucket>(), withNull.GetVBucketsForwards());
         }
 
         [Fact]
