@@ -139,15 +139,8 @@ namespace Couchbase.Core.Sharding
             return vBuckets;
         }
 
-        internal IVBucket[] GetVBuckets()
-        {
-            return _vBuckets;
-        }
-
-        internal IVBucket[] GetVBucketsForwards()
-        {
-            return _vForwardBuckets;
-        }
+        // Read only, as the snapshot of a config is shared with no lock and must not change.
+        internal IReadOnlyList<IVBucket> GetVBucketsForwards() => _vForwardBuckets;
 
         /// <summary>
         /// Gets the forward map vBucket at the index. Returns false when the config has no forward map,
