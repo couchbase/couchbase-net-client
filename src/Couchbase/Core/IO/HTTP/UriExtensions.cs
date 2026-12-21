@@ -16,6 +16,12 @@ namespace Couchbase.Core.IO.HTTP
         public static Uri SetServicePointOptions(this Uri uri, ClusterOptions options, ILogger logger)
         {
 #if !NET5_0_OR_GREATER
+            // A node with no port for a service has no URI for it.
+            if (uri is null)
+            {
+                return uri;
+            }
+
             try
             {
                 var servicePoint = ServicePointManager.FindServicePoint(uri);

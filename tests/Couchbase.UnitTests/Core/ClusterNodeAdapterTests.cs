@@ -159,6 +159,32 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(0, changes);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SetAdapter_EqualAdapterWithoutManagement_LogsNoServicePointError(bool tls)
+        {
+            // On .NET Framework a node with no management port has no management URI, and the service point options
+            // are set again on each adapter with the same addresses.
+            var logger = new Mock<ILogger<ClusterNode>>();
+            using var context = CreateContext(tls);
+            using var node = CreateNode(context, Adapter("NoManagement"), logger.Object);
+            logger.Invocations.Clear();
+
+            var equal = Adapter("NoManagement");
+            equal.ConfigVersion = new ConfigVersion(1, 2);
+            node.NodesAdapter = equal;
+
+            logger.Verify(
+                x => x.Log(
+                    LogLevel.Information,
+                    It.IsAny<EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception, string>>()),
+                Times.Never);
+        }
+
         private static NodeAdapter Adapter(string change = null)
         {
             var adapter = new NodeAdapter
@@ -195,7 +221,7 @@ namespace Couchbase.UnitTests.Core
             return new ClusterContext(null, options);
         }
 
-        private ClusterNode CreateNode(ClusterContext context, NodeAdapter nodeAdapter)
+        private ClusterNode CreateNode(ClusterContext context, NodeAdapter nodeAdapter, ILogger<ClusterNode> logger = null)
         {
             var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
@@ -204,7 +230,7 @@ namespace Couchbase.UnitTests.Core
             return new ClusterNode(
                 context: context,
                 connectionPoolFactory: connectionPoolFactory.Object,
-                logger: new Logger<ClusterNode>(loggerFactory),
+                logger: logger ?? new Logger<ClusterNode>(loggerFactory),
                 operationBuilderPool: new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 circuitBreaker: new CircuitBreaker(new FakeTimeProvider(), new CircuitBreakerConfiguration { Enabled = false }),
                 saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
