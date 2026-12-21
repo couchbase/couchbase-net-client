@@ -252,7 +252,7 @@ namespace Couchbase.Core.Configuration.Server
             }
 
             var httpListener = _configListenerFactory.Create(bucket, this);
-            if (_httpConfigListeners?.TryAdd(bucket.Name, httpListener) ?? false)
+            if (TryAddListener(bucket, httpListener))
             {
                 //always add the listener but only start it for memcached
                 //for couchbase buckets start if KV config fails
@@ -264,6 +264,45 @@ namespace Couchbase.Core.Configuration.Server
             else
             {
                 httpListener.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Adds the listener of a bucket. A listener of another bucket with the same name is replaced and disposed: that
+        /// bucket closed and has not unsubscribed yet, and its unsubscribe then leaves the new listener in place.
+        /// </summary>
+        /// <returns>False when the handler is disposed, or when this bucket already has a listener.</returns>
+        private bool TryAddListener(IConfigUpdateEventSink bucket, HttpStreamingConfigListener httpListener)
+        {
+            var listeners = _httpConfigListeners;
+            if (listeners is null)
+            {
+                return false;
+            }
+
+            while (true)
+            {
+                if (listeners.TryAdd(bucket.Name, httpListener))
+                {
+                    return true;
+                }
+
+                if (!listeners.TryGetValue(bucket.Name, out var existing))
+                {
+                    // The other bucket unsubscribed since the add failed, so the add can go again.
+                    continue;
+                }
+
+                if (ReferenceEquals(existing.ConfigSubscriber, bucket))
+                {
+                    return false;
+                }
+
+                if (listeners.TryUpdate(bucket.Name, httpListener, existing))
+                {
+                    existing.Dispose();
+                    return true;
+                }
             }
         }
 
