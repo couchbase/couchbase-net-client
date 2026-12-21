@@ -207,6 +207,55 @@ namespace Couchbase.UnitTests.Management.Query
             Assert.Equal("c", call.Parameters["$collectionName"]);
         }
 
+        [Fact]
+        public async Task Watch_Deadline_Is_The_Timeout()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("idx", "online") });
+            var time = new TimerSignallingTimeProvider();
+
+            await Manager(client, time).WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.FromSeconds(3)));
+
+            Assert.Equal(new[] { TimeSpan.FromSeconds(3) }, time.DeadlineDueTimes);
+        }
+
+        // The query's own timeout ends when it returns the result, so the watch must stop a stall in the rows.
+        [Theory]
+        [InlineData(StallAt.Query)]
+        [InlineData(StallAt.Rows)]
+        public async Task Watch_Stalled_Poll_Ends_At_The_Timeout(StallAt stallAt)
+        {
+            var client = new StallingQueryClient(stallAt);
+            var time = new TimerSignallingTimeProvider();
+            var manager = Manager(client, time);
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.FromSeconds(3)));
+            await client.Stalled.WaitAsync(Backstop);
+            time.Advance(TimeSpan.FromSeconds(3));
+
+            var ex = await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => watch.WaitAsync(Backstop));
+            Assert.Contains("still not ready after", ex.Message);
+        }
+
+        // The query client reports the caller's cancellation as a timeout. The watch reports it as a cancellation.
+        [Theory]
+        [InlineData(StallAt.Query)]
+        [InlineData(StallAt.Rows)]
+        public async Task Watch_Cancelled_During_A_Poll_Throws_OperationCanceled(StallAt stallAt)
+        {
+            var client = new StallingQueryClient(stallAt);
+            var manager = Manager(client, new TimerSignallingTimeProvider());
+            using var cts = new CancellationTokenSource();
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().CancellationToken(cts.Token));
+            await client.Stalled.WaitAsync(Backstop);
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => watch.WaitAsync(Backstop));
+        }
+
         #endregion
 
         #region BuildDeferredIndexesAsync
@@ -284,18 +333,33 @@ namespace Couchbase.UnitTests.Management.Query
 
         /// <summary>
         /// A <see cref="FakeTimeProvider"/> that records each timer's due time and signals its creation,
-        /// so a test can advance the clock only once the watch is waiting.
+        /// so a test can advance the clock only once the watch is waiting. A watch first starts its deadline
+        /// timer: that one is kept apart, in <see cref="DeadlineDueTimes"/>, and does not signal.
         /// </summary>
         private sealed class TimerSignallingTimeProvider : FakeTimeProvider
         {
             private readonly SemaphoreSlim _timerCreated = new(0);
+            private bool _deadlineSeen;
 
             public List<TimeSpan> TimerDueTimes { get; } = new();
+
+            public List<TimeSpan> DeadlineDueTimes { get; } = new();
 
             public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
             {
                 var timer = base.CreateTimer(callback, state, dueTime, period);
-                lock (TimerDueTimes) TimerDueTimes.Add(dueTime);
+                lock (TimerDueTimes)
+                {
+                    if (!_deadlineSeen)
+                    {
+                        _deadlineSeen = true;
+                        DeadlineDueTimes.Add(dueTime);
+                        return timer;
+                    }
+
+                    TimerDueTimes.Add(dueTime);
+                }
+
                 _timerCreated.Release();
                 return timer;
             }
@@ -357,6 +421,80 @@ namespace Couchbase.UnitTests.Management.Query
                     ? _indexes(statement).Cast<T>().ToList()
                     : Array.Empty<T>();
                 return Task.FromResult<IQueryResult<T>>(new RowsResult<T>(rows));
+            }
+        }
+
+        public enum StallAt
+        {
+            Query,
+            Rows
+        }
+
+        /// <summary>
+        /// A query client whose poll never ends by itself: it waits on the token in the query, as for a slow
+        /// server, or in the rows. A cancelled query ends as the real client reports it, with a timeout exception.
+        /// </summary>
+        private sealed class StallingQueryClient : IQueryClient
+        {
+            private readonly StallAt _stallAt;
+            private readonly TaskCompletionSource<bool> _stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public StallingQueryClient(StallAt stallAt) => _stallAt = stallAt;
+
+            public Task Stalled => _stalled.Task;
+
+            public DateTime? LastActivity => null;
+
+            public int InvalidateQueryCache() => 0;
+
+            public void UpdateClusterCapabilities(ClusterCapabilities clusterCapabilities)
+            {
+            }
+
+            public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
+            {
+                if (_stallAt == StallAt.Rows)
+                {
+                    return new StalledRowsResult<T>(_stalled);
+                }
+
+                _stalled.TrySetResult(true);
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, options.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException e)
+                {
+                    throw new AmbiguousTimeoutException("The query was timed out via the Token.", e);
+                }
+
+                throw new InvalidOperationException("The query cannot end without a cancellation.");
+            }
+        }
+
+        private sealed class StalledRowsResult<T> : IQueryResult<T>
+        {
+            private readonly TaskCompletionSource<bool> _stalled;
+
+            public StalledRowsResult(TaskCompletionSource<bool> stalled) => _stalled = stalled;
+
+            public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+            {
+                _stalled.TrySetResult(true);
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+                yield break;
+            }
+
+            public IAsyncEnumerable<T> Rows => this;
+
+            public QueryMetaData? MetaData => null;
+
+            public List<Error> Errors { get; } = new();
+
+            public RetryReason RetryReason => RetryReason.NoRetry;
+
+            public void Dispose()
+            {
             }
         }
 

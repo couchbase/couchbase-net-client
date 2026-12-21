@@ -333,7 +333,8 @@ namespace Couchbase.Management.Query
                     .ConfigureAwait(false);
 
                 var indexes = new List<QueryIndex>();
-                await foreach (var row in result.ConfigureAwait(false))
+                // The query's own timeout ends when the result is returned, so the token must also stop the read.
+                await foreach (var row in result.WithCancellation(options.TokenValue).ConfigureAwait(false))
                 {
                     indexes.Add(row);
                 }
@@ -375,11 +376,25 @@ namespace Couchbase.Management.Query
                 bucketName);
             try
             {
-                // The timeout limits the whole watch, not each poll (RFC 0054).
+                // The timeout limits the whole watch, not each poll (RFC 0054). The deadline also stops a poll
+                // whose rows stall, which the query's own timeout does not cover.
                 var timeout = options.TimeoutValue;
                 var started = _timeProvider.GetTimestamp();
+                using var deadline = _timeProvider.CreateCancellationTokenSource(timeout);
+                using var watchToken = CancellationTokenSource.CreateLinkedTokenSource(options.TokenValue, deadline.Token);
                 var delay = WatchIndexInitialDelay;
                 Dictionary<string, string>? notReady = null;
+
+                // The query client reports any cancellation, the caller's too, as a timeout. So a poll or a wait that
+                // ends early is a cancellation if the caller cancelled, else the watch timed out.
+                static bool Interrupted(Exception e) =>
+                    e is OperationCanceledException or AmbiguousTimeoutException or UnambiguousTimeoutException;
+                Exception WatchEnded(Exception e)
+                {
+                    options.TokenValue.ThrowIfCancellationRequested();
+                    return WatchTimeout(timeout, notReady, e);
+                }
+
                 while (true)
                 {
                     options.TokenValue.ThrowIfCancellationRequested();
@@ -394,12 +409,11 @@ namespace Couchbase.Management.Query
                     {
                         indexes = await GetAllIndexesAsync(bucketName,
                             KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue,
-                                options.QueryContext, options.TokenValue, remaining)).ConfigureAwait(false);
+                                options.QueryContext, watchToken.Token, remaining)).ConfigureAwait(false);
                     }
-                    catch (Exception e) when (e is AmbiguousTimeoutException or UnambiguousTimeoutException
-                                              && !options.TokenValue.IsCancellationRequested)
+                    catch (Exception e) when (Interrupted(e))
                     {
-                        throw WatchTimeout(timeout, notReady, e);
+                        throw WatchEnded(e);
                     }
 
                     notReady = IndexesNotReady(indexes, names, options.WatchPrimaryValue);
@@ -416,7 +430,15 @@ namespace Couchbase.Management.Query
 
                     _logger.LogInformation("Still waiting for indexes to complete building ({indexesToWatch})",
                         _redactor.MetaData(indexesToWatch));
-                    await _timeProvider.Delay(wait < delay ? wait : delay, options.TokenValue).ConfigureAwait(false);
+                    try
+                    {
+                        await _timeProvider.Delay(wait < delay ? wait : delay, watchToken.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException e)
+                    {
+                        throw WatchEnded(e);
+                    }
+
                     delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, WatchIndexMaxDelay.Ticks));
                 }
 
