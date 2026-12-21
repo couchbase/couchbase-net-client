@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Couchbase.Analytics;
@@ -246,11 +248,48 @@ namespace Couchbase.UnitTests.Analytics
             Assert.Equal(2, rows);
         }
 
-        private static AnalyticsClient CreateClient(Type serializerType, HttpStatusCode status, string body)
+        // A query that throws gives the caller no result to dispose, so the client must dispose the response.
+        [Theory]
+        [InlineData(HttpStatusCode.OK, typeof(DefaultSerializer))]
+        [InlineData(HttpStatusCode.OK, typeof(NonStreamingSerializer))]
+        [InlineData(HttpStatusCode.BadRequest, typeof(DefaultSerializer))]
+        [InlineData(HttpStatusCode.InternalServerError, typeof(NonStreamingSerializer))]
+        public async Task Throw_DisposesTheResponseStream(HttpStatusCode status, Type serializerType)
+        {
+            var stream = new DisposeTrackingStream(Encoding.UTF8.GetBytes(ErrorWithoutRows));
+            // Streamed, as by default on .NET 6 and later: the result reads the response stream itself.
+            var client = CreateClient(serializerType, status, () => new StreamContent(stream),
+                HttpCompletionOption.ResponseHeadersRead);
+
+            await Assert.ThrowsAnyAsync<CouchbaseException>(() =>
+                client.QueryAsync<Dictionary<string, int>>(Statement, new AnalyticsOptions()));
+
+            Assert.True(stream.Disposed);
+        }
+
+        private sealed class DisposeTrackingStream(byte[] buffer) : MemoryStream(buffer)
+        {
+            public bool Disposed { get; private set; }
+
+            protected override void Dispose(bool disposing)
+            {
+                Disposed = true;
+                base.Dispose(disposing);
+            }
+        }
+
+        private static AnalyticsClient CreateClient(Type serializerType, HttpStatusCode status, string body) =>
+            CreateClient(serializerType, status, () => new StringContent(body));
+
+        private static AnalyticsClient CreateClient(Type serializerType, HttpStatusCode status, Func<HttpContent> content,
+            HttpCompletionOption completionOption = HttpCompletionOption.ResponseContentRead)
         {
             var factory = new MockHttpClientFactory(() => new HttpClient(
-                FakeHttpMessageHandler.Create(_ => new HttpResponseMessage(status) { Content = new StringContent(body) }),
-                disposeHandler: false));
+                FakeHttpMessageHandler.Create(_ => new HttpResponseMessage(status) { Content = content() }),
+                disposeHandler: false))
+            {
+                DefaultCompletionOption = completionOption
+            };
 
             var node = new Mock<IClusterNode>();
             node.Setup(n => n.AnalyticsUri).Returns(new Uri("http://localhost:8095"));

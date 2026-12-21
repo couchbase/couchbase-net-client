@@ -139,6 +139,8 @@ namespace Couchbase.Analytics
                     encodingSpan.Dispose();
                     using var dispatchSpan = rootSpan.DispatchSpan(options);
                     var httpClient = CreateHttpClient(options.TimeoutValue);
+                    // Set once the result owns the response and the HttpClient, so that a throw disposes them all.
+                    AnalyticsResultBase<T>? owner = null;
                     try
                     {
                         requestStopwatch.Restart();
@@ -173,6 +175,7 @@ namespace Couchbase.Analytics
                             };
                         }
 
+                        owner = result;
                         await result.InitializeAsync(options.Token).ConfigureAwait(false);
 
                         var statusCode = response.StatusCode;
@@ -210,7 +213,17 @@ namespace Couchbase.Analytics
                         // disposes of the returned IAnalyticsResult. HttpClient is not simply disposed in every case because doing so
                         // causes exceptions in .NET 4 when using HttpCompletionOption.ResponseHeadersRead because it closes the socket
                         // before the body is fully read.
-                        httpClient.Dispose();
+                        // The caller does not get a result to dispose when this throws, so dispose it here: its reader and
+                        // response stream, and the HttpClient that it owns.
+                        if (owner is not null)
+                        {
+                            owner.Dispose();
+                        }
+                        else
+                        {
+                            httpClient.Dispose();
+                        }
+
                         throw;
                     }
                 }
