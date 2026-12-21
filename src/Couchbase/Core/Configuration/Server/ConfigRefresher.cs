@@ -565,13 +565,17 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
 
             if (config is not null && (newest is null || config.ConfigVersion > newest.ConfigVersion))
             {
+                // The version the client has: the newest config this pass published, or the one it started from.
+                var clientVersion = newest is not null && (currentVersion is null || newest.ConfigVersion > currentVersion)
+                    ? newest.ConfigVersion
+                    : currentVersion;
                 newest = config;
 
                 // A lagging node can return a config between the current and the pushed version. It is published
                 // at once, as the next node can take up to the fetch timeout to answer.
                 if (currentVersion is null || config.ConfigVersion > currentVersion)
                 {
-                    LogConfigPublished(Redactor.SystemData(Name), config.ConfigVersion, currentVersion);
+                    LogConfigPublished(Redactor.SystemData(Name), config.ConfigVersion, clientVersion);
                     Publish(config);
                 }
             }
