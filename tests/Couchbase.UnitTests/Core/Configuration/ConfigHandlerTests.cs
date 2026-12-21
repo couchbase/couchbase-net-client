@@ -400,6 +400,118 @@ namespace Couchbase.UnitTests.Core.Configuration
             Assert.Same(clusterConfig, context.GlobalConfig);
         }
 
+        [Fact]
+        public void Unsubscribe_ThenSameNameSubscribes_StreamingStartsTheListenerOfTheNewSink()
+        {
+            using var handler = CreateHandlerWithListenerPerSink(out var listeners);
+            var closed = new NamedSink("travel");
+            var reopened = new NamedSink("travel");
+
+            handler.Subscribe(closed);
+            handler.Unsubscribe(closed);
+            handler.Subscribe(reopened);
+            handler.StartHttpStreaming("travel");
+
+            Assert.True(listeners[reopened].Started);
+            Assert.Throws<ObjectDisposedException>(() => listeners[closed].StartListening());
+        }
+
+        [Fact]
+        public async Task Unsubscribe_StartedListener_StopsItsLoop()
+        {
+            var inDelay = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var handler = CreateHandlerWithListenerPerSink(out var listeners, (_, token) =>
+            {
+                inDelay.TrySetResult(token);
+                return Task.Delay(Timeout.Infinite, token);
+            });
+            var sink = new NamedSink("travel");
+            handler.Subscribe(sink);
+            handler.StartHttpStreaming("travel");
+            var loopToken = await inDelay.Task.WaitAsync(Deadline);
+            var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = loopToken.Register(() => stopped.TrySetResult(true));
+
+            handler.Unsubscribe(sink);
+
+            await stopped.Task.WaitAsync(Deadline);
+            await listeners[sink].DisposeAsync().AsTask().WaitAsync(Deadline);
+        }
+
+        [Fact]
+        public void Unsubscribe_LateForAnOldSink_KeepsTheListenerOfTheNewSink()
+        {
+            using var handler = CreateHandlerWithListenerPerSink(out var listeners);
+            var closed = new NamedSink("travel");
+            var reopened = new NamedSink("travel");
+
+            handler.Subscribe(closed);
+            handler.Unsubscribe(closed);
+            handler.Subscribe(reopened);
+            handler.Unsubscribe(closed);
+            handler.StartHttpStreaming("travel");
+
+            Assert.True(listeners[reopened].Started);
+        }
+
+        [Fact]
+        public void StartHttpStreaming_WhenOneListenerIsDisposed_StartsTheOthers()
+        {
+            // A bucket can close while the handler walks the listeners, which disposes its listener.
+            using var handler = CreateHandlerWithListenerPerSink(out var listeners);
+            var closing = new NamedSink("travel");
+            var open = new NamedSink("inventory");
+            handler.Subscribe(closing);
+            handler.Subscribe(open);
+            listeners[closing].Dispose();
+
+            handler.StartHttpStreaming();
+
+            Assert.True(listeners[open].Started);
+            Assert.False(listeners[closing].Started);
+        }
+
+        /// <summary>
+        /// Creates a started handler whose factory builds one listener per sink. The backoff waits until the listener
+        /// is disposed, unless <paramref name="delay"/> replaces it.
+        /// </summary>
+        private static ConfigHandler CreateHandlerWithListenerPerSink(
+            out Dictionary<IConfigUpdateEventSink, HttpStreamingConfigListener> listeners,
+            Func<TimeSpan, CancellationToken, Task> delay = null)
+        {
+            var options = new ClusterOptions().WithPasswordAuthentication("username", "password");
+            var context = new ClusterContext(new CancellationTokenSource(), options);
+            var httpClientFactory = new CouchbaseHttpClientFactory(context,
+                new Mock<ILogger<CouchbaseHttpClientFactory>>().Object, new Redactor(RedactionLevel.None),
+                new Mock<ICertificateValidationCallbackFactory>().Object);
+            var created = new Dictionary<IConfigUpdateEventSink, HttpStreamingConfigListener>();
+            var factory = new Mock<IHttpStreamingConfigListenerFactory>();
+            factory.Setup(x => x.Create(It.IsAny<IConfigUpdateEventSink>(), It.IsAny<IConfigHandler>()))
+                .Returns((IConfigUpdateEventSink sink, IConfigHandler configHandler) =>
+                {
+                    var listener = new HttpStreamingConfigListener(sink, options, httpClientFactory, configHandler,
+                        context.NetworkSelector, new Mock<ILogger<HttpStreamingConfigListener>>().Object,
+                        context.ConfigReceiptLog)
+                    {
+                        Delay = delay ?? (static (_, token) => Task.Delay(Timeout.Infinite, token))
+                    };
+                    created[sink] = listener;
+                    return listener;
+                });
+
+            listeners = created;
+            var handler = new ConfigHandler(context, factory.Object, new Mock<ILogger<ConfigHandler>>().Object);
+            handler.Start();
+            return handler;
+        }
+
+        private sealed class NamedSink(string name) : IConfigUpdateEventSink
+        {
+            public string Name => name;
+            public IEnumerable<IClusterNode> ClusterNodes => Array.Empty<IClusterNode>();
+            public Task ConfigUpdatedAsync(BucketConfig newConfig) => Task.CompletedTask;
+        }
+
         private ConfigHandler CreateStartedHandler(IConfigUpdateEventSink sink) => CreateStartedHandler(sink, out _);
 
         private ConfigHandler CreateStartedHandler(IConfigUpdateEventSink sink, out ClusterContext context)

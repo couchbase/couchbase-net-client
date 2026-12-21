@@ -4,7 +4,7 @@ internal sealed class RequestTracerWrapper(IRequestTracer innerTracer, ClusterCo
 {
     internal IRequestTracer InnerTracer { get; } = innerTracer;
     internal ClusterContext ClusterContext = clusterContext;
-    internal ClusterLabels ClusterLabels => ClusterContext?.GlobalConfig?.ClusterLabels;
+    internal ClusterLabels ClusterLabels => ClusterContext?.ClusterLabels;
 
     internal ObservabilitySemanticConvention Convention { get; private set; } = ResolveConvention(clusterContext);
 
@@ -47,8 +47,9 @@ internal sealed class RequestTracerWrapper(IRequestTracer innerTracer, ClusterCo
 
     public IRequestSpan RequestSpan(string name, IRequestSpan parentSpan = null)
     {
-        var span = new RequestSpanWrapper(InnerTracer.RequestSpan(name, parentSpan), ClusterLabels, Convention);
-        span.SetClusterLabelsIfProvided(ClusterLabels);
+        var labels = ClusterLabels;
+        var span = new RequestSpanWrapper(InnerTracer.RequestSpan(name, parentSpan), labels, Convention);
+        span.SetClusterLabelsIfProvided(labels);
         return span;
     }
 

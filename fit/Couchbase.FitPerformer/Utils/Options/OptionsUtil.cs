@@ -965,7 +965,7 @@ public static class OptionsUtil
                 if (opts.ConsistentWith != null) ret.ConsistentWith(ConvertMutationState(opts.ConsistentWith));
                 if (opts.Transcoder != null) ret.Transcoder(ConvertTranscoder(opts.Transcoder));
                 if (opts.HasBatchByteLimit) ret.ByteLimit((uint)opts.BatchByteLimit);
-                if (opts.HasBatchItemLimit) ret.ByteLimit((uint)opts.BatchItemLimit);
+                if (opts.HasBatchItemLimit) ret.ItemLimit((uint)opts.BatchItemLimit);
                 if (opts.HasBatchTimeLimit) ret.TimeLimit((uint)opts.BatchTimeLimit);
                 if (opts.HasParentSpanId) ret.ParentSpan(spans[opts.ParentSpanId]);
 
