@@ -359,7 +359,8 @@ namespace Couchbase.Core.Configuration.Server
                 version = new ConfigVersion(revEpoch ?? 0, readRev);
                 return true;
             }
-            catch (JsonException)
+            // ValueTextEquals throws InvalidOperationException for a lone surrogate escape in a name or a value.
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
             {
                 return false;
             }
