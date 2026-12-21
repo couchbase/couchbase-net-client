@@ -11,7 +11,7 @@ using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
 using Couchbase.Core.IO.Operations;
 using Couchbase.KeyValue;
-using Couchbase.UnitTests.Helpers;
+using Couchbase.Test.Common.Utils;
 using Couchbase.UnitTests.Utils;
 using Moq;
 using Xunit;

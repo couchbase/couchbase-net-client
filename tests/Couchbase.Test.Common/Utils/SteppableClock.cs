@@ -5,7 +5,7 @@ using System.Threading;
 using Microsoft.Extensions.Time.Testing;
 using System.Threading.Tasks;
 
-namespace Couchbase.UnitTests.Helpers;
+namespace Couchbase.Test.Common.Utils;
 
 /// <summary>
 /// A <see cref="TimeProvider"/> for testing code which paces itself with a sleep — a background

@@ -12,7 +12,7 @@ using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Management.Buckets;
-using Couchbase.UnitTests.Helpers;
+using Couchbase.Test.Common.Utils;
 using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ObjectPool;
