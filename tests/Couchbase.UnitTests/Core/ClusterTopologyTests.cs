@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.DI;
+using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.IO.Connections;
 using Couchbase.Core.Sharding;
 using Couchbase.Diagnostics;
@@ -94,7 +95,7 @@ namespace Couchbase.UnitTests.Core
             await context.ClusterConfigUpdatedAsync(incoming);
 
             Assert.Same(incoming, context.GlobalConfig);
-            Assert.Equal("cluster-a", context.GlobalConfig.ClusterName);
+            Assert.Equal("cluster-a", context.ClusterLabels.ClusterName);
         }
 
         [Theory]
@@ -252,6 +253,7 @@ namespace Couchbase.UnitTests.Core
             context.NetworkSelector.Map(globalConfig);
             context.Topology.GlobalConfig = globalConfig;
             context.Topology.UpdateClusterCapsConfig(globalConfig);
+            context.Topology.UpdateClusterLabels(globalConfig);
             // A node gets its adapter at bootstrap. The prune skips a node with no adapter, as a bootstrap still uses it.
             foreach (var nodeAdapter in globalConfig.GetNodes())
             {
@@ -423,6 +425,225 @@ namespace Couchbase.UnitTests.Core
             };
             config.OnDeserialized();
             return config;
+        }
+
+        #endregion
+
+        #region Cluster labels
+
+        // A lagging node sends a config from before the cluster was renamed.
+        [Fact]
+        public async Task OlderBucketConfig_AfterNewerClusterConfig_SpanKeepsNewLabels()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                WithLabels(CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2), "old-name", "uuid-1"));
+            await context.ClusterConfigUpdatedAsync(
+                WithLabels(CreateGlobalConfig(12, vectorSearch: false, GlobalHost1, GlobalHost2), "new-name", "uuid-1"))
+                .WaitAsync(Deadline);
+
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 11), "old-name", "uuid-1"));
+
+            AssertSpanLabels(context, "new-name", "uuid-1");
+        }
+
+        [Fact]
+        public async Task OlderClusterConfig_AfterNewerBucketConfig_SpanKeepsNewLabels()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                WithLabels(CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2), "old-name", "uuid-1"));
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 12), "new-name", "uuid-1"));
+
+            await context.ClusterConfigUpdatedAsync(
+                WithLabels(CreateGlobalConfig(11, vectorSearch: false, GlobalHost1, GlobalHost2), "old-name", "uuid-1"))
+                .WaitAsync(Deadline);
+
+            AssertSpanLabels(context, "new-name", "uuid-1");
+        }
+
+        [Theory]
+        [InlineData("new-name", "uuid-1", "new-name", "uuid-1")]
+        [InlineData(null, "uuid-1", "old-name", "uuid-1")]
+        [InlineData("old-name", "uuid-2", "old-name", "uuid-2")]
+        [InlineData("new-name", "uuid-2", "new-name", "uuid-2")]
+        [InlineData("new-name", null, "new-name", "uuid-1")]
+        public void NewerConfig_TakesItsLabelsAndKeepsKnownFieldItLacks(string name, string uuid,
+            string expectedName, string expectedUuid)
+        {
+            using var context = CreateContextWithGlobalConfig(
+                WithLabels(CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2), "old-name", "uuid-1"));
+
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 11), name, uuid));
+
+            AssertSpanLabels(context, expectedName, expectedUuid);
+        }
+
+        [Fact]
+        public void NewerConfigWithSameLabels_ReusesLabels()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                WithLabels(CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2), "name", "uuid-1"));
+            var labels = context.ClusterLabels;
+
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 11), "name", "uuid-1"));
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 12), null, "uuid-1"));
+
+            Assert.Same(labels, context.ClusterLabels);
+
+            // The version moved with the reused labels, so the older config does not win.
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 11), "old-name", "uuid-1"));
+            Assert.Same(labels, context.ClusterLabels);
+        }
+
+        [Fact]
+        public void ConfigWithoutLabels_DoesNotBlockConfigOfSameVersionWithLabels()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                WithLabels(CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2), "old-name", "uuid-1"));
+
+            context.BucketConfigUpdated(CreateBucketConfig(0, 11));
+            AssertSpanLabels(context, "old-name", "uuid-1");
+
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 11), "new-name", "uuid-1"));
+            AssertSpanLabels(context, "new-name", "uuid-1");
+        }
+
+        [Fact]
+        public void NoConfigWithLabels_SpanHasNoLabels()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
+
+            context.BucketConfigUpdated(CreateBucketConfig(0, 11));
+
+            Assert.Null(context.ClusterLabels);
+            AssertSpanLabels(context, null, null);
+        }
+
+        // A rebootstrap can move to another cluster behind the same DNS name, which has lower revisions.
+        [Fact]
+        public async Task StoreBootstrapConfigAsync_OlderConfigOfAnotherCluster_ReplacesLabels()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                WithLabels(CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2), "old-cluster", "uuid-1"));
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 20), "old-cluster", "uuid-1"));
+
+            await context.Topology.StoreBootstrapConfigAsync(
+                WithLabels(CreateGlobalConfig(5, vectorSearch: false, GlobalHost1, GlobalHost2), "new-cluster", null))
+                .WaitAsync(Deadline);
+
+            // A replace keeps no field of the old cluster.
+            AssertSpanLabels(context, "new-cluster", null);
+
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 6), "new-cluster", "uuid-2"));
+            AssertSpanLabels(context, "new-cluster", "uuid-2");
+        }
+
+        [Fact]
+        public async Task StoreBootstrapConfigAsync_OlderConfigWithoutLabels_ClearsLabels()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                WithLabels(CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2), "old-cluster", "uuid-1"));
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 20), "old-cluster", "uuid-1"));
+
+            await context.Topology.StoreBootstrapConfigAsync(CreateGlobalConfig(5, vectorSearch: false, GlobalHost1, GlobalHost2))
+                .WaitAsync(Deadline);
+            AssertSpanLabels(context, null, null);
+
+            // Another config of the new cluster has labels, at the revision of the bootstrap config.
+            context.BucketConfigUpdated(WithLabels(CreateBucketConfig(0, 5), "new-cluster", "uuid-2"));
+            AssertSpanLabels(context, "new-cluster", "uuid-2");
+        }
+
+        [Fact]
+        public void RequestSpan_GetsLabelsOfTopology()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
+            context.Topology.UpdateClusterLabels(WithLabels(CreateBucketConfig(0, 11), "name", "uuid-1"));
+
+            var span = Assert.IsType<RequestSpanWrapper>(
+                new RequestTracerWrapper(new Mock<IRequestTracer> { DefaultValue = DefaultValue.Mock }.Object, context)
+                    .RequestSpan("get"));
+
+            Assert.Same(context.Topology.ClusterLabels, span.ClusterLabels);
+            Assert.Null(context.GlobalConfig.ClusterName);
+        }
+
+        [Fact]
+        public async Task UpdateClusterLabels_ConcurrentReadersAndWriters_ReadPairsAndEndAtNewest()
+        {
+            using var context = CreateContextWithGlobalConfig(
+                CreateGlobalConfig(10, vectorSearch: false, GlobalHost1, GlobalHost2));
+            const int lastRev = 2_000;
+            // The name and the UUID of each config carry its revision, so a reader can check that they belong together.
+            var configs = Enumerable.Range(11, lastRev - 10)
+                .Select(rev => WithLabels(CreateBucketConfig(0, (ulong)rev), $"name-{rev}", $"uuid-{rev}"))
+                .ToArray();
+            var done = 0;
+
+            var readers = Enumerable.Range(0, 2).Select(_ => Task.Factory.StartNew(() =>
+            {
+                do
+                {
+                    if (context.ClusterLabels is { } labels)
+                    {
+                        Assert.Equal(labels.ClusterName.Substring("name-".Length),
+                            labels.ClusterUuid.Substring("uuid-".Length));
+                    }
+                } while (Volatile.Read(ref done) == 0);
+            }, TaskCreationOptions.LongRunning)).ToArray();
+
+            var writers = Enumerable.Range(0, 2).Select(writer => Task.Factory.StartNew(() =>
+            {
+                for (var i = writer; i < configs.Length; i += 2)
+                {
+                    context.BucketConfigUpdated(configs[i]);
+                }
+            }, TaskCreationOptions.LongRunning)).ToArray();
+
+            try
+            {
+                await Task.WhenAll(writers).WaitAsync(Deadline);
+            }
+            finally
+            {
+                Volatile.Write(ref done, 1);
+            }
+            await Task.WhenAll(readers).WaitAsync(Deadline);
+
+            Assert.Equal($"name-{lastRev}", context.ClusterLabels.ClusterName);
+            Assert.Equal($"uuid-{lastRev}", context.ClusterLabels.ClusterUuid);
+        }
+
+        private static T WithLabels<T>(T config, string clusterName, string clusterUuid) where T : ConfigBase
+        {
+            config.ClusterName = clusterName;
+            config.ClusterUuid = clusterUuid;
+            return config;
+        }
+
+        /// <summary>
+        /// Asserts the labels that a span of a tracer on this context carries and sets on its inner span.
+        /// </summary>
+        private static void AssertSpanLabels(ClusterContext context, string clusterName, string clusterUuid)
+        {
+            var attributes = new Dictionary<string, string>();
+            var innerSpan = new Mock<IRequestSpan>();
+            innerSpan.Setup(s => s.SetAttribute(It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string>((key, value) => attributes[key] = value)
+                .Returns(innerSpan.Object);
+            var innerTracer = new Mock<IRequestTracer>();
+            innerTracer.Setup(t => t.RequestSpan(It.IsAny<string>(), It.IsAny<IRequestSpan>())).Returns(innerSpan.Object);
+
+            var span = Assert.IsType<RequestSpanWrapper>(
+                new RequestTracerWrapper(innerTracer.Object, context).RequestSpan("get"));
+
+            Assert.Equal(clusterName, span.ClusterLabels?.ClusterName);
+            Assert.Equal(clusterUuid, span.ClusterLabels?.ClusterUuid);
+            attributes.TryGetValue(OuterRequestSpans.Attributes.ClusterName, out var spanName);
+            attributes.TryGetValue(OuterRequestSpans.Attributes.ClusterUuid, out var spanUuid);
+            Assert.Equal(clusterName, spanName);
+            Assert.Equal(clusterUuid, spanUuid);
         }
 
         #endregion

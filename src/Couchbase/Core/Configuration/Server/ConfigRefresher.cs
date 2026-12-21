@@ -367,7 +367,8 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
     }
 
     /// <summary>
-    /// Sleeps until the next fetch is due or a request comes, or runs one fetch pass.
+    /// Sleeps until the next fetch is due or a request comes, or runs one fetch pass. The pass publishes each newer
+    /// config it fetches, and then this method tracks the pushed version.
     /// </summary>
     private async Task RunOnceAsync(Task wakeUp, CancellationToken token)
     {
@@ -465,17 +466,10 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
             TrackPushedVersion(latestPushed!, currentVersion, config);
         }
 
-        if (config is null)
-        {
-            return;
-        }
-
-        if (currentVersion is null || config.ConfigVersion > currentVersion)
-        {
-            LogConfigPublished(Redactor.SystemData(Name), config.ConfigVersion, currentVersion);
-            Publish(config);
-        }
-        else if (pendingVersion is { } pushed && config.ConfigVersion < pushed)
+        // The pass has published the config if it is newer than the current one, which leaves only an older config to
+        // report.
+        if (config is not null && currentVersion is not null && config.ConfigVersion <= currentVersion
+            && pendingVersion is { } pushed && config.ConfigVersion < pushed)
         {
             LogFetchedConfigOlder(Redactor.SystemData(Name), config.ConfigVersion, pushed);
         }
@@ -483,7 +477,9 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
 
     /// <summary>
     /// Asks the nodes in turn until one answers. While a pushed version is pending, the pass goes on until a node
-    /// returns that version, because the node that pushed it can be ahead of the others.
+    /// returns that version, because the node that pushed it can be ahead of the others. Each fetched config that is
+    /// newer than <paramref name="currentVersion"/> and than the configs fetched before it in this pass is published at
+    /// once. Each next node is asked for a config newer than the newest one fetched so far.
     /// </summary>
     /// <remarks>
     /// Each of <paramref name="failedFirstConnects"/> is a node not asked whose first connect failed, and it counts as
@@ -504,22 +500,20 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
         var keyNotFound = 0;
         foreach (var node in nodes)
         {
+            // A config published earlier in this pass can remove a node that is later in the list. A dead node is not
+            // asked and counts as a failed fetch.
+            if (node.IsDead)
+            {
+                failed++;
+                continue;
+            }
+
+            TConfig? config;
             try
             {
                 var knownVersion = newest?.ConfigVersion ?? currentVersion;
                 LogFetching(Redactor.SystemData(Name), Redactor.SystemData(node.EndPoint), knownVersion);
-                var config = await FetchFromNodeAsync(node, knownVersion, timeout, token).ConfigureAwait(false);
-                if (config is not null && (newest is null || config.ConfigVersion > newest.ConfigVersion))
-                {
-                    newest = config;
-                }
-
-                if (pendingVersion is null || newest?.ConfigVersion >= pendingVersion)
-                {
-                    return (true, newest);
-                }
-
-                behind++;
+                config = await FetchFromNodeAsync(node, knownVersion, timeout, token).ConfigureAwait(false);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
@@ -535,7 +529,28 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
                 // A failed node does not end the pass, so the next node can still answer.
                 failed++;
                 LogConfigFetchFailed(ex, Redactor.SystemData(Name), Redactor.SystemData(node.EndPoint));
+                continue;
             }
+
+            if (config is not null && (newest is null || config.ConfigVersion > newest.ConfigVersion))
+            {
+                newest = config;
+
+                // A lagging node can return a config between the current and the pushed version. It is published
+                // at once, as the next node can take up to the fetch timeout to answer.
+                if (currentVersion is null || config.ConfigVersion > currentVersion)
+                {
+                    LogConfigPublished(Redactor.SystemData(Name), config.ConfigVersion, currentVersion);
+                    Publish(config);
+                }
+            }
+
+            if (pendingVersion is null || newest?.ConfigVersion >= pendingVersion)
+            {
+                return (true, newest);
+            }
+
+            behind++;
         }
 
         if (failed + failedFirstConnects > 0 && failed == nodes.Count)
