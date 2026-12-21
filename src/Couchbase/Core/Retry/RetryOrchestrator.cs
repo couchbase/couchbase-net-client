@@ -471,10 +471,12 @@ namespace Couchbase.Core.Retry
             }
         }
 
-        private static StatsService? ServiceOf(IRequest request) => request switch
+        // RFC 0087: the service whose line counts the request. Match the concrete request types: nothing implements
+        // IAnalyticsRequest, so a case for it never matched, and analytics queries were not counted.
+        internal static StatsService? ServiceOf(IRequest request) => request switch
         {
             QueryRequest => StatsService.Query,
-            IAnalyticsRequest => StatsService.Analytics,
+            AnalyticsRequest => StatsService.Analytics,
             FtsSearchRequest => StatsService.Search,
 #pragma warning disable CS0618 // The view service is deprecated, but still has a line.
             ViewQuery => StatsService.Views,

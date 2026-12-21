@@ -3,10 +3,12 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Couchbase.Analytics;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
 using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.Diagnostics.Tracing;
+using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO;
 using Couchbase.Core.IO.Operations;
@@ -112,6 +114,45 @@ public class RetryOrchestratorPeriodicStatsTests
 
         var retry = Assert.Single(collector.Collect().Retries);
         Assert.Equal((reason, 1L), (retry.Key, retry.Value));
+    }
+
+    // Each HTTP service's request type has a service line.
+    public static TheoryData<Func<IRequest>, int> HttpRequestTypes => new()
+    {
+        { () => new Couchbase.Core.Retry.Query.QueryRequest(), (int) StatsService.Query },
+        { () => AnalyticsRequest.Create("SELECT 1", new AnalyticsOptions().Timeout(TimeSpan.FromSeconds(10))),
+            (int) StatsService.Analytics },
+        { () => new Couchbase.Core.Retry.Search.FtsSearchRequest(), (int) StatsService.Search },
+#pragma warning disable CS0618 // The view service is deprecated, but still has a line.
+        { () => new Couchbase.Views.ViewQuery("default", "beers", "brewery_beers"), (int) StatsService.Views },
+#pragma warning restore CS0618
+    };
+
+    [Theory]
+    [MemberData(nameof(HttpRequestTypes))]
+    // StatsService is internal, so the theory takes it as an int.
+    public void HttpRequest_HasAService(Func<IRequest> request, int service) =>
+        Assert.Equal((StatsService) service, RetryOrchestrator.ServiceOf(request()));
+
+    // A query through the cluster: its failure is one analytics error, and its phases are timed.
+    [Fact]
+    public async Task AnalyticsRequest_FailureIsOneError_AndItsPhasesAreTimed()
+    {
+        var (orchestrator, collector, _) = Create();
+        var request = AnalyticsRequest.Create("SELECT 1",
+            new AnalyticsOptions().Timeout(TimeSpan.FromSeconds(10)));
+        HttpRequestPhases? phases = null;
+
+        await Assert.ThrowsAsync<ParsingFailureException>(() => orchestrator.RetryAsync<FakeResult>(() =>
+        {
+            phases = request.Phases;
+            throw new ParsingFailureException();
+        }, request).WaitAsync(Backstop));
+
+        Assert.True(phases?.IsTimed);
+        var errors = collector.Collect().Services.Single(s => s.Service == StatsService.Analytics).Errors;
+        Assert.Equal(1, Assert.Single(errors).Value);
+        Assert.Equal("ParsingFailure", errors.Keys.Single());
     }
 
     // RFC 0087 net line: the in-flight peak shows how many requests wait on a retry backoff.
