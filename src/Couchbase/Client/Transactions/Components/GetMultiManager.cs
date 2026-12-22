@@ -15,7 +15,6 @@ using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
 using Microsoft.Extensions.Logging;
-using TimeoutException = System.TimeoutException;
 
 namespace Couchbase.Client.Transactions.Components;
 
@@ -146,8 +145,10 @@ internal class GetMultiManager<TSpec, TResult>
                 case Signal.Continue:
                     return _result;
                 case Signal.ResetAndRetry:
+                    // Reset the operation state to its defaults, except the phase.
                     if (_phase != Phase.FirstDocFetch)
                         _phase = Phase.SubsequentToFirstDocFetch;
+                    _deadline = DateTimeOffset.UtcNow + _kvTimeout;
                     _result.ResetResults();
                     break;
                 case Signal.BoundsExceeded:
@@ -171,6 +172,13 @@ internal class GetMultiManager<TSpec, TResult>
 
     private async Task<Signal> Disambiguate()
     {
+        // One document: perform the standard MAV logic on it, as a get() does, and return the result.
+        // This includes the transaction's own writes and tombstones.
+        if (_specs.Count == 1)
+        {
+            return await ResolveSingleDocument().CAF();
+        }
+
         // get the txn count ignoring _this_ transaction.
         var txns =
             _result.CountUniqueTransactionsInResults(_attemptContext._overallContext.TransactionId);
@@ -180,6 +188,21 @@ internal class GetMultiManager<TSpec, TResult>
             1 => await ReadSkewResolution().CAF(),
             _ => Signal.ResetAndRetry
         };
+    }
+
+    private async Task<Signal> ResolveSingleDocument()
+    {
+        var specResult = _result.GetMultiSpecResult(0);
+        var fetched = specResult.Result;
+        if (fetched != null)
+        {
+            var spec = _specs[0];
+            LogDebug("One document, so performing MAV logic on {id}", _redactor.UserData(spec.Id));
+            specResult.Resolve(await _attemptContext.GetMultiSingleDocumentWithMav(spec.Collection, spec.Id,
+                spec.Transcoder, fetched, _allowReplica).CAF());
+        }
+
+        return Signal.Completed;
     }
 
     private async Task<Signal> ReadSkewResolution()
@@ -193,10 +216,20 @@ internal class GetMultiManager<TSpec, TResult>
                 throw new InvalidArgumentException("Attempt identifier is invalid");
             }
             LogDebug("Read skew resolution reading atr for {atrRef}", atrRef.Id);
+
+            // The ATR entry fetch has an operation timeout of the smaller of what is left of the
+            // deadline and the KV read timeout.
+            var remaining = _deadline - DateTimeOffset.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                return OnAtrFetchTimeout();
+            }
+            var atrTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
+
             var atrCollection =
-                await AtrRepository.GetAtrCollection(atrRef, _specs[0].Collection).CAF(); // TODO: adjust timeout!!
-            // Need to add error handling and timeout passed into the FindEntryForTransacton call
-            var atr = await AtrRepository.FindEntryForTransaction(atrCollection!, atrRef.Id!, id.AttemptId, logger: _logger).CAF();
+                await AtrRepository.GetAtrCollection(atrRef, _specs[0].Collection).CAF();
+            var atr = await AtrRepository.FindEntryForTransaction(atrCollection!, atrRef.Id!, id.AttemptId,
+                atrTimeout, _logger).CAF();
             if (atr == null)
             {
                 // the txn could have expired pre-commit and been cleaned up, or it could have been
@@ -238,7 +271,7 @@ internal class GetMultiManager<TSpec, TResult>
                         LogDebug(
                             "Attempt committed, phase = {phase}, marking to use postCommit results",
                             _phase);
-                        _result.UsePostCommit();
+                        _result.UsePostTransactionForAttempt(id.AttemptId);
                         return Signal.Completed;
                     }
                     LogDebug("Atr says {atrRef} has committed, so checking fetched documents", atrRef.Id!);
@@ -254,7 +287,7 @@ internal class GetMultiManager<TSpec, TResult>
                                   allDocs.Contains(result.Id), (_, idx) => docsToFetch.Add(idx));
                     if (docsToFetch.Count == 0)
                     {
-                        _result.UsePostCommit();
+                        _result.UsePostTransactionForAttempt(id.AttemptId);
                         return Signal.Completed;
                     }
 
@@ -274,11 +307,10 @@ internal class GetMultiManager<TSpec, TResult>
                     return Signal.ResetAndRetry;
             }
         }
-        catch (TimeoutException)
+        catch (Couchbase.Core.Exceptions.TimeoutException ex)
         {
-            return _mode == TransactionGetMultiMode.PrioritizeReadSkewDetection
-                ? Signal.Retry
-                : Signal.BoundsExceeded;
+            LogDebug("Timeout '{ex}' reading the ATR entry during ReadSkewResolution", ex.Message);
+            return OnAtrFetchTimeout();
         }
         catch (TransactionOperationFailedException ex)
         {
@@ -293,6 +325,13 @@ internal class GetMultiManager<TSpec, TResult>
             throw ErrorBuilder.CreateError(_attemptContext, ec, ex).RetryTransaction().Build();
         }
     }
+
+    // On a timeout of the ATR entry fetch, PrioritizeReadSkewDetection retries; any other mode
+    // returns the documents it has.
+    private Signal OnAtrFetchTimeout() =>
+        _mode == TransactionGetMultiMode.PrioritizeReadSkewDetection
+            ? Signal.Retry
+            : Signal.BoundsExceeded;
 
     private async Task RefetchDocuments(List<int>? docsIdxToFetch = null)
     {
@@ -311,10 +350,8 @@ internal class GetMultiManager<TSpec, TResult>
         foreach (var idx in docsIdxToFetch)
         {
             var tuple = (spec: _specs[idx], idx);
-            var kvTimeoutInFuture = DateTimeOffset.UtcNow + _kvTimeout;
-            var deadline = _deadline < kvTimeoutInFuture ? _deadline : kvTimeoutInFuture;
             _taskLimiter.Run(tuple,
-                async t => await FetchDocument(t.spec.Collection, t.spec.Id, deadline,
+                async t => await FetchDocument(t.spec.Collection, t.spec.Id,
                     t.spec.Transcoder, t.idx).CAF());
         }
 
@@ -330,7 +367,7 @@ internal class GetMultiManager<TSpec, TResult>
 
             var tuple = (spec: _specs[idx], idx);
             _taskLimiter.Run(tuple,
-                async t => await FetchDocument(t.spec.Collection, t.spec.Id, _deadline,
+                async t => await FetchDocument(t.spec.Collection, t.spec.Id,
                     t.spec.Transcoder, t.idx).CAF());
         }
 
@@ -342,15 +379,18 @@ internal class GetMultiManager<TSpec, TResult>
             return _result.GetFirstSignal()!.Value;
         }
 
+        // The bound for the rest of the operation is set once, after the first fetch.
         switch (_mode)
         {
             case TransactionGetMultiMode.DisableReadSkewDetection:
-                break;
+                return Signal.Completed;
             case TransactionGetMultiMode.PrioritizeLatency:
-                _deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100);
+                if (_phase == Phase.FirstDocFetch)
+                    _deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100);
                 break;
             case TransactionGetMultiMode.PrioritizeReadSkewDetection:
-                _deadline = _attemptContext._overallContext.AbsoluteExpiration;
+                if (_phase == Phase.FirstDocFetch)
+                    _deadline = _attemptContext._overallContext.AbsoluteExpiration;
                 break;
             default:
                LogWarning("Unexpected TransactionGetMultiMode: {mode}", _mode);
@@ -365,7 +405,6 @@ internal class GetMultiManager<TSpec, TResult>
     }
 
     private async Task FetchDocument(ICouchbaseCollection collection, string id,
-        DateTimeOffset deadline,
         ITypeTranscoder? transcoder, int specIndex)
     {
         await TaskRepeater.RepeatUntilSuccessOrThrow(async () =>
@@ -373,6 +412,15 @@ internal class GetMultiManager<TSpec, TResult>
             try
             {
                 _attemptContext.CheckExpiryAndThrow(null, "getMultiIndividualDocument");
+
+                // The operation timeout is the smaller of what is left of the deadline and the KV
+                // read timeout. Work it out on each try, as a retry happens later.
+                var kvDeadline = DateTimeOffset.UtcNow + _kvTimeout;
+                var deadline = _deadline < kvDeadline ? _deadline : kvDeadline;
+                if (deadline <= DateTimeOffset.UtcNow)
+                {
+                    throw new UnambiguousTimeoutException("The GetMulti deadline has passed.");
+                }
                 LogDebug(
                     "Fetching document {id}, allowReplica={allowReplica}",
                     _redactor.UserData(id), _allowReplica);

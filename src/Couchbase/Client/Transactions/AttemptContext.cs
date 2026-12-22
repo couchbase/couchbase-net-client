@@ -328,6 +328,44 @@ namespace Couchbase.Client.Transactions
             }
         }
 
+        /// <summary>
+        /// GetMulti with one document: apply the standard MAV logic to the document GetMulti has already
+        /// fetched (transactions-get-multi.md, "Document disambiguation"). Errors are handled as for a get().
+        /// </summary>
+        internal async Task<TransactionGetResult?> GetMultiSingleDocumentWithMav(ICouchbaseCollection collection,
+            string id, ITypeTranscoder? transcoder, DocumentLookupResult alreadyFetched, bool allowReplica)
+        {
+            try
+            {
+                try
+                {
+                    return await GetWithMav(collection, id, transcoder, allowReplica: allowReplica,
+                        alreadyFetched: alreadyFetched).CAF();
+                }
+                catch (DocumentUnretrievableException)
+                {
+                    // GetMulti reports a replica read that fails as an absent document.
+                    return TransactionGetResult.Empty;
+                }
+                catch (Exception ex) when (ex is not TransactionOperationFailedException)
+                {
+                    var tr = _triage.TriageGetErrors(ex);
+                    switch (tr.ec)
+                    {
+                        case ErrorClass.FailDocNotFound:
+                            return TransactionGetResult.Empty;
+                        default:
+                            throw _triage.AssertNotNull(tr, ex);
+                    }
+                }
+            }
+            catch (TransactionOperationFailedException toSave)
+            {
+                SaveErrorWrapper(toSave);
+                throw;
+            }
+        }
+
         private async Task<TransactionGetResult?> GetWithQuery(ICouchbaseCollection collection, string id,
             TransactionGetOptions options)
         {
@@ -373,7 +411,7 @@ namespace Couchbase.Client.Transactions
 
         private async Task<TransactionGetResult?> GetWithMav(ICouchbaseCollection collection, string id,
             ITypeTranscoder? transcoder, string? resolveMissingAtrEntry = null, IRequestSpan? parentSpan = null,
-            bool allowReplica = false)
+            bool allowReplica = false, DocumentLookupResult? alreadyFetched = null)
         {
             using var traceSpan = TraceSpan(parent: parentSpan);
 
@@ -382,7 +420,10 @@ namespace Couchbase.Client.Transactions
             {
                 // Do a Sub-Document lookup, getting all transactional metadata, the “$document” virtual xattr,
                 // and the document’s body. Timeout is set as in Timeouts.
-                var docLookupResult = await _docs.LookupDocumentAsync(collection, id, fullDocument: true, transcoder: transcoder, allowReplica: allowReplica).CAF();
+                // GetMulti has already done this lookup when it passes alreadyFetched. A retry from the top
+                // (resolving a missing ATR entry) always reads the document again.
+                var docLookupResult = alreadyFetched
+                    ?? await _docs.LookupDocumentAsync(collection, id, fullDocument: true, transcoder: transcoder, allowReplica: allowReplica).CAF();
                 Logger.LogDebug("{method} for {redactedId}, attemptId={attemptId}, postCas={postCas}",
                     nameof(GetWithMav), Redactor.UserData(id), AttemptId, docLookupResult.Cas);
                 if (docLookupResult == null)
@@ -415,8 +456,11 @@ namespace Couchbase.Client.Transactions
 
                 if (blockingTxn.Id?.AttemptId == this.AttemptId)
                 {
-                    // return post-transaction version.
-                    return docLookupResult!.GetPostTransactionResult();
+                    // This is a RYOW: if the document is being removed, return empty, else return the
+                    // post-transaction version.
+                    return blockingTxn.Operation?.Type == "remove"
+                        ? TransactionGetResult.Empty
+                        : docLookupResult!.GetPostTransactionResult();
                 }
 
                 var getCollectionTask = _atr?.GetAtrCollection(blockingTxn.AtrRef)

@@ -6,6 +6,7 @@ using System.Linq;
 using Couchbase.Client.Transactions.Components;
 using Couchbase.Client.Transactions.DataModel;
 using Couchbase.Core.Exceptions;
+using Couchbase.Core.Exceptions.KeyValue;
 
 namespace Couchbase.Client.Transactions;
 
@@ -29,32 +30,33 @@ public class TransactionGetMultiResultBase
     // thread per index will write.
     private readonly GetMultiSpecResult[] _specResults;
 
-    // By default, we use pre-commit document.   If this is false, we go with post-commit if there
-    // are transaction xattrs in the doc.
-    private bool _usePreCommit = true;
-
 
     /// <summary>
     /// Return content of the result specified by index, as a T.
     /// </summary>
     /// <param name="specIndex">Index of the result (which matches the index of the specs).</param>
     /// <typeparam name="T">Return type desired</typeparam>
-    /// <returns></returns>
+    /// <returns>The content of the document.</returns>
+    /// <exception cref="InvalidArgumentException">Thrown when the index supplied is out of bounds.</exception>
+    /// <exception cref="DocumentNotFoundException">Thrown when the document does not exist. Call <see cref="Exists"/> first.</exception>
     public T? ContentAs<T>(int specIndex)
     {
-        // review what to do if the result is null.   We return
-        // default now.
         CheckIndex(specIndex);
         CheckFetched(specIndex);
-        var result = _specResults[specIndex].Result;
-        if (result == null) return default;
-
-        if (result.TransactionXattrs != null && !_usePreCommit)
+        var specResult = _specResults[specIndex];
+        if (specResult.IsResolved)
         {
-            return result.GetPostTransactionResult().ContentAs<T>();
+            return (specResult.Resolved ?? throw NotFound(specIndex)).ContentAs<T>();
         }
-        return result.GetPreTransactionResult().ContentAs<T>();
+
+        var result = specResult.Result ?? throw NotFound(specIndex);
+        return specResult.UsePostTransaction && result.TransactionXattrs != null
+            ? result.GetPostTransactionResult().ContentAs<T>()
+            : result.GetPreTransactionResult().ContentAs<T>();
     }
+
+    private static DocumentNotFoundException NotFound(int specIndex) =>
+        new($"The document for spec index {specIndex} does not exist.");
 
     /// <summary>
     /// Check for the existence of a document at the specified index.  Nice to do before calling
@@ -62,12 +64,13 @@ public class TransactionGetMultiResultBase
     /// </summary>
     /// <param name="specIndex">Index of the result (which matches the index of the specs).</param>
     /// <returns>True if the document exists, False otherwise</returns>
-    /// <exception cref="System.ArgumentOutOfRangeException">Thrown when the index supplied is out of bounds</exception>
+    /// <exception cref="InvalidArgumentException">Thrown when the index supplied is out of bounds.</exception>
     public bool Exists(int specIndex)
     {
         CheckIndex(specIndex);
         CheckFetched(specIndex);
-        return _specResults[specIndex].Result != null;
+        var specResult = _specResults[specIndex];
+        return specResult.IsResolved ? specResult.Resolved != null : specResult.Result != null;
     }
 
     internal bool AllFetched()
@@ -84,7 +87,6 @@ public class TransactionGetMultiResultBase
     internal void ResetResults()
     {
         // reset everything.
-        _usePreCommit = true; // that's the default.
         for (var i = 0; i < _specResults.Length; i++)
         {
             // initially all are created with the default constructor
@@ -106,14 +108,17 @@ public class TransactionGetMultiResultBase
         return transactionIds.Count;
     }
 
-    internal void UsePostCommit()
+    // T1 has committed: return the post-transaction version of every document whose metadata
+    // points at T1's attempt.
+    internal void UsePostTransactionForAttempt(string attemptId)
     {
-        _usePreCommit = false;
-    }
-
-    internal void UsePreCommit()
-    {
-        _usePreCommit = true;
+        foreach (var specResult in _specResults)
+        {
+            if (specResult.Result?.TransactionXattrs?.Id?.AttemptId == attemptId)
+            {
+                specResult.UsePostTransaction = true;
+            }
+        }
     }
 
     internal (AtrRef, CompositeId) GetFirstAtrRef(string excludeTransactionId)
@@ -171,7 +176,7 @@ public class TransactionGetMultiResultBase
     private void CheckIndex(int index)
     {
         if (index < 0 || index >= _specResults.Length)
-            throw new IndexOutOfRangeException($"Spec index {index} is out of range.");
+            throw new InvalidArgumentException($"Spec index {index} is out of range.");
     }
 
     private void CheckFetched(int index)
