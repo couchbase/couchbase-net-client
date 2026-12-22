@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataAccess;
+using Couchbase.Client.Transactions.DataModel;
+using Couchbase.Client.Transactions.Error.Attempts;
 using Couchbase.Client.Transactions.Error;
 using Couchbase.Client.Transactions.Error.External;
 using Couchbase.Client.Transactions.Forwards;
@@ -137,7 +139,7 @@ internal class GetMultiManager<TSpec, TResult>
         var msDelay = 1;
         while (true)
         {
-            _attemptContext.CheckExpiryAndThrow(null, "getMulti");
+            CheckExpiry("getMulti");
 
 
             var signal = await FetchDocuments().CAF();
@@ -169,6 +171,20 @@ internal class GetMultiManager<TSpec, TResult>
 
             await Task.Delay(msDelay).CAF();
             msDelay = msDelay * 2;
+        }
+    }
+
+    // The get-multi spec: on expiry, raise TransactionOperationFailed(cause=AttemptExpired,
+    // rollback=false, raise=TRANSACTION_EXPIRED).
+    private void CheckExpiry(string stage)
+    {
+        if (_attemptContext.HasExpiredClientSide(null, stage))
+        {
+            throw ErrorBuilder.CreateError(_attemptContext, ErrorClass.FailExpiry)
+                .Cause(new AttemptExpiredException(_attemptContext, $"Expired in '{stage}'"))
+                .RaiseException(TransactionOperationFailedException.FinalError.TransactionExpired)
+                .DoNotRollbackAttempt()
+                .Build();
         }
     }
 
@@ -211,11 +227,14 @@ internal class GetMultiManager<TSpec, TResult>
     {
         try
         {
-            // get the first AtrRef that isn't associated with our transaction.
-            var (atrRef, id)= _result.GetFirstAtrRef(_attemptContext._overallContext.TransactionId);
-            if (id.AttemptId == null)
+            // get the first AtrRef that isn't associated with our transaction. Disambiguation found
+            // exactly one other transaction, so there is one: if not, that is an internal bug, and
+            // the spec says to warn and then reset and retry.
+            var t1 = _result.FindFirstAtrRef(_attemptContext._overallContext.TransactionId);
+            if (t1 is not var (atrRef, id) || id.AttemptId == null)
             {
-                throw new InvalidArgumentException("Attempt identifier is invalid");
+                LogWarning("Read skew resolution found no other transaction with an attempt id");
+                return Signal.ResetAndRetry;
             }
             LogDebug("Read skew resolution reading atr for {atrRef}", atrRef.Id);
 
@@ -278,15 +297,17 @@ internal class GetMultiManager<TSpec, TResult>
                     }
                     LogDebug("Atr says {atrRef} has committed, so checking fetched documents", atrRef.Id!);
 
-                    var allDocs = atr.AllDocRecords.Select(r => r.Id);
+                    var allDocs = atr.AllDocRecords.ToList();
                     List<int> docsToFetch = [];
 
                     //  let's see if any fetched documents with no transaction xattrs actually
                     //  are part of this transaction.   Presumably we fetched, then this txn
-                    // happened, so we are skewed.
+                    // happened, so we are skewed.  A document is identified by its bucket,
+                    // scope, collection and key, not by its key alone.
                     _result.IterateResults(
                         result => result is { TransactionXattrs: null } &&
-                                  allDocs.Contains(result.Id), (_, idx) => docsToFetch.Add(idx));
+                                  allDocs.Any(r => IsSameDocument(r, result)),
+                        (_, idx) => docsToFetch.Add(idx));
                     if (docsToFetch.Count == 0)
                     {
                         _result.UsePostTransactionForAttempt(id.AttemptId);
@@ -325,6 +346,12 @@ internal class GetMultiManager<TSpec, TResult>
             throw ErrorBuilder.CreateError(_attemptContext, ec, ex).RetryTransaction().Build();
         }
     }
+
+    private static bool IsSameDocument(DocRecord record, DocumentLookupResult result) =>
+        record.Id == result.Id &&
+        record.CollectionName == result.DocumentCollection.Name &&
+        record.ScopeName == result.DocumentCollection.Scope.Name &&
+        record.BucketName == result.DocumentCollection.Scope.Bucket.Name;
 
     // On a timeout of the ATR entry fetch, PrioritizeReadSkewDetection retries; any other mode
     // returns the documents it has.
@@ -385,7 +412,7 @@ internal class GetMultiManager<TSpec, TResult>
         {
             try
             {
-                _attemptContext.CheckExpiryAndThrow(null, "getMultiIndividualDocument");
+                CheckExpiry("getMultiIndividualDocument");
 
                 // The operation timeout is the smaller of what is left of the deadline and the KV
                 // read timeout. Work it out on each try, as a retry happens later.

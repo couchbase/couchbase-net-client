@@ -257,12 +257,14 @@ namespace Couchbase.Client.Transactions.DataAccess
             var timeout = deadline - DateTimeOffset.UtcNow;
             if (_keyValueTimeout != null && timeout > _keyValueTimeout)
                 timeout = _keyValueTimeout.Value;
+            // Only GetMulti uses this overload. The get-multi spec says a replica read must not
+            // send accessDeleted (MB-63241), even on a server that supports it.
             return await LookupDocumentAsync(collection, docId, timeout, true, transcoder,
-                allowReplica, _jsonUserDataTranscoder).CAF();
+                allowReplica, _jsonUserDataTranscoder, replicaAccessDeleted: false).CAF();
         }
 
         public async Task<DocumentLookupResult> LookupDocumentAsync(ICouchbaseCollection collection, string docId, bool fullDocument = true, ITypeTranscoder? transcoder = null, bool allowReplica = false) => await LookupDocumentAsync(collection, docId, _keyValueTimeout, fullDocument, transcoder, allowReplica, _jsonUserDataTranscoder).CAF();
-        internal static async Task<DocumentLookupResult> LookupDocumentAsync(ICouchbaseCollection collection, string docId, TimeSpan? keyValueTimeout, bool fullDocument = true, ITypeTranscoder? userTranscoder = null, bool allowReplica = false, ITypeTranscoder? defaultJsonTranscoder = null)
+        internal static async Task<DocumentLookupResult> LookupDocumentAsync(ICouchbaseCollection collection, string docId, TimeSpan? keyValueTimeout, bool fullDocument = true, ITypeTranscoder? userTranscoder = null, bool allowReplica = false, ITypeTranscoder? defaultJsonTranscoder = null, bool replicaAccessDeleted = true)
         {
             var specs = new List<LookupInSpec>()
             {
@@ -286,8 +288,11 @@ namespace Couchbase.Client.Transactions.DataAccess
                 var opts = new LookupInAnyReplicaOptions()
                     .Timeout(keyValueTimeout)
                     .Transcoder(Transactions.MetadataTranscoder)
-                    .ReadPreference(InternalReadPreference.SelectedServerGroupWithFallback)
-                    .AccessDeleted(true); // apply if supported
+                    .ReadPreference(InternalReadPreference.SelectedServerGroupWithFallback);
+                if (replicaAccessDeleted)
+                {
+                    opts.AccessDeleted(true); // apply if supported
+                }
                 lookupInResult =
                     await collection.LookupInAnyReplicaAsync(docId, specs, opts).CAF();
             }

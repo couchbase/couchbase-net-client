@@ -121,7 +121,7 @@ public class TransactionGetMultiResultBase
         }
     }
 
-    internal (AtrRef, CompositeId) GetFirstAtrRef(string excludeTransactionId)
+    internal (AtrRef, CompositeId)? FindFirstAtrRef(string excludeTransactionId)
     {
         foreach (var result in _specResults)
         {
@@ -135,7 +135,7 @@ public class TransactionGetMultiResultBase
                     result.Result!.TransactionXattrs!.Id);
             }
         }
-        throw new InvalidArgumentException("Atr not found");
+        return null;
     }
     internal TransactionGetMultiResultBase(int numResults)
     {

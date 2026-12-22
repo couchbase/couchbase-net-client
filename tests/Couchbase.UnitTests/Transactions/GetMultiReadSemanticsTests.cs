@@ -7,10 +7,13 @@ using Couchbase.Client.Transactions;
 using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.DataModel;
+using Couchbase.Client.Transactions.Error.Attempts;
 using Couchbase.Client.Transactions.Error.External;
 using Couchbase.Client.Transactions.Internal;
+using Couchbase.Client.Transactions.Internal.Test;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
+using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
@@ -56,11 +59,13 @@ public class GetMultiReadSemanticsTests
 
     // The ATR document holds an entry for T1's attempt, in the given state. replacedId, if set, is
     // listed as a document T1 replaced.
-    private static ILookupInResult AtrWithT1(string state, string? replacedId = null)
+    private static ILookupInResult AtrWithT1(string state, string? replacedId = null,
+        string replacedCollection = "c")
     {
         var replaced = replacedId == null
             ? ""
-            : ",\"rep\":[{\"id\":\"" + replacedId + "\",\"bkt\":\"b\",\"scp\":\"s\",\"col\":\"c\"}]";
+            : ",\"rep\":[{\"id\":\"" + replacedId + "\",\"bkt\":\"b\",\"scp\":\"s\",\"col\":\"" +
+              replacedCollection + "\"}]";
         var json = JsonDocument.Parse(
             "{\"attempt-t1\":{\"tid\":\"txn-t1\",\"st\":\"" + state + "\",\"exp\":15000" + replaced + "}}")
             .RootElement.Clone();
@@ -114,7 +119,11 @@ public class GetMultiReadSemanticsTests
     // GetMulti deadlines use timeProvider, which moves only when a test moves it. It starts at the real
     // time because the transaction expiry is computed from the real clock.
     private static AttemptContext BuildContext(Mock<ICouchbaseCollection> collection,
-        FakeTimeProvider timeProvider, params DocumentLookupResult[] documents)
+        FakeTimeProvider timeProvider, params DocumentLookupResult[] documents) =>
+        BuildContext(collection, timeProvider, testHooks: null, documents);
+
+    private static AttemptContext BuildContext(Mock<ICouchbaseCollection> collection,
+        FakeTimeProvider timeProvider, ITestHooks? testHooks, params DocumentLookupResult[] documents)
     {
         var docs = new Mock<IDocumentRepository>();
         foreach (var document in documents)
@@ -137,7 +146,7 @@ public class GetMultiReadSemanticsTests
         return new AttemptContext(
             overallContext: overallContext,
             attemptId: OurAttempt,
-            testHooks: null,
+            testHooks: testHooks,
             redactor: new Redactor(RedactionLevel.None),
             loggerFactory: NullLoggerFactory.Instance,
             cluster: cluster.Object,
@@ -466,5 +475,98 @@ public class GetMultiReadSemanticsTests
             ctx.GetMulti(Specs(collection.Object, DocX, DocY), Mode(TransactionGetMultiMode.PrioritizeLatency)));
 
         Assert.True(ex.RetryTransaction);
+    }
+    [Fact]
+    public async Task GetMulti_ReplicaFetch_DoesNotSendAccessDeleted()
+    {
+        // The get-multi spec: in replica mode, the fetch does not send accessDeleted (MB-63241), even
+        // on a server that supports it. GetMulti is the only caller of the deadline overload.
+        var collection = BuildCollection();
+        LookupInAnyReplicaOptions? sent = null;
+        collection.Setup(c => c.LookupInAnyReplicaAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInAnyReplicaOptions?>()))
+            .Callback<string, IEnumerable<LookupInSpec>, LookupInAnyReplicaOptions?>((_, _, o) => sent = o)
+            .ThrowsAsync(new DocumentUnretrievableException(new AggregateException()));
+        var docs = new DocumentRepository(null!, TimeSpan.FromSeconds(2.5), DurabilityLevel.None, OurAttempt,
+            new DefaultSerializer());
+
+        await Assert.ThrowsAsync<DocumentUnretrievableException>(() => docs.LookupDocumentAsync(
+            collection.Object, DocX, DateTimeOffset.UtcNow.AddSeconds(2), transcoder: null, allowReplica: true));
+
+        Assert.NotNull(sent);
+        Assert.False(sent!.AccessDeletedValue);
+    }
+
+    [Fact]
+    public async Task GetMulti_T1Committed_DocumentInAnotherCollection_IsNotFetchedAgain()
+    {
+        // T1's ATR entry lists a document with Y's key in another collection. That is not Y, so Y is
+        // not one of the documents that were in T1, and GetMulti must not read it again.
+        var collection = BuildCollection();
+        collection.Setup(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
+            .ReturnsAsync(AtrWithT1("COMMITTED", replacedId: DocY, replacedCollection: "other"));
+        var ctx = BuildContext(collection,
+            T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1"),
+            Document(collection.Object, DocY, body: "y"));
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY));
+
+        Assert.Equal("T1", result.ContentAs<Doc>(0)!.Name);
+        Assert.Equal("y", result.ContentAs<Doc>(1)!.Name);
+        Mock.Get(ctx._docs).Verify(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocY, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()),
+            Times.Once);
+    }
+
+    private class ExpiresAt(string stage) : DefaultTestHooks
+    {
+        public override bool HasExpiredClientSideHook(AttemptContext self, string place, string? docId) =>
+            place == stage;
+    }
+
+    [Theory]
+    [InlineData("getMulti")]
+    [InlineData("getMultiIndividualDocument")]
+    public async Task GetMulti_Expired_FailsWithoutRollback(string stage)
+    {
+        // The get-multi spec: TransactionOperationFailed(cause=AttemptExpired, rollback=false,
+        // raise=TRANSACTION_EXPIRED).
+        var collection = BuildCollection();
+        var ctx = BuildContext(collection, new FakeTimeProvider(DateTimeOffset.UtcNow), new ExpiresAt(stage),
+            Document(collection.Object, DocX, body: "x"), Document(collection.Object, DocY, body: "y"));
+
+        var ex = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.GetMulti(Specs(collection.Object, DocX, DocY)));
+
+        Assert.IsType<AttemptExpiredException>(ex.Cause);
+        Assert.False(ex.AutoRollbackAttempt);
+        Assert.False(ex.RetryTransaction);
+        Assert.Equal(TransactionOperationFailedException.FinalError.TransactionExpired, ex.FinalErrorToRaise);
+    }
+
+    [Fact]
+    public async Task GetMulti_ReadSkewResolutionWithoutAttemptId_ResetsAndRetries()
+    {
+        // X has metadata of another transaction but no attempt id, so read skew resolution cannot find
+        // T1's ATR entry. The spec treats that as an internal bug: warn, then reset and retry. On the
+        // second pass X has no metadata, and GetMulti returns it.
+        var collection = BuildCollection();
+        var ctx = BuildContext(collection, Document(collection.Object, DocY, body: "y"));
+        Mock.Get(ctx._docs).SetupSequence(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocX, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()))
+            .ReturnsAsync(Document(collection.Object, DocX, body: "x", staged: "T1", txn: "txn-t1",
+                attempt: null, opType: "replace"))
+            .ReturnsAsync(Document(collection.Object, DocX, body: "x"));
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY));
+
+        Assert.Equal("x", result.ContentAs<Doc>(0)!.Name);
+        Assert.Equal("y", result.ContentAs<Doc>(1)!.Name);
+        collection.Verify(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()),
+            Times.Never);
     }
 }
