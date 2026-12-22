@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -125,7 +126,7 @@ namespace Couchbase.Core.IO.Connections
                     ? endPoint.Address.ToString()
                     : hostEndpoint.Host;
 
-                sslStream = new SslStream(new NetworkStream(socket, true), false);
+                sslStream = CreateKvSslStream(new NetworkStream(socket, true), _callbackFactory);
 
                 // Closing the socket ends a pending handshake on every target. Some authenticators ignore the token.
                 var closeOnCancel = token.Register(static s => ((Socket)s!).Dispose(), socket);
@@ -288,6 +289,21 @@ namespace Couchbase.Core.IO.Connections
 
         [LoggerMessage(LogLevel.Debug, "The TLS handshake with {Host} was cancelled before it finished.")]
         private static partial void LogTlsCancelled(ILogger logger, Redacted<string> host);
+
+        /// <summary>
+        /// Creates the KV <see cref="SslStream"/>. On .NET Core 3.1 and later the authenticator gives the KV
+        /// certificate validation callback in SslClientAuthenticationOptions. The netstandard
+        /// AuthenticateAsClientAsync overloads take no callback, so there it must be given to the constructor,
+        /// or TlsSettings.KvCertificateValidationCallback and KvIgnoreRemoteCertificateNameMismatch are not used.
+        /// </summary>
+        internal static SslStream CreateKvSslStream(Stream innerStream, ICertificateValidationCallbackFactory callbackFactory)
+        {
+#if NETCOREAPP3_1_OR_GREATER
+            return new SslStream(innerStream, false);
+#else
+            return new SslStream(innerStream, false, callbackFactory.CreateForKv());
+#endif
+        }
     }
 }
 

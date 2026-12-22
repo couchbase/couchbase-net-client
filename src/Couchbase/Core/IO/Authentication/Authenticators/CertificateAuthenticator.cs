@@ -89,10 +89,10 @@ public sealed class CertificateAuthenticator : BaseAuthenticator
 #if NETCOREAPP3_1_OR_GREATER
         if (handler is SocketsHttpHandler socketsHttpHandler)
         {
+            socketsHttpHandler.SslOptions.EnabledSslProtocols = clusterOptions.TlsSettings.EnabledSslProtocols;
             var clientCerts = GetClientCertificates();
             if (clientCerts is { Count: > 0 })
             {
-                socketsHttpHandler.SslOptions.EnabledSslProtocols = clusterOptions.TlsSettings.EnabledSslProtocols;
                 socketsHttpHandler.SslOptions.ClientCertificates = clientCerts;
             }
             socketsHttpHandler.SslOptions.CertificateRevocationCheckMode = clusterOptions.TlsSettings.EnableCertificateRevocation
