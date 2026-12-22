@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using Couchbase.Core.Configuration.Server;
@@ -20,6 +21,7 @@ namespace Couchbase.Core.Sharding
         private readonly ILogger<VBucket> _logger;
         private readonly ICollection<HostEndpointWithPort> _endPoints;
         private readonly ConfigVersion _configVersion;
+        private string? _text;
 
         public VBucket(ICollection<HostEndpointWithPort> endPoints, short index, short primary, short[] replicas, ulong rev,
             VBucketServerMap vBucketServerMap, string bucketName, ILogger<VBucket> logger, ConfigVersion configVersion)
@@ -171,10 +173,9 @@ namespace Couchbase.Core.Sharding
 
         public string BucketName { get; }
 
-        public override string ToString()
-        {
-            return $"{Index}-{_configVersion.ToString()}";
-        }
+        // Built on first use: a KV operation logs it when Debug is on, and the vBucket does not change.
+        public override string ToString() =>
+            _text ??= Index.ToString(CultureInfo.InvariantCulture) + "-" + _configVersion.ToString();
     }
 }
 

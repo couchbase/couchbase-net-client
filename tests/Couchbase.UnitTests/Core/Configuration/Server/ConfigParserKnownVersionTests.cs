@@ -215,6 +215,9 @@ public class ConfigParserKnownVersionTests
     [InlineData("{\"rev\":1,\"name\":\"default\",\"uuid\":\"a1\",}")]
     [InlineData("{\"nodes\":{},\"rev\":1,\"revEpoch\":0,\"name\":\"default\"}")]
     [InlineData("{/* comment */\"rev\":1,\"revEpoch\":0,\"name\":\"default\"}")]
+    [InlineData("{\"rev\":9,\"revEpoch\":1,\"name\":\"def\\uD800ult\",\"nodesExt\":[]}")]
+    [InlineData("{\"rev\":9,\"revEpoch\":1,\"name\":\"def\\uDC00ult\",\"nodesExt\":[]}")]
+    [InlineData("{\"\\uD800\":1,\"rev\":9,\"revEpoch\":1,\"name\":\"default\",\"nodesExt\":[]}")]
     public void TryReadVersion_BodyWithNoReadableVersion_GivesFalse(string json)
     {
         Assert.False(ConfigParser.TryReadVersion(Encoding.UTF8.GetBytes(json), "default", out _));
@@ -401,6 +404,33 @@ public class ConfigParserKnownVersionTests
     {
         Assert.ThrowsAny<JsonException>(() =>
             Parse(json, snappy: false, "default", new ConfigVersion(1, 10), out _));
+    }
+
+    [Fact]
+    public void ParseBucketConfig_EmptyBucketNameAndAKnownVersion_ThrowsJsonException()
+    {
+        const string json = "{\"rev\":9,\"revEpoch\":1,\"name\":\"\",\"nodesExt\":[]}";
+        var logger = new ListLogger<ConfigReceiptLog>();
+        var receiptLog = new ConfigReceiptLog(logger, TestRedactor.None);
+
+        Assert.ThrowsAny<JsonException>(() =>
+            Parse(json, snappy: false, bucketName: string.Empty, new ConfigVersion(1, 10), out _, receiptLog));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, Assert.Single(logger.Entries).Level);
+    }
+
+    // A lone surrogate escape makes the version read throw InvalidOperationException. The body then goes to the full
+    // parse, which logs it as unparseable.
+    [Theory]
+    [InlineData("{\"rev\":9,\"revEpoch\":1,\"name\":\"def\\uD800ult\",\"nodesExt\":[]}")]
+    [InlineData("{\"\\uD800\":1,\"rev\":9,\"revEpoch\":1,\"name\":\"default\",\"nodesExt\":[]}")]
+    public void ParseBucketConfig_LoneSurrogateAndAKnownVersion_LogsWarningAndThrowsJsonException(string json)
+    {
+        var logger = new ListLogger<ConfigReceiptLog>();
+        var receiptLog = new ConfigReceiptLog(logger, TestRedactor.None);
+
+        Assert.ThrowsAny<JsonException>(() =>
+            Parse(json, snappy: false, "default", new ConfigVersion(1, 10), out _, receiptLog));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, Assert.Single(logger.Entries).Level);
     }
 
     // The config log has seen 1.10. A dropped body below it gives the line that the full parse gives.

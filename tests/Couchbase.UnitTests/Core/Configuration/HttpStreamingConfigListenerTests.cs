@@ -54,6 +54,25 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         [Fact]
+        public async Task StreamThatEnds_ItsResponseIsDisposed()
+        {
+            var messageHandler = new TracksDisposeMessageHandler();
+            await using var configListener = CreateListener(nameof(StreamThatEnds_ItsResponseIsDisposed), messageHandler);
+
+            // The stream ends at once, and the listener then waits here until it is disposed.
+            var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            configListener.Delay = (_, token) =>
+            {
+                waiting.TrySetResult(true);
+                return Task.Delay(Timeout.Infinite, token);
+            };
+            configListener.StartListening();
+            await waiting.Task.WaitAsync(Deadline);
+
+            Assert.True(messageHandler.ContentDisposed);
+        }
+
+        [Fact]
         public async Task StreamedConfigs_IgnoredConfigIsNotPublished_NextIsMappedOnTheNetworkOfTheSelector()
         {
             // The first line has no external address and the selector picked external, so only the second line
@@ -313,6 +332,30 @@ namespace Couchbase.UnitTests.Core.Configuration
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
                 Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(line + "\n") });
+        }
+
+        class TracksDisposeMessageHandler : HttpMessageHandler
+        {
+            private TracksDisposeContent _content;
+
+            public bool ContentDisposed => _content?.Disposed == true;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                _content = new TracksDisposeContent();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = _content });
+            }
+
+            private sealed class TracksDisposeContent() : StringContent(string.Empty)
+            {
+                public bool Disposed { get; private set; }
+
+                protected override void Dispose(bool disposing)
+                {
+                    Disposed = true;
+                    base.Dispose(disposing);
+                }
+            }
         }
 
         class OpenStreamMessageHandler : HttpMessageHandler

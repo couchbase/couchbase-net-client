@@ -53,7 +53,8 @@ namespace Couchbase.Core.Sharding
             _endPoints = _vBucketServerMap.EndPoints;
             _bucketName = config.Name;
             _vBuckets = CreateVBuckets(_vBucketServerMap.VBucketMap);
-            _vForwardBuckets = _vBucketServerMap.VBucketMapForward is { } forwardChains
+            // A config with no forward map has an empty one, which needs no array of its own.
+            _vForwardBuckets = _vBucketServerMap.VBucketMapForward is { Length: > 0 } forwardChains
                 ? CreateVBuckets(forwardChains)
                 : Array.Empty<IVBucket>();
 
@@ -138,15 +139,8 @@ namespace Couchbase.Core.Sharding
             return vBuckets;
         }
 
-        internal IVBucket[] GetVBuckets()
-        {
-            return _vBuckets;
-        }
-
-        internal IVBucket[] GetVBucketsForwards()
-        {
-            return _vForwardBuckets;
-        }
+        // Read only, as the snapshot of a config is shared with no lock and must not change.
+        internal IReadOnlyList<IVBucket> GetVBucketsForwards() => _vForwardBuckets;
 
         /// <summary>
         /// Gets the forward map vBucket at the index. Returns false when the config has no forward map,

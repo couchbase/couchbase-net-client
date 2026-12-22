@@ -70,6 +70,28 @@ namespace Couchbase.UnitTests.Core
             ["NotKvNode"] = a => typeof(NodeAdapter).GetProperty(nameof(NodeAdapter.IsKvNode))!.SetValue(a, false),
         };
 
+        // Ports that no service URI or KV end point of a node reads, so a change of one needs no rebuild.
+        private static readonly HashSet<string> NotNodeAddresses = new()
+        {
+            nameof(NodeAdapter.Moxi), nameof(NodeAdapter.Projector), nameof(NodeAdapter.IndexAdmin),
+            nameof(NodeAdapter.IndexScan), nameof(NodeAdapter.IndexHttp), nameof(NodeAdapter.IndexStreamInit),
+            nameof(NodeAdapter.IndexStreamCatchup), nameof(NodeAdapter.IndexStreamMaint),
+        };
+
+        [Fact]
+        public void EveryPortOfTheAdapter_IsCheckedOrKnownToBeUnused()
+        {
+            // A port added to NodeAdapter must get a change above, which fails until ClusterNode.HasNewAddresses
+            // compares it, or must be listed as not an address of the node.
+            var missing = typeof(NodeAdapter).GetProperties()
+                .Where(static p => p.PropertyType == typeof(int) && p.CanWrite)
+                .Select(static p => p.Name)
+                .Where(static p => !AdapterChanges.ContainsKey(p) && !NotNodeAddresses.Contains(p))
+                .ToList();
+
+            Assert.True(missing.Count == 0, $"Ports that no test checks: {string.Join(", ", missing)}.");
+        }
+
         [Theory]
         [MemberData(nameof(Changes))]
         public void SetAdapter_OneInputChanges_NodeMatchesANewNodeWithThatAdapter(string change, bool tls)
@@ -159,6 +181,32 @@ namespace Couchbase.UnitTests.Core
             Assert.Equal(0, changes);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SetAdapter_EqualAdapterWithoutManagement_LogsNoServicePointError(bool tls)
+        {
+            // On .NET Framework a node with no management port has no management URI, and the service point options
+            // are set again on each adapter with the same addresses.
+            var logger = new Mock<ILogger<ClusterNode>>();
+            using var context = CreateContext(tls);
+            using var node = CreateNode(context, Adapter("NoManagement"), logger.Object);
+            logger.Invocations.Clear();
+
+            var equal = Adapter("NoManagement");
+            equal.ConfigVersion = new ConfigVersion(1, 2);
+            node.NodesAdapter = equal;
+
+            logger.Verify(
+                x => x.Log(
+                    LogLevel.Information,
+                    It.IsAny<EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception, string>>()),
+                Times.Never);
+        }
+
         private static NodeAdapter Adapter(string change = null)
         {
             var adapter = new NodeAdapter
@@ -195,7 +243,7 @@ namespace Couchbase.UnitTests.Core
             return new ClusterContext(null, options);
         }
 
-        private ClusterNode CreateNode(ClusterContext context, NodeAdapter nodeAdapter)
+        private ClusterNode CreateNode(ClusterContext context, NodeAdapter nodeAdapter, ILogger<ClusterNode> logger = null)
         {
             var loggerFactory = new TestOutputLoggerFactory(outputHelper);
             var connectionPoolFactory = new Mock<IConnectionPoolFactory>();
@@ -204,7 +252,7 @@ namespace Couchbase.UnitTests.Core
             return new ClusterNode(
                 context: context,
                 connectionPoolFactory: connectionPoolFactory.Object,
-                logger: new Logger<ClusterNode>(loggerFactory),
+                logger: logger ?? new Logger<ClusterNode>(loggerFactory),
                 operationBuilderPool: new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()),
                 circuitBreaker: new CircuitBreaker(new FakeTimeProvider(), new CircuitBreakerConfiguration { Enabled = false }),
                 saslMechanismFactory: new Mock<ISaslMechanismFactory>().Object,
