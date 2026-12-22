@@ -8,6 +8,7 @@ using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.KeyValue;
 using Couchbase.Client.Transactions.Components;
+using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataModel;
 using Couchbase.Client.Transactions.Forwards;
 using Couchbase.Client.Transactions.Internal;
@@ -154,7 +155,7 @@ namespace Couchbase.Client.Transactions.DataAccess
 
                 if (expiry.HasValue)
                 {
-                    opts.Expiry(expiry.Value.RemainingTtl());
+                    opts.Expiry(TransactionExpiry.ToServerExpiry(expiry.Value));
                     opts.PreserveTtl(false);
                 }
                 opts.Transcoder(isBinary
@@ -186,7 +187,7 @@ namespace Couchbase.Client.Transactions.DataAccess
                     .Transcoder(new FixedFlagsTranscoder(new RawBinaryTranscoder(), flags));
                 if (expiry.HasValue)
                 {
-                    opts.Expiry(expiry.Value.RemainingTtl());
+                    opts.Expiry(TransactionExpiry.ToServerExpiry(expiry.Value));
                 }
                 var mutateResult = await collection.InsertAsync(docId, AsArray(finalDoc), opts).CAF();
                 return (mutateResult.Cas, mutateResult.MutationToken);
@@ -204,7 +205,7 @@ namespace Couchbase.Client.Transactions.DataAccess
                     .Flags(flags);
                 if (expiry.HasValue)
                 {
-                    opts.Expiry(expiry.Value.RemainingTtl());
+                    opts.Expiry(TransactionExpiry.ToServerExpiry(expiry.Value));
                     opts.PreserveTtl(false);
                 }
                 var mutateResult = await collection.MutateInAsync(docId, specs =>
@@ -439,7 +440,8 @@ namespace Couchbase.Client.Transactions.DataAccess
                 MutateInSpec.Upsert(TransactionFields.Crc32, MutationMacro.ValueCRC32c, createPath: true, isXattr: true),
                 MutateInSpec.Upsert(TransactionFields.OperationId, opId,true, true),
             };
-            if (expiry.HasValue)
+            // Like Java, "no expiry" is not written: only a commit by this attempt removes the expiry.
+            if (expiry.HasValue && expiry.Value != TransactionExpiry.NoExpiry)
             {
                 specs.Add(MutateInSpec.Upsert(TransactionFields.DocExpiry, expiry.Value.ToUnixTimeSeconds(),
                     true, true));

@@ -581,8 +581,8 @@ namespace Couchbase.Client.Transactions
             var opId = Guid.NewGuid().ToString();
             if (stagedOld?.Type == StagedMutationType.Insert)
             {
-                return await CreateStagedInsert(doc.Collection, doc.Id, content, opId, doc.Cas, traceSpan.Item, options.Transcoder)
-                    .CAF();
+                return await CreateStagedInsert(doc.Collection, doc.Id, content, opId, doc.Cas, traceSpan.Item, options.Transcoder,
+                    options.Expiry).CAF();
             }
 
             return await CreateStagedReplace(doc, content, opId, accessDeleted: doc.IsDeleted, parentSpan: traceSpan.Item, options.Transcoder, options.Expiry)
