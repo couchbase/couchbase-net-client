@@ -41,9 +41,17 @@ public class TransactionInsertOptionsBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets the time after which the document expires. By default, the document does not expire.
+    /// </summary>
+    /// <param name="expiry">The time until the document expires. Zero means that the document
+    /// does not expire.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">The expiry is not zero and is
+    /// less than 1 second. The insert also throws it if the document would expire after 2106-02-07T06:28:15Z.</exception>
     public TransactionInsertOptionsBuilder Expiry(TimeSpan expiry)
     {
-        _expiry = expiry;
+        _expiry = TransactionExpiry.Validate(expiry);
         return this;
     }
 

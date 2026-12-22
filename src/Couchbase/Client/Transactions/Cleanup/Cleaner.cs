@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Couchbase.KeyValue;
 using Couchbase.Client.Transactions.Components;
+using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.DataModel;
 using Couchbase.Client.Transactions.Error;
@@ -244,7 +245,7 @@ namespace Couchbase.Client.Transactions.Cleanup
                         options.Durability(durabilityLevel)
                             // RawBinaryTranscoder writes the staged bytes unchanged, whatever the flags.
                             .Transcoder(new FixedFlagsTranscoder(new RawBinaryTranscoder(), op.StagedContent!.Flags));
-                        if (op.Expiry.HasValue) options.Expiry(op.Expiry.Value.RemainingTtl());
+                        if (op.Expiry.HasValue) options.Expiry(TransactionExpiry.ToServerExpiry(op.Expiry.Value));
                     }).CAF();
             }
             else
@@ -263,7 +264,7 @@ namespace Couchbase.Client.Transactions.Cleanup
                         .PreserveTtl(coll.SupportsPreserveTtl());
                     if (op.Expiry.HasValue)
                     {
-                        opts.Expiry(op.Expiry.Value.RemainingTtl());
+                        opts.Expiry(TransactionExpiry.ToServerExpiry(op.Expiry.Value));
                         opts.PreserveTtl(false);
                     }
                 }).CAF();
