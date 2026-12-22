@@ -256,6 +256,34 @@ namespace Couchbase.UnitTests.Management.Query
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => watch.WaitAsync(Backstop));
         }
 
+        // The result owns the response stream and the HTTP client, so a poll that ends during the rows must dispose it.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Watch_Poll_Ended_During_The_Rows_Disposes_The_Result(bool cancel)
+        {
+            var client = new StallingQueryClient(StallAt.Rows);
+            var time = new TimerSignallingTimeProvider();
+            var manager = Manager(client, time);
+            using var cts = new CancellationTokenSource();
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.FromSeconds(3)).CancellationToken(cts.Token));
+            await client.Stalled.WaitAsync(Backstop);
+            if (cancel)
+            {
+                cts.Cancel();
+            }
+            else
+            {
+                time.Advance(TimeSpan.FromSeconds(3));
+            }
+
+            await Assert.ThrowsAnyAsync<Exception>(() => watch.WaitAsync(Backstop));
+            var result = Assert.Single(client.Results);
+            Assert.True(result.Disposed);
+        }
+
         #endregion
 
         #region BuildDeferredIndexesAsync
@@ -306,6 +334,23 @@ namespace Couchbase.UnitTests.Management.Query
 
             var call = Assert.Single(client.Calls);
             Assert.StartsWith("SELECT", call.Statement);
+        }
+
+        [Fact]
+        public async Task Every_Statement_Disposes_Its_Result()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("i1", "deferred") });
+            var manager = Manager(client, new TimerSignallingTimeProvider());
+
+            await manager.GetAllIndexesAsync("b");
+            await manager.BuildDeferredIndexesAsync("b");
+            await manager.CreateIndexAsync("b", "i2", new[] { "f" });
+            await manager.CreatePrimaryIndexAsync("b");
+            await manager.DropIndexAsync("b", "i2");
+            await manager.DropPrimaryIndexAsync("b");
+
+            Assert.Equal(7, client.Results.Count);
+            Assert.All(client.Results, r => Assert.True(r.Disposed));
         }
 
         #endregion
@@ -403,6 +448,8 @@ namespace Couchbase.UnitTests.Management.Query
 
             public List<QueryCall> Calls { get; } = new();
 
+            public List<ITrackedResult> Results { get; } = new();
+
             public DateTime? LastActivity => null;
 
             public int InvalidateQueryCache() => 0;
@@ -420,7 +467,9 @@ namespace Couchbase.UnitTests.Management.Query
                 IEnumerable<T> rows = statement.StartsWith("SELECT", StringComparison.Ordinal)
                     ? _indexes(statement).Cast<T>().ToList()
                     : Array.Empty<T>();
-                return Task.FromResult<IQueryResult<T>>(new RowsResult<T>(rows));
+                var result = new RowsResult<T>(rows);
+                Results.Add(result);
+                return Task.FromResult<IQueryResult<T>>(result);
             }
         }
 
@@ -443,6 +492,8 @@ namespace Couchbase.UnitTests.Management.Query
 
             public Task Stalled => _stalled.Task;
 
+            public List<ITrackedResult> Results { get; } = new();
+
             public DateTime? LastActivity => null;
 
             public int InvalidateQueryCache() => 0;
@@ -455,7 +506,9 @@ namespace Couchbase.UnitTests.Management.Query
             {
                 if (_stallAt == StallAt.Rows)
                 {
-                    return new StalledRowsResult<T>(_stalled);
+                    var result = new StalledRowsResult<T>(_stalled);
+                    Results.Add(result);
+                    return result;
                 }
 
                 _stalled.TrySetResult(true);
@@ -472,7 +525,13 @@ namespace Couchbase.UnitTests.Management.Query
             }
         }
 
-        private sealed class StalledRowsResult<T> : IQueryResult<T>
+        /// <summary>A fake query result that records whether it was disposed.</summary>
+        private interface ITrackedResult
+        {
+            bool Disposed { get; }
+        }
+
+        private sealed class StalledRowsResult<T> : IQueryResult<T>, ITrackedResult
         {
             private readonly TaskCompletionSource<bool> _stalled;
 
@@ -493,12 +552,12 @@ namespace Couchbase.UnitTests.Management.Query
 
             public RetryReason RetryReason => RetryReason.NoRetry;
 
-            public void Dispose()
-            {
-            }
+            public bool Disposed { get; private set; }
+
+            public void Dispose() => Disposed = true;
         }
 
-        private sealed class RowsResult<T> : IQueryResult<T>
+        private sealed class RowsResult<T> : IQueryResult<T>, ITrackedResult
         {
             private readonly IEnumerable<T> _rows;
 
@@ -512,9 +571,9 @@ namespace Couchbase.UnitTests.Management.Query
             public List<Error> Errors { get; } = new();
             public RetryReason RetryReason => RetryReason.NoRetry;
 
-            public void Dispose()
-            {
-            }
+            public bool Disposed { get; private set; }
+
+            public void Dispose() => Disposed = true;
         }
 
         #endregion

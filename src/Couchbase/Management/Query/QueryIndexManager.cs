@@ -65,7 +65,8 @@ namespace Couchbase.Management.Query
                 {
                     // One statement for all of them: concurrent BUILDs on one keyspace can fail on the server.
                     var statement = QueryGenerator.CreateBuildDeferredIndexesStatement(bucketName, deferred, options);
-                    await _queryClient.QueryAsync<dynamic>(statement,
+                    // Dispose the result: it owns the response stream and the HTTP client.
+                    using var result = await _queryClient.QueryAsync<dynamic>(statement,
                         queryOptions =>
                         {
                             queryOptions.CancellationToken(options.TokenValue);
@@ -119,7 +120,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreateIndexStatement(bucketName, indexName, enumerable, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -172,7 +174,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreatePrimaryIndexStatement(bucketName, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -229,7 +232,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreateDropIndexStatement(bucketName, indexName, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -272,7 +276,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreateDropPrimaryIndexStatement(bucketName, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -329,7 +334,8 @@ namespace Couchbase.Management.Query
                 }
 
                 var statement = QueryGenerator.CreateGetAllIndexesStatement(options);
-                var result = await _queryClient.QueryAsync<QueryIndex>(statement, queryOptions)
+                // Dispose the result: it owns the response stream and the HTTP client, also when a token ends the read.
+                using var result = await _queryClient.QueryAsync<QueryIndex>(statement, queryOptions)
                     .ConfigureAwait(false);
 
                 var indexes = new List<QueryIndex>();
