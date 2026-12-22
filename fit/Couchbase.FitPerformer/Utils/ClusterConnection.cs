@@ -10,6 +10,7 @@ using System.Linq;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using Couchbase.Core.CircuitBreakers;
+using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Diagnostics.Tracing.ThresholdTracing;
 using Couchbase.Core.Exceptions;
@@ -43,6 +44,10 @@ namespace Couchbase.FitPerformer.Utils
 
         public string Hostname { get; init; }
         public string Username { get; init; }
+
+        // The cluster-level transcoder from the driver, or null. Only the transaction commands that use a DocLocation apply
+        // it. The fit-cli perf engine relies on it there, as it sets no transcoder on those commands.
+        public ITypeTranscoder? DefaultTranscoder { get; init; }
 
         // Chats from beginChat and attachChat, by the driver's chat_ref.
         public ConcurrentDictionary<string, IChat> Chats { get; } = new();
@@ -177,7 +182,10 @@ namespace Couchbase.FitPerformer.Utils
                     Cluster = await Couchbase.Cluster.ConnectAsync(clusterOptions)
                         .ConfigureAwait(false),
                     Hostname = request.ClusterHostname,
-                    Username = request.ClusterUsername
+                    Username = request.ClusterUsername,
+                    DefaultTranscoder = request.ClusterConfig?.Transcoder is { } transcoder
+                        ? OptionsUtil.GetTranscoder(transcoder.TranscoderCase)
+                        : null
                 };
             }
             catch (AuthenticationFailureException e)

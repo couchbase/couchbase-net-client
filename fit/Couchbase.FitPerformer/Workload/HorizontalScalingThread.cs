@@ -15,20 +15,46 @@ namespace Couchbase.FitPerformer
         {
             foreach (var workload in perThread.Workloads)
             {
-                if (workload.Sdk == null) throw new NotSupportedException("Non-SDK Workloads are not supported.");
-
-                var bounds = GetBounds(workload.Sdk.Bounds, counters, workload.Sdk.Command.Count);
-
-                for (var executed = 0; bounds.CanExecute(); executed++)
+                switch (workload.WorkloadCase)
                 {
-                    var next = workload.Sdk.Command[executed % workload.Sdk.Command.Count];
-
-                    var result = await SdkCommandExecutor.RunCommand(next, counters, connection, writeToChannel, runId, streamOwner, spans).ConfigureAwait(false);
-                    await writeToChannel.Invoke(result);
+                    case Grpc.Protocol.Run.Workload.WorkloadOneofCase.Sdk:
+                        await PerformSdkWorkloadAsync(workload.Sdk, writeToChannel, counters, connection, runId, streamOwner, spans).ConfigureAwait(false);
+                        break;
+                    case Grpc.Protocol.Run.Workload.WorkloadOneofCase.Transaction:
+                        await PerformTransactionWorkloadAsync(workload.Transaction, writeToChannel, counters, connection).ConfigureAwait(false);
+                        break;
+                    default:
+                        throw new NotSupportedException($"{workload.WorkloadCase} workloads are not supported.");
                 }
             }
         }
 
+        private static async Task PerformSdkWorkloadAsync(Grpc.Protocol.Sdk.Workload workload, Func<Couchbase.Grpc.Protocol.Run.Result, Task> writeToChannel, Counters counters, Utils.ClusterConnection connection, string runId, StreamOwner streamOwner, ConcurrentDictionary<string, IRequestSpan> spans)
+        {
+            var bounds = GetBounds(workload.Bounds, counters, workload.Command.Count);
+
+            for (var executed = 0; bounds.CanExecute(); executed++)
+            {
+                var next = workload.Command[executed % workload.Command.Count];
+
+                var result = await SdkCommandExecutor.RunCommand(next, counters, connection, writeToChannel, runId, streamOwner, spans).ConfigureAwait(false);
+                await writeToChannel.Invoke(result);
+            }
+        }
+
+        private static async Task PerformTransactionWorkloadAsync(Grpc.Protocol.Transactions.Workload workload, Func<Couchbase.Grpc.Protocol.Run.Result, Task> writeToChannel, Counters counters, Utils.ClusterConnection connection)
+        {
+            var executor = new TransactionCommandExecutor(workload.PerformanceMode, counters, connection);
+            var bounds = GetBounds(workload.Bounds, counters, workload.Command.Count);
+
+            for (var executed = 0; bounds.CanExecute(); executed++)
+            {
+                var next = workload.Command[executed % workload.Command.Count];
+
+                var result = await executor.RunAsync(next).ConfigureAwait(false);
+                await writeToChannel.Invoke(result).ConfigureAwait(false);
+            }
+        }
 
         private static BoundsExecutor GetBounds(Bounds bounds, Counters counters, int nCommands)
         {
