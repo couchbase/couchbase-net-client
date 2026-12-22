@@ -203,14 +203,18 @@ public class HttpErrorCountTests
         Assert.Equal(1L, Errors().Single().Count);
     }
 
+    // The query fails at once, and index management has nothing that retries it.
     [Fact]
-    public async Task AnalyticsErrorWithHttp200AndNoRows_IsOneErrorWithoutARead()
+    public async Task AnalyticsErrorWithHttp200AndNoRowsWithoutTheOrchestrator_IsOneError()
     {
-        _handler.Reply(HttpStatusCode.OK, "{\"requestID\":\"a\",\"errors\":[{\"code\":24000,\"msg\":\"x\"}],\"status\":\"fatal\"}");
+        const string error = "{\"requestID\":\"a\",\"errors\":[{\"code\":24000,\"msg\":\"x\"}],\"status\":\"fatal\"}";
+        _handler.Reply(HttpStatusCode.OK, error);
+        _handler.Reply(HttpStatusCode.OK, error);
 
-        using var result = await Analytics().QueryAsync<object>("SELECT 1", AnalyticsOptions(), AnalyticsRequest());
-        Assert.Single(Errors());
-        Assert.Equal(0, await Read(result));
+        await Assert.ThrowsAsync<ParsingFailureException>(() =>
+            Analytics().QueryAsync<object>("SELECT 1", AnalyticsOptions()));
+        await Assert.ThrowsAsync<ParsingFailureException>(() =>
+            Analytics().QueryAsync<object>("SELECT 1", AnalyticsOptions(), AnalyticsRequest()));
 
         Assert.Equal([(StatsService.Analytics, "ParsingFailure", 1L)], Errors());
     }
@@ -238,7 +242,7 @@ public class HttpErrorCountTests
 
         using var result = await Analytics().QueryAsync<object>("SELECT 1", AnalyticsOptions(), AnalyticsRequest());
         Assert.Empty(Errors());
-        Assert.Equal(2, await Read(result));
+        await Assert.ThrowsAsync<ParsingFailureException>(() => Read(result));
 
         Assert.Equal([(StatsService.Analytics, "ParsingFailure", 1L)], Errors());
     }

@@ -11,6 +11,11 @@ namespace Couchbase.Core.Exceptions.Analytics
             return result.Errors.Any(error => error.Code > 24000 && error.Code < 25000);
         }
 
+        public static bool Timeout<T>(this AnalyticsResultBase<T> result)
+        {
+            return result.Errors.Any(error => error.Code == 21002);
+        }
+
         public static bool JobQueueFull<T>(this AnalyticsResultBase<T> result)
         {
             return result.Errors.Any(error => error.Code == 23007);

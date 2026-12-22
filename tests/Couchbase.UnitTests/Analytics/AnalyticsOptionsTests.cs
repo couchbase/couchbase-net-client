@@ -126,16 +126,17 @@ namespace Couchbase.UnitTests.Analytics
             options.Parameter("my_int", 10);
             options.Parameter("my_bool", true);
 
+            // RFC 0057: named parameters are sent with a "$" prefix.
             var formValues = options.GetFormValues(Statement);
-            Assert.Equal("value", formValues["my_string"]);
-            Assert.Equal(10, formValues["my_int"]);
-            Assert.Equal(true, formValues["my_bool"]);
+            Assert.Equal("value", formValues["$my_string"]);
+            Assert.Equal(10, formValues["$my_int"]);
+            Assert.Equal(true, formValues["$my_bool"]);
 
             var jsonDocument = JsonDocument.Parse(options.GetFormValuesAsJson(Statement));
 
-            Assert.Equal("value", jsonDocument.RootElement.GetProperty("my_string").ToString());
-            Assert.Equal(10, jsonDocument.RootElement.GetProperty("my_int").GetInt32());
-            Assert.True(jsonDocument.RootElement.GetProperty("my_bool").GetBoolean());
+            Assert.Equal("value", jsonDocument.RootElement.GetProperty("$my_string").ToString());
+            Assert.Equal(10, jsonDocument.RootElement.GetProperty("$my_int").GetInt32());
+            Assert.True(jsonDocument.RootElement.GetProperty("$my_bool").GetBoolean());
         }
 
         [Fact]
@@ -228,8 +229,8 @@ namespace Couchbase.UnitTests.Analytics
             .Priority(true);
 
             var json = options.GetFormValuesAsJson("SELECT * FROM default");
-            var expected = "{\"statement\":\"SELECT * FROM default;\",\"timeout\":\"10000ms\",\"client_context_id\":\"cctxid\",\"query_context\":\"queryctx\",\"namedpar1\":\"namedpar1val\",\"namedpar2\":\"namedpar2val\",\"raw1\":\"val1\",\"raw2\":\"val2\",\"args\":[\"par1\",\"par2\"]}";
-            Assert.Contains(expected, json);
+            var expected = "{\"statement\":\"SELECT * FROM default;\",\"timeout\":\"10000ms\",\"client_context_id\":\"cctxid\",\"query_context\":\"queryctx\",\"scan_consistency\":\"request_plus\",\"readonly\":true,\"$namedpar1\":\"namedpar1val\",\"$namedpar2\":\"namedpar2val\",\"args\":[\"par1\",\"par2\"],\"raw1\":\"val1\",\"raw2\":\"val2\"}";
+            Assert.Equal(expected, json);
         }
     }
 }
