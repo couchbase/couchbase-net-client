@@ -455,6 +455,40 @@ namespace Couchbase.UnitTests.Core.Configuration
         }
 
         [Fact]
+        public void Subscribe_SameNameBeforeTheOldSinkUnsubscribes_StreamingStartsTheListenerOfTheNewSink()
+        {
+            // A bucket that closes leaves the open buckets before it unsubscribes, so a reopen can subscribe first.
+            using var handler = CreateHandlerWithListenerPerSink(out var listeners);
+            var closed = new NamedSink("travel");
+            var reopened = new NamedSink("travel");
+
+            handler.Subscribe(closed);
+            handler.Subscribe(reopened);
+            handler.Unsubscribe(closed);
+            handler.StartHttpStreaming("travel");
+
+            Assert.True(listeners[reopened].Started);
+            Assert.Throws<ObjectDisposedException>(() => listeners[closed].StartListening());
+        }
+
+        [Fact]
+        public void Subscribe_SameSinkAgain_KeepsItsListener()
+        {
+            using var handler = CreateHandlerWithListenerPerSink(out var listeners);
+            var sink = new NamedSink("travel");
+
+            handler.Subscribe(sink);
+            var first = listeners[sink];
+            handler.Subscribe(sink);
+            var second = listeners[sink];
+            handler.StartHttpStreaming("travel");
+
+            Assert.NotSame(first, second);
+            Assert.True(first.Started);
+            Assert.Throws<ObjectDisposedException>(() => second.StartListening());
+        }
+
+        [Fact]
         public void StartHttpStreaming_WhenOneListenerIsDisposed_StartsTheOthers()
         {
             // A bucket can close while the handler walks the listeners, which disposes its listener.
