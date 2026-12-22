@@ -7,6 +7,7 @@ using Couchbase.Client.Transactions;
 using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.DataModel;
+using Couchbase.Client.Transactions.Error.External;
 using Couchbase.Client.Transactions.Internal;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
@@ -14,6 +15,7 @@ using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -52,11 +54,16 @@ public class GetMultiReadSemanticsTests
         return collection;
     }
 
-    // The ATR document holds an entry for T1's attempt, in the given state.
-    private static ILookupInResult AtrWithT1(string state)
+    // The ATR document holds an entry for T1's attempt, in the given state. replacedId, if set, is
+    // listed as a document T1 replaced.
+    private static ILookupInResult AtrWithT1(string state, string? replacedId = null)
     {
+        var replaced = replacedId == null
+            ? ""
+            : ",\"rep\":[{\"id\":\"" + replacedId + "\",\"bkt\":\"b\",\"scp\":\"s\",\"col\":\"c\"}]";
         var json = JsonDocument.Parse(
-            "{\"attempt-t1\":{\"tid\":\"txn-t1\",\"st\":\"" + state + "\",\"exp\":15000}}").RootElement.Clone();
+            "{\"attempt-t1\":{\"tid\":\"txn-t1\",\"st\":\"" + state + "\",\"exp\":15000" + replaced + "}}")
+            .RootElement.Clone();
         var atr = new Mock<ILookupInResult>();
         atr.Setup(r => r.Exists(0)).Returns(true);
         atr.Setup(r => r.ContentAs<JsonElement>(0)).Returns(json);
@@ -101,7 +108,13 @@ public class GetMultiReadSemanticsTests
         Document(collection, DocX, body, staged, isDeleted, "txn-t1", "attempt-t1", opType);
 
     private static AttemptContext BuildContext(Mock<ICouchbaseCollection> collection,
-        params DocumentLookupResult[] documents)
+        params DocumentLookupResult[] documents) =>
+        BuildContext(collection, new FakeTimeProvider(DateTimeOffset.UtcNow), documents);
+
+    // GetMulti deadlines use timeProvider, which moves only when a test moves it. It starts at the real
+    // time because the transaction expiry is computed from the real clock.
+    private static AttemptContext BuildContext(Mock<ICouchbaseCollection> collection,
+        FakeTimeProvider timeProvider, params DocumentLookupResult[] documents)
     {
         var docs = new Mock<IDocumentRepository>();
         foreach (var document in documents)
@@ -129,7 +142,8 @@ public class GetMultiReadSemanticsTests
             loggerFactory: NullLoggerFactory.Instance,
             cluster: cluster.Object,
             documentRepository: docs.Object,
-            atrRepository: atr);
+            atrRepository: atr,
+            timeProvider: timeProvider);
     }
 
     private static List<TransactionGetMultiSpec> Specs(ICouchbaseCollection collection, params string[] ids)
@@ -396,5 +410,61 @@ public class GetMultiReadSemanticsTests
 
         Assert.Equal("T1", result.ContentAs<Doc>(0)!.Name);
         Assert.Equal("before", result.ContentAs<Doc>(1)!.Name);
+    }
+
+    // T1 has committed and lists Y, which had no metadata when it was fetched. So GetMulti reads Y again,
+    // then reads T1's ATR entry a second time. onSecondReadOfY runs during that second read of Y.
+    private static (AttemptContext ctx, Mock<ICouchbaseCollection> collection) T1CommittedListsY(
+        FakeTimeProvider clock, Action? onAtrRead = null, Action? onSecondReadOfY = null)
+    {
+        var collection = BuildCollection();
+        collection.Setup(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
+            .Callback(() => onAtrRead?.Invoke())
+            .ReturnsAsync(AtrWithT1("COMMITTED", replacedId: DocY));
+        var ctx = BuildContext(collection, clock,
+            T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1"));
+        var readsOfY = 0;
+        Mock.Get(ctx._docs).Setup(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocY, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()))
+            .Callback(() => { if (++readsOfY == 2) onSecondReadOfY?.Invoke(); })
+            .ReturnsAsync(() => Document(collection.Object, DocY, body: "y"));
+        return (ctx, collection);
+    }
+
+    [Fact]
+    public async Task GetMulti_PrioritizeLatency_BoundIsSetOnceAfterTheFirstFetch()
+    {
+        // The 100 ms bound runs from the first fetch. The clock passes it during the second read of Y,
+        // so the second ATR read must not happen, and GetMulti returns the documents it has.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (ctx, collection) = T1CommittedListsY(clock,
+            onSecondReadOfY: () => clock.Advance(TimeSpan.FromMilliseconds(150)));
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY),
+            Mode(TransactionGetMultiMode.PrioritizeLatency));
+
+        Assert.Equal("pre-T1", result.ContentAs<Doc>(0)!.Name);
+        Assert.Equal("y", result.ContentAs<Doc>(1)!.Name);
+        collection.Verify(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task GetMulti_BoundExceededBeforeEveryDocumentIsRead_FailsTheAttempt()
+    {
+        // The clock passes the 100 ms bound during the first ATR read, so the second read of Y cannot
+        // start. GetMulti has no current result for Y: per the spec it must fail the attempt (retry),
+        // not report Y as missing.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (ctx, collection) = T1CommittedListsY(clock,
+            onAtrRead: () => clock.Advance(TimeSpan.FromMilliseconds(150)));
+
+        var ex = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.GetMulti(Specs(collection.Object, DocX, DocY), Mode(TransactionGetMultiMode.PrioritizeLatency)));
+
+        Assert.True(ex.RetryTransaction);
     }
 }

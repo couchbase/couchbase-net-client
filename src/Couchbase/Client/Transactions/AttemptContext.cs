@@ -64,6 +64,9 @@ namespace Couchbase.Client.Transactions
         private readonly StagedMutationCollection _stagedMutations = new();
         internal volatile IAtrRepository? _atr;
         internal readonly IDocumentRepository _docs;
+
+        // The clock for GetMulti deadlines, so that unit tests can control time.
+        private readonly TimeProvider _timeProvider;
         private readonly DurabilityLevel _effectiveDurabilityLevel;
         private readonly List<MutationToken> _finalMutations = [];
 
@@ -106,9 +109,11 @@ namespace Couchbase.Client.Transactions
             IDocumentRepository? documentRepository = null,
             IAtrRepository? atrRepository = null,
             IRequestTracer? requestTracer = null,
-            bool singleQueryTransactionMode = false)
+            bool singleQueryTransactionMode = false,
+            TimeProvider? timeProvider = null)
         {
             _cluster = cluster;
+            _timeProvider = timeProvider ?? TimeProvider.System;
             _nonStreamingTypeSerializer = NonStreamingSerializerWrapper.FromCluster(_cluster);
             _defaultUserTranscoder = new JsonTranscoder(_nonStreamingTypeSerializer);
             _requestTracer = requestTracer ?? new NoopRequestTracer();
@@ -242,7 +247,7 @@ namespace Couchbase.Client.Transactions
             List<TransactionGetMultiSpec> specs, TransactionGetMultiOptions options)
         {
             var mgr = new GetMultiManager<TransactionGetMultiSpec, TransactionGetMultiResult>(this,
-                _loggerFactory, _config.KeyValueTimeout, specs, options);
+                _loggerFactory, _config.KeyValueTimeout, specs, options, _timeProvider);
             return await mgr.RunAsync().CAF();
         }
 
@@ -254,7 +259,7 @@ namespace Couchbase.Client.Transactions
             var mgr =
                 new GetMultiManager<TransactionGetMultiReplicaFromPreferredServerGroupSpec,
                     TransactionGetMultiReplicaFromPreferredServerGroupResult>(this, _loggerFactory,
-                    _config.KeyValueTimeout, specs, options);
+                    _config.KeyValueTimeout, specs, options, _timeProvider);
             return await mgr.RunAsync().CAF();
         }
 

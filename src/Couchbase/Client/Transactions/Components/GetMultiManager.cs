@@ -47,6 +47,7 @@ internal class GetMultiManager<TSpec, TResult>
     private const int Concurrency = 100;
     private readonly ILogger<GetMultiManager<TSpec, TResult>> _logger;
     private readonly Redactor _redactor;
+    private readonly TimeProvider _timeProvider;
 
     private enum Phase
     {
@@ -58,8 +59,9 @@ internal class GetMultiManager<TSpec, TResult>
 
 
     public GetMultiManager(AttemptContext ctx, ILoggerFactory loggerFactory, TimeSpan? kvTimeout,
-        List<TSpec> specs, TransactionGetMultiOptionsBase options)
+        List<TSpec> specs, TransactionGetMultiOptionsBase options, TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _specs = specs;
         _mode = options.Mode;
         _allowReplica = typeof(TSpec) ==
@@ -68,7 +70,7 @@ internal class GetMultiManager<TSpec, TResult>
         _attemptContext = ctx;
         _logger = loggerFactory.CreateLogger<GetMultiManager<TSpec, TResult>>();
         _taskLimiter = new(Concurrency);
-        _deadline = DateTimeOffset.UtcNow + _kvTimeout;
+        _deadline = _timeProvider.GetUtcNow() + _kvTimeout;
         _phase = Phase.FirstDocFetch;
         _redactor = ctx.Redactor;
 
@@ -80,7 +82,7 @@ internal class GetMultiManager<TSpec, TResult>
         using (_logger.BeginScope(new Dictionary<string, object>
                {
                    ["Phase"] = _phase,
-                   ["deadline_remaining"] = _deadline - DateTimeOffset.UtcNow
+                   ["deadline_remaining"] = _deadline - _timeProvider.GetUtcNow()
                }))
         {
             // This method only forwards the template. An interpolated template does not build: see the overloads below.
@@ -148,7 +150,7 @@ internal class GetMultiManager<TSpec, TResult>
                     // Reset the operation state to its defaults, except the phase.
                     if (_phase != Phase.FirstDocFetch)
                         _phase = Phase.SubsequentToFirstDocFetch;
-                    _deadline = DateTimeOffset.UtcNow + _kvTimeout;
+                    _deadline = _timeProvider.GetUtcNow() + _kvTimeout;
                     _result.ResetResults();
                     break;
                 case Signal.BoundsExceeded:
@@ -219,7 +221,7 @@ internal class GetMultiManager<TSpec, TResult>
 
             // The ATR entry fetch has an operation timeout of the smaller of what is left of the
             // deadline and the KV read timeout.
-            var remaining = _deadline - DateTimeOffset.UtcNow;
+            var remaining = _deadline - _timeProvider.GetUtcNow();
             if (remaining <= TimeSpan.Zero)
             {
                 return OnAtrFetchTimeout();
@@ -291,16 +293,14 @@ internal class GetMultiManager<TSpec, TResult>
                         return Signal.Completed;
                     }
 
-                    // refetch docs in T1 which had no T1 metadata...
-                    await RefetchDocuments(docsToFetch).CAF();
-
-                    // Now we need to mark the docs, update the phase and retry...
+                    // Docs in T1 that had no T1 metadata: fetch them again on the next pass, and
+                    // remember that we did (phase DiscoveredDocsInT1), so we do not loop.
                     LogDebug(
                         "Found docs without xattrs but in transaction, marking and retrying...");
                     _phase = Phase.DiscoveredDocsInT1;
                     foreach (var idx in docsToFetch)
                         _result.GetMultiSpecResult(idx).State =
-                            GetMultiSpecResult.DocState.WereInT1;
+                            GetMultiSpecResult.DocState.ToFetch;
                     return Signal.Retry;
                 default:
                     LogWarning("Unexpected state from FetchDocuments: {}", atr.State);
@@ -333,32 +333,6 @@ internal class GetMultiManager<TSpec, TResult>
             ? Signal.Retry
             : Signal.BoundsExceeded;
 
-    private async Task RefetchDocuments(List<int>? docsIdxToFetch = null)
-    {
-        // we only fetch those that are in a txn other than this one, unless passed an explicit
-        // list of doc indexes
-        if (docsIdxToFetch == null)
-        {
-            docsIdxToFetch = new List<int>();
-            _result.IterateResults(result => (result != null && result.TransactionXattrs != null &&
-                                              result.TransactionXattrs?.Id?.Transactionid !=
-                                              _attemptContext._overallContext.TransactionId),
-                (_, originalIndex) => docsIdxToFetch.Add(originalIndex));
-        }
-        LogDebug("refetching docs {docs}", docsIdxToFetch);
-        // now use taskLimiter again to refetch...
-        foreach (var idx in docsIdxToFetch)
-        {
-            var tuple = (spec: _specs[idx], idx);
-            _taskLimiter.Run(tuple,
-                async t => await FetchDocument(t.spec.Collection, t.spec.Id,
-                    t.spec.Transcoder, t.idx).CAF());
-        }
-
-        await _taskLimiter.WaitAllAsync().CAF();
-
-    }
-
     private async Task<Signal> FetchDocuments()
     {
         for (var idx = 0; idx < _specs.Count; idx++)
@@ -386,7 +360,7 @@ internal class GetMultiManager<TSpec, TResult>
                 return Signal.Completed;
             case TransactionGetMultiMode.PrioritizeLatency:
                 if (_phase == Phase.FirstDocFetch)
-                    _deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100);
+                    _deadline = _timeProvider.GetUtcNow() + TimeSpan.FromMilliseconds(100);
                 break;
             case TransactionGetMultiMode.PrioritizeReadSkewDetection:
                 if (_phase == Phase.FirstDocFetch)
@@ -415,9 +389,9 @@ internal class GetMultiManager<TSpec, TResult>
 
                 // The operation timeout is the smaller of what is left of the deadline and the KV
                 // read timeout. Work it out on each try, as a retry happens later.
-                var kvDeadline = DateTimeOffset.UtcNow + _kvTimeout;
+                var kvDeadline = _timeProvider.GetUtcNow() + _kvTimeout;
                 var deadline = _deadline < kvDeadline ? _deadline : kvDeadline;
-                if (deadline <= DateTimeOffset.UtcNow)
+                if (deadline <= _timeProvider.GetUtcNow())
                 {
                     throw new UnambiguousTimeoutException("The GetMulti deadline has passed.");
                 }

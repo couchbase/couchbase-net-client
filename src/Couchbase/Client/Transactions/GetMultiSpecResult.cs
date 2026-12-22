@@ -17,15 +17,17 @@ internal class GetMultiSpecResult(TransactionGetMultiResultBase parent, int spec
     public enum DocState
     {
         ToFetch,
-        AlreadyFetched,
-        WereInT1
+        AlreadyFetched
     }
     public Signal? Signal
     {
         get => _signal;
         set
         {
+            // A signal (e.g. BoundsExceeded) means this read did not complete, so the document has no
+            // result. It must count as not fetched, else GetMulti would report it as missing.
             _signal = value;
+            State = DocState.ToFetch;
             _result = null;
             _resolved = null;
             IsResolved = false;
