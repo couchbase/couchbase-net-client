@@ -30,9 +30,11 @@ namespace Couchbase.Management.Analytics
         private readonly IServiceUriProvider _serviceUriProvider;
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly IRequestTracer _tracer;
+        private readonly TimeSpan _managementTimeout;
 
         public AnalyticsIndexManager(ILogger<AnalyticsIndexManager> logger, IAnalyticsClient client, Redactor redactor,
-            IServiceUriProvider serviceUriProvider, ICouchbaseHttpClientFactory httpClientFactory, IRequestTracer? tracer = null)
+            IServiceUriProvider serviceUriProvider, ICouchbaseHttpClientFactory httpClientFactory, IRequestTracer? tracer = null,
+            ClusterOptions? clusterOptions = null)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _client = client ?? throw new ArgumentNullException(nameof(client));
@@ -40,6 +42,8 @@ namespace Couchbase.Management.Analytics
             _serviceUriProvider = serviceUriProvider ?? throw new ArgumentNullException(nameof(serviceUriProvider));
             _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
             _tracer = tracer ?? NoopRequestTracer.Instance;
+            // RFC 0054: a call without a timeout uses the management timeout of the cluster.
+            _managementTimeout = (clusterOptions ?? ClusterOptions.Default).ManagementTimeout;
         }
 
         public async Task CreateDataverseAsync(string dataverseName, CreateAnalyticsDataverseOptions? options = null)
@@ -61,7 +65,7 @@ namespace Couchbase.Management.Analytics
                 var statement = $"CREATE DATAVERSE {dataverseName}{ignoreStr}";
 
                 await _client
-                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -105,7 +109,7 @@ namespace Couchbase.Management.Analytics
                 var ignoreStr = options.IgnoreIfNotExistsValue ? " IF EXISTS" : string.Empty;
                 var statement = $"DROP DATAVERSE {dataverseName}{ignoreStr}";
 
-                await _client.QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                await _client.QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -168,7 +172,7 @@ namespace Couchbase.Management.Analytics
                 var statement = $"CREATE DATASET {ignoreStr}{datasetName} ON {bucketName.EscapeIfRequired()}{whereStr}";
 
                 await _client
-                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -212,7 +216,7 @@ namespace Couchbase.Management.Analytics
                 var ignoreStr = options.IgnoreIfNotExistsValue ? " IF EXISTS" : string.Empty;
                 var statement = $"DROP DATASET {datasetName}{ignoreStr}";
                 await _client
-                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -255,7 +259,7 @@ namespace Couchbase.Management.Analytics
                 // Not using the extension method with Action<QueryOptions> as it interferes with unit tests on
                 // methods where we care about the result.
                 var result = await _client
-                    .QueryAsync<AnalyticsDataset>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<AnalyticsDataset>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 var dataSets = new List<AnalyticsDataset>();
@@ -310,7 +314,7 @@ namespace Couchbase.Management.Analytics
                 var statement = $"CREATE INDEX {indexName.EscapeIfRequired()} {ignoreStr}ON {datasetName} {joinedFields}";
 
                 await _client
-                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -364,7 +368,7 @@ namespace Couchbase.Management.Analytics
                 var statement = $"DROP INDEX {datasetName}.{indexName.EscapeIfRequired()}{ignoreStr}";
 
                 await _client
-                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -410,7 +414,7 @@ namespace Couchbase.Management.Analytics
                 // Not using the extension method with Action<QueryOptions> as it interferes with unit tests on
                 // methods where we care about the result.
                 var result = await _client
-                    .QueryAsync<AnalyticsIndex>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<AnalyticsIndex>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 var indexes = new List<AnalyticsIndex>();
@@ -450,7 +454,7 @@ namespace Couchbase.Management.Analytics
                 var statement = $"CONNECT LINK {options.LinkNameValue.EscapeIfRequired()}";
 
                 await _client
-                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -491,7 +495,7 @@ namespace Couchbase.Management.Analytics
                 var statement = $"DISCONNECT LINK {options.LinkNameValue.EscapeIfRequired()}";
 
                 await _client
-                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions())
+                    .QueryAsync<dynamic>(statement, options.CreateAnalyticsOptions(_managementTimeout))
                     .ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
