@@ -5,7 +5,7 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.Connections;
-using Couchbase.UnitTests.Helpers;
+using Couchbase.Test.Common.Utils;
 using Xunit;
 
 namespace Couchbase.UnitTests.Core.IO.Connections
