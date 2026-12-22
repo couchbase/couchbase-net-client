@@ -90,6 +90,70 @@ namespace Couchbase.UnitTests.Management.Query
         }
 
         [Fact]
+        public async Task Watch_Infinite_Timeout_Polls_Until_Online()
+        {
+            var polls = 0;
+            var client = new ScriptedQueryClient(_ =>
+                new[] { Index("idx", ++polls < 200 ? "building" : "online") });
+            var time = new TimerSignallingTimeProvider(hasDeadline: false);
+            var manager = Manager(client, time);
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(Timeout.InfiniteTimeSpan));
+            await time.AdvanceTimersUntilAsync(watch, Backstop);
+
+            await watch;
+            Assert.Equal(200, polls);
+            // Each poll gets the default management timeout: the server needs a finite one.
+            Assert.All(client.Calls, c => Assert.Equal(ClusterOptions.Default.ManagementTimeout, c.Timeout));
+        }
+
+        [Fact]
+        public async Task Watch_Negative_Timeout_Throws_InvalidArgument()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("idx", "online") });
+            var manager = Manager(client, new TimerSignallingTimeProvider());
+
+            await Assert.ThrowsAsync<InvalidArgumentException>(() => manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.FromSeconds(-1))));
+            Assert.Empty(client.Calls);
+        }
+
+        // A poll can time out on its own before the watch's deadline, for example on the server. The watch polls again.
+        [Fact]
+        public async Task Watch_Poll_That_Times_Out_Before_The_Deadline_Is_Sent_Again()
+        {
+            var polls = 0;
+            var client = new ScriptedQueryClient(_ => ++polls == 1
+                ? throw new AmbiguousTimeoutException("The poll timed out.")
+                : new[] { Index("idx", "online") });
+            var time = new TimerSignallingTimeProvider();
+            var manager = Manager(client, time);
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.FromSeconds(3)));
+            await time.AdvanceTimersUntilAsync(watch, Backstop);
+
+            await watch;
+            Assert.Equal(2, polls);
+        }
+
+        [Fact]
+        public async Task Watch_Poll_Timeouts_Until_The_Deadline_Throw_The_Watch_Timeout()
+        {
+            var client = new ScriptedQueryClient(_ => throw new AmbiguousTimeoutException("The poll timed out."));
+            var time = new TimerSignallingTimeProvider();
+            var manager = Manager(client, time);
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.FromSeconds(3)));
+            await time.AdvanceTimersUntilAsync(watch, Backstop);
+
+            var ex = await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => watch);
+            Assert.IsType<AmbiguousTimeoutException>(ex.InnerException);
+        }
+
+        [Fact]
         public async Task Collection_Watch_Duration_Limits_The_Whole_Watch()
         {
             var client = new ScriptedQueryClient(_ => new[] { Index("idx", "deferred") });
@@ -325,6 +389,52 @@ namespace Couchbase.UnitTests.Management.Query
         }
 
         [Fact]
+        public async Task Build_Gives_The_Build_Only_The_Time_The_List_Left()
+        {
+            var time = new FakeTimeProvider();
+            var client = new ScriptedQueryClient(_ =>
+            {
+                time.Advance(TimeSpan.FromSeconds(2));
+                return new[] { Index("i1", "deferred") };
+            });
+            var manager = Manager(client, time);
+
+            await manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().Timeout(TimeSpan.FromSeconds(5)));
+
+            Assert.Equal(2, client.Calls.Count);
+            Assert.Equal(TimeSpan.FromSeconds(5), client.Calls[0].Timeout);
+            Assert.Equal(TimeSpan.FromSeconds(3), client.Calls[1].Timeout);
+        }
+
+        [Fact]
+        public async Task Build_Throws_Timeout_Without_A_Build_When_The_List_Used_All_The_Time()
+        {
+            var time = new FakeTimeProvider();
+            var client = new ScriptedQueryClient(_ =>
+            {
+                time.Advance(TimeSpan.FromSeconds(5));
+                return new[] { Index("i1", "deferred") };
+            });
+            var manager = Manager(client, time);
+
+            await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().Timeout(TimeSpan.FromSeconds(5))));
+            Assert.Single(client.Calls);
+        }
+
+        [Fact]
+        public async Task Build_Negative_Timeout_Throws_InvalidArgument()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("i1", "deferred") });
+            var manager = Manager(client, new FakeTimeProvider());
+
+            await Assert.ThrowsAsync<InvalidArgumentException>(() => manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().Timeout(TimeSpan.FromSeconds(-1))));
+            Assert.Empty(client.Calls);
+        }
+
+        [Fact]
         public async Task Build_Without_Deferred_Indexes_Sends_No_Build()
         {
             var client = new ScriptedQueryClient(_ => new[] { Index("i1", "online") });
@@ -385,6 +495,9 @@ namespace Couchbase.UnitTests.Management.Query
         {
             private readonly SemaphoreSlim _timerCreated = new(0);
             private bool _deadlineSeen;
+
+            /// <param name="hasDeadline">False when the watch has an infinite timeout, so it starts no deadline timer.</param>
+            public TimerSignallingTimeProvider(bool hasDeadline = true) => _deadlineSeen = !hasDeadline;
 
             public List<TimeSpan> TimerDueTimes { get; } = new();
 

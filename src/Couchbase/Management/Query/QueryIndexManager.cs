@@ -47,6 +47,7 @@ namespace Couchbase.Management.Query
                 _redactor.MetaData(bucketName));
 
             Validate(bucketName, options.ScopeNameValue!, options.CollectionNameValue!);
+            ValidateTimeout(options.TimeoutValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Query.BuildDeferredQueryIndex,
@@ -54,6 +55,9 @@ namespace Couchbase.Management.Query
                 bucketName);
             try
             {
+                // The timeout limits the whole operation: the list and the BUILD share it.
+                var deadline = new OperationDeadline(_timeProvider, options.TimeoutValue);
+
                 // Without a scope and collection, the keyspace is the bucket, which is the default collection
                 // (RFC 0054). Listing the whole bucket would also return other collections' indexes.
                 var indexes = await GetAllIndexesAsync(bucketName,
@@ -65,12 +69,19 @@ namespace Couchbase.Management.Query
                 {
                     // One statement for all of them: concurrent BUILDs on one keyspace can fail on the server.
                     var statement = QueryGenerator.CreateBuildDeferredIndexesStatement(bucketName, deferred, options);
+                    if (deadline.Expired)
+                    {
+                        throw new UnambiguousTimeoutException(
+                            $"The timeout of {options.TimeoutValue} ended before the deferred indexes could be built.");
+                    }
+
+                    var buildTimeout = deadline.Remaining;
                     // Dispose the result: it owns the response stream and the HTTP client.
                     using var result = await _queryClient.QueryAsync<dynamic>(statement,
                         queryOptions =>
                         {
                             queryOptions.CancellationToken(options.TokenValue);
-                            queryOptions.Timeout(options.TimeoutValue);
+                            queryOptions.Timeout(buildTimeout);
                             if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
                         }).ConfigureAwait(false);
                 }
@@ -375,6 +386,7 @@ namespace Couchbase.Management.Query
                 _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
 
             Validate(bucketName, options.ScopeNameValue!, options.CollectionNameValue!);
+            ValidateTimeout(options.TimeoutValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Query.WatchQueryIndex,
@@ -383,66 +395,75 @@ namespace Couchbase.Management.Query
             try
             {
                 // The timeout limits the whole watch, not each poll (RFC 0054). The deadline also stops a poll
-                // whose rows stall, which the query's own timeout does not cover.
+                // whose rows stall, which the query's own timeout does not cover. An infinite timeout has no deadline.
                 var timeout = options.TimeoutValue;
-                var started = _timeProvider.GetTimestamp();
-                using var deadline = _timeProvider.CreateCancellationTokenSource(timeout);
-                using var watchToken = CancellationTokenSource.CreateLinkedTokenSource(options.TokenValue, deadline.Token);
+                var deadline = new OperationDeadline(_timeProvider, timeout);
+                using var deadlineSource = _timeProvider.CreateCancellationTokenSource(timeout);
+                using var watchToken = CancellationTokenSource.CreateLinkedTokenSource(options.TokenValue, deadlineSource.Token);
                 var delay = WatchIndexInitialDelay;
                 Dictionary<string, string>? notReady = null;
+                Exception? pollError = null;
 
-                // The query client reports any cancellation, the caller's too, as a timeout. So a poll or a wait that
-                // ends early is a cancellation if the caller cancelled, else the watch timed out.
+                // The query client reports any cancellation, the caller's too, as a timeout.
                 static bool Interrupted(Exception e) =>
                     e is OperationCanceledException or AmbiguousTimeoutException or UnambiguousTimeoutException;
-                Exception WatchEnded(Exception e)
-                {
-                    options.TokenValue.ThrowIfCancellationRequested();
-                    return WatchTimeout(timeout, notReady, e);
-                }
 
                 while (true)
                 {
                     options.TokenValue.ThrowIfCancellationRequested();
-                    var remaining = timeout - _timeProvider.GetElapsedTime(started);
-                    if (remaining <= TimeSpan.Zero)
+                    if (deadline.Expired)
                     {
-                        throw WatchTimeout(timeout, notReady, null);
+                        throw WatchTimeout(timeout, notReady, pollError);
                     }
 
-                    IEnumerable<QueryIndex> indexes;
+                    // Without a deadline, a poll gets the default management timeout, as the server needs a finite one.
+                    var pollTimeout = deadline.IsInfinite ? ClusterOptions.Default.ManagementTimeout : deadline.Remaining;
+                    IEnumerable<QueryIndex>? indexes = null;
                     try
                     {
                         indexes = await GetAllIndexesAsync(bucketName,
                             KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue,
-                                options.QueryContext, watchToken.Token, remaining)).ConfigureAwait(false);
+                                options.QueryContext, watchToken.Token, pollTimeout)).ConfigureAwait(false);
+                        pollError = null;
                     }
                     catch (Exception e) when (Interrupted(e))
                     {
-                        throw WatchEnded(e);
+                        // A poll that ends early is a cancellation if the caller cancelled, and a watch timeout if
+                        // the deadline passed. Otherwise the poll timed out by itself: poll again after the wait.
+                        options.TokenValue.ThrowIfCancellationRequested();
+                        if (deadlineSource.IsCancellationRequested)
+                        {
+                            throw WatchTimeout(timeout, notReady, e);
+                        }
+
+                        pollError = e;
                     }
 
-                    notReady = IndexesNotReady(indexes, names, options.WatchPrimaryValue);
-                    if (notReady.Count == 0)
+                    if (indexes != null)
                     {
-                        break;
+                        notReady = IndexesNotReady(indexes, names, options.WatchPrimaryValue);
+                        if (notReady.Count == 0)
+                        {
+                            break;
+                        }
+
+                        _logger.LogInformation("Still waiting for indexes to complete building ({indexesToWatch})",
+                            _redactor.MetaData(indexesToWatch));
                     }
 
-                    var wait = timeout - _timeProvider.GetElapsedTime(started);
-                    if (wait <= TimeSpan.Zero)
+                    if (deadline.Expired)
                     {
-                        throw WatchTimeout(timeout, notReady, null);
+                        throw WatchTimeout(timeout, notReady, pollError);
                     }
 
-                    _logger.LogInformation("Still waiting for indexes to complete building ({indexesToWatch})",
-                        _redactor.MetaData(indexesToWatch));
                     try
                     {
-                        await _timeProvider.Delay(wait < delay ? wait : delay, watchToken.Token).ConfigureAwait(false);
+                        await _timeProvider.Delay(deadline.Cap(delay), watchToken.Token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException e)
                     {
-                        throw WatchEnded(e);
+                        options.TokenValue.ThrowIfCancellationRequested();
+                        throw WatchTimeout(timeout, notReady, pollError ?? e);
                     }
 
                     delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, WatchIndexMaxDelay.Ticks));
@@ -523,6 +544,51 @@ namespace Couchbase.Management.Query
             options.CancellationToken(token);
             options.Timeout(timeout);
             return options;
+        }
+
+        private static void ValidateTimeout(TimeSpan timeout)
+        {
+            if (timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+            {
+                ThrowHelper.ThrowInvalidArgumentException(
+                    $"The timeout must not be negative, except Timeout.InfiniteTimeSpan. It was {timeout}.");
+            }
+        }
+
+        /// <summary>
+        /// The end of an operation's timeout. <see cref="Timeout.InfiniteTimeSpan"/> means no deadline.
+        /// </summary>
+        private readonly struct OperationDeadline
+        {
+            private readonly TimeProvider _timeProvider;
+            private readonly long _started;
+            private readonly TimeSpan _timeout;
+
+            public OperationDeadline(TimeProvider timeProvider, TimeSpan timeout)
+            {
+                _timeProvider = timeProvider;
+                _started = timeProvider.GetTimestamp();
+                _timeout = timeout;
+            }
+
+            public bool IsInfinite => _timeout == Timeout.InfiniteTimeSpan;
+
+            /// <summary>The time left, or <see cref="Timeout.InfiniteTimeSpan"/> without a deadline.</summary>
+            public TimeSpan Remaining => IsInfinite ? Timeout.InfiniteTimeSpan : _timeout - _timeProvider.GetElapsedTime(_started);
+
+            public bool Expired => !IsInfinite && Remaining <= TimeSpan.Zero;
+
+            /// <summary>The delay, cut so that it ends no later than the deadline.</summary>
+            public TimeSpan Cap(TimeSpan delay)
+            {
+                if (IsInfinite)
+                {
+                    return delay;
+                }
+
+                var remaining = Remaining;
+                return remaining < delay ? remaining : delay;
+            }
         }
 
         private void Validate(string bucketName, string scope, string collection)
