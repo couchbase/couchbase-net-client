@@ -537,14 +537,27 @@ namespace Couchbase.Core.IO.Connections.Channels
         }
 
         /// <summary>
-        /// Fails each op in the send queue with a <see cref="SocketNotAvailableException"/>. These ops were never sent,
-        /// so the retry orchestrator can send them again on the current config, idempotent or not (RFC 0049).
+        /// Fails each op in the send queue with a <see cref="SocketNotAvailableException"/>, while the pool has no
+        /// connection. These ops were never sent, so the retry orchestrator can send them again on the current config,
+        /// idempotent or not (RFC 0049).
         /// </summary>
         private void FailQueuedSends()
         {
             var failed = 0;
-            while (_sendQueue.Reader.TryRead(out var queueItem))
+            while (true)
             {
+                ChannelQueueItem queueItem;
+                lock (_stateLock)
+                {
+                    // A refill can add a connection while this runs. Its processor sends the rest, so stop here.
+                    // Connections join under this lock, so none joined before this op was taken.
+                    if (_connections.Length > 0 || !_sendQueue.Reader.TryRead(out queueItem))
+                    {
+                        break;
+                    }
+                }
+
+                // Outside the lock, because completing the op can run its continuations inline.
                 if (queueItem.Operation.TrySetException(new SocketNotAvailableException(nameof(ChannelConnectionPool))))
                 {
                     failed++;
