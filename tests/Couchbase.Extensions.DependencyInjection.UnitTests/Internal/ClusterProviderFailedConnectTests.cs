@@ -126,23 +126,62 @@ namespace Couchbase.Extensions.DependencyInjection.UnitTests.Internal
             provider.Protected().Verify<Task<ICluster>>("CreateClusterAsync", Times.Exactly(2), clusterOptions);
         }
 
-        [Fact]
-        public async Task GetBucketAsync_AfterFaultedConnect_RetriesTheConnect()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task GetBucketAsync_AfterFailedConnect_RetriesTheConnect(bool canceled)
         {
             var clusterOptions = new ClusterOptions();
             var bucket = new Mock<IBucket>();
             var cluster = new Mock<ICluster>();
             cluster.Setup(c => c.BucketAsync("b")).Returns(new ValueTask<IBucket>(bucket.Object));
+            // The first attempt stays pending until the first GetBucketAsync call has returned. A connect that
+            // failed before GetBucketAsync checks its cached task would be retried within that first call.
+            var firstAttempt = new TaskCompletionSource<ICluster>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var provider = Provider(MonitorReturning(clusterOptions).Object);
+            provider.Protected()
+                .SetupSequence<Task<ICluster>>("CreateClusterAsync", clusterOptions)
+                .Returns(firstAttempt.Task)
+                .Returns(Task.FromResult(cluster.Object));
+
+            var first = provider.Object.GetBucketAsync("b").AsTask();
+            if (canceled)
+            {
+                firstAttempt.SetCanceled();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            }
+            else
+            {
+                firstAttempt.SetException(new AuthenticationFailureException());
+                await Assert.ThrowsAsync<AuthenticationFailureException>(() => first);
+            }
+
+            var result = await provider.Object.GetBucketAsync("b");
+
+            Assert.Same(bucket.Object, result);
+        }
+
+        [Fact]
+        public async Task DisposeAsync_DuringARetry_DisposesTheClusterWhenItConnects()
+        {
+            var clusterOptions = new ClusterOptions();
+            var retry = new TaskCompletionSource<ICluster>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cluster = new Mock<ICluster>();
             var provider = Provider(MonitorReturning(clusterOptions).Object);
             provider.Protected()
                 .SetupSequence<Task<ICluster>>("CreateClusterAsync", clusterOptions)
                 .Returns(Task.FromException<ICluster>(new AuthenticationFailureException()))
-                .Returns(Task.FromResult(cluster.Object));
+                .Returns(retry.Task);
 
-            await Assert.ThrowsAsync<AuthenticationFailureException>(() => provider.Object.GetBucketAsync("b").AsTask());
-            var result = await provider.Object.GetBucketAsync("b");
+            await Assert.ThrowsAsync<AuthenticationFailureException>(() => provider.Object.GetClusterAsync().AsTask());
+            var retried = provider.Object.GetClusterAsync().AsTask();
 
-            Assert.Same(bucket.Object, result);
+            var disposing = provider.Object.DisposeAsync().AsTask();
+            retry.SetResult(cluster.Object);
+            await disposing;
+
+            Assert.Same(cluster.Object, await retried);
+            cluster.Verify(c => c.DisposeAsync(), Times.Once);
         }
 
         [Fact]

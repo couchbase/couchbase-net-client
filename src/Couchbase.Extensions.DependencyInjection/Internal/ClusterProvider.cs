@@ -17,6 +17,10 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
         // One connect attempt. Replaced by a new attempt when it fails, so a failed connect is not cached.
         // Null once disposed.
         private AsyncLazy<ICluster>? _cluster;
+
+        // Serializes starting an attempt with disposal: no attempt starts after disposal, and disposal sees
+        // every attempt that started, so it can dispose the cluster.
+        private readonly object _attemptLock = new();
         private readonly Func<AsyncLazy<ICluster>> _newConnectAttempt;
         private readonly ConcurrentDictionary<string, Task<IBucket>> _buckets = new();
 
@@ -42,41 +46,33 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
 
         public virtual ValueTask<ICluster> GetClusterAsync()
         {
+            // Fast path: an attempt that has started and has not failed. Reading Value here starts nothing.
             var current = Volatile.Read(ref _cluster);
-            if (current is null)
+            if (current is { IsValueCreated: true } && !HasFailed(current.Value))
             {
-                ThrowHelper.ThrowObjectDisposedException(nameof(ClusterProvider));
+                return new ValueTask<ICluster>(current.Value);
             }
 
-            return new ValueTask<ICluster>(GetOrRetryConnect(current).Value);
-        }
-
-        /// <summary>
-        /// Returns the current connect attempt. If it has failed or was canceled, starts a new one. Callers that
-        /// arrive while an attempt is in progress share it, so concurrent callers create one cluster.
-        /// </summary>
-        private AsyncLazy<ICluster> GetOrRetryConnect(AsyncLazy<ICluster> current)
-        {
-            while (current.IsValueCreated && current.Value is { IsFaulted: true } or { IsCanceled: true })
+            lock (_attemptLock)
             {
-                var next = _newConnectAttempt();
-                var observed = Interlocked.CompareExchange(ref _cluster, next, current);
-                if (observed is null)
+                current = _cluster;
+                if (current is null)
                 {
                     ThrowHelper.ThrowObjectDisposedException(nameof(ClusterProvider));
                 }
 
-                if (ReferenceEquals(observed, current))
+                // The attempt failed or was canceled: start a new one. Callers that arrive while an attempt is in
+                // progress share it, so concurrent callers create one cluster.
+                if (current.IsValueCreated && HasFailed(current.Value))
                 {
-                    return next;
+                    current = _cluster = _newConnectAttempt();
                 }
 
-                // Another caller replaced the failed attempt first: use theirs.
-                current = observed;
+                return new ValueTask<ICluster>(current.Value);
             }
-
-            return current;
         }
+
+        private static bool HasFailed(Task task) => task.IsFaulted || task.IsCanceled;
 
         public ValueTask<ICluster> GetClusterAsync(CancellationToken cancellationToken)
         {
@@ -121,7 +117,7 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
 
             Task<IBucket> task = _buckets.GetOrAdd(bucketName, GetBucketFromClusterAsync);
 
-            if (task.IsFaulted)
+            if (HasFailed(task))
             {
                 // If the previous attempt is already complete and it failed with an exception,
                 // go back to the cluster and try to get the bucket again. This should be a cold path
@@ -146,7 +142,12 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
 
         public void Dispose()
         {
-            var lazyCluster = Interlocked.Exchange(ref _cluster, null);
+            AsyncLazy<ICluster>? lazyCluster;
+            lock (_attemptLock)
+            {
+                lazyCluster = _cluster;
+                _cluster = null;
+            }
             if (lazyCluster is not null && lazyCluster.IsValueCreated)
             {
                 foreach (var bucket in GetAndClearBuckets())
@@ -167,7 +168,12 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
 
         public async ValueTask DisposeAsync()
         {
-            var lazyCluster = Interlocked.Exchange(ref _cluster, null);
+            AsyncLazy<ICluster>? lazyCluster;
+            lock (_attemptLock)
+            {
+                lazyCluster = _cluster;
+                _cluster = null;
+            }
             if (lazyCluster is not null && lazyCluster.IsValueCreated)
             {
                 foreach (var bucket in GetAndClearBuckets())
