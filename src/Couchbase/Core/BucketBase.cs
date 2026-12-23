@@ -66,7 +66,7 @@ namespace Couchbase.Core
         }
 
         protected IRetryStrategy RetryStrategy { get; }
-        protected Redactor Redactor { get; }
+        protected internal Redactor Redactor { get; }
         protected IRequestTracer Tracer { get; }
         public ILogger Logger => _logger;
         public ClusterContext Context { get; }
