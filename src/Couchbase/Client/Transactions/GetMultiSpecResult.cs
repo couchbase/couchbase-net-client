@@ -8,6 +8,7 @@ internal class GetMultiSpecResult(TransactionGetMultiResultBase parent, int spec
 {
     private DocumentLookupResult? _result;
     private Signal? _signal;
+    private TransactionGetResult? _resolved;
 
     // we use this when we initially create the result, before we ever get the
     // actual content (which, of course, could be null).   We only really need
@@ -16,16 +17,21 @@ internal class GetMultiSpecResult(TransactionGetMultiResultBase parent, int spec
     public enum DocState
     {
         ToFetch,
-        AlreadyFetched,
-        WereInT1
+        AlreadyFetched
     }
     public Signal? Signal
     {
         get => _signal;
         set
         {
+            // A signal (e.g. BoundsExceeded) means this read did not complete, so the document has no
+            // result. It must count as not fetched, else GetMulti would report it as missing.
             _signal = value;
+            State = DocState.ToFetch;
             _result = null;
+            _resolved = null;
+            IsResolved = false;
+            UsePostTransaction = false;
         }
     }
 
@@ -37,7 +43,27 @@ internal class GetMultiSpecResult(TransactionGetMultiResultBase parent, int spec
             _result = value;
             State = DocState.AlreadyFetched;
             _signal = null;
+            _resolved = null;
+            IsResolved = false;
+            UsePostTransaction = false;
         }
+    }
+
+    // True when the standard MAV logic has already been applied to this document, as for a
+    // GetMulti with one document. Then Resolved is the final answer: null means the document
+    // does not exist.
+    public bool IsResolved { get; private set; }
+
+    public TransactionGetResult? Resolved => _resolved;
+
+    // True when the document is in another transaction T1 that has committed, so the
+    // post-transaction (staged) version is returned.
+    public bool UsePostTransaction { get; set; }
+
+    public void Resolve(TransactionGetResult? resolved)
+    {
+        _resolved = resolved;
+        IsResolved = true;
     }
 
     public DocState State { get; set; } = DocState.ToFetch;
