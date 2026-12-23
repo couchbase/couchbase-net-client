@@ -103,7 +103,7 @@ namespace Couchbase
             {
                 Logger.LogInformation(LoggingEvents.ConfigEvent,
                     "Encountered bucket config with empty VBucketMap for rev#{revision} on {bucketName}, dropping it",
-                    newConfig.ConfigVersion, Name);
+                    newConfig.ConfigVersion, Redactor.MetaData(Name));
                 return;
             }
 
@@ -122,7 +122,7 @@ namespace Couchbase
                 {
                     Logger.LogDebug(
                         "Processing cluster map for #rev{revision} on {bucketName} - old rev#{oldRevision}",
-                        newConfig.ConfigVersion, Name, current.Config?.ConfigVersion);
+                        newConfig.ConfigVersion, Redactor.MetaData(Name), current.Config?.ConfigVersion);
                 }
 
                 // Every accepted config updates the nodes, so no port or address change is missed.
@@ -130,7 +130,7 @@ namespace Couchbase
                 {
                     Logger.LogDebug(LoggingEvents.ConfigEvent,
                         "Updating cluster nodes for rev#{revision} on {bucketName}",
-                        newConfig.ConfigVersion, Name);
+                        newConfig.ConfigVersion, Redactor.MetaData(Name));
                 }
                 await Context.ProcessClusterMapAsync(this, newConfig).ConfigureAwait(false);
 
@@ -142,7 +142,7 @@ namespace Couchbase
                     {
                         Logger.LogDebug(LoggingEvents.ConfigEvent,
                             "Updating VB key mapper for rev#{revision} on {bucketName}",
-                            newConfig.ConfigVersion, Name);
+                            newConfig.ConfigVersion, Redactor.MetaData(Name));
                     }
 
                     newKeymapper = _vBucketKeyMapperFactory.Create(newConfig);
@@ -155,7 +155,7 @@ namespace Couchbase
                 if (Logger.IsEnabled(LogLevel.Debug))
                 {
                     Logger.LogDebug(LoggingEvents.ConfigEvent,
-                        "Current revision for {bucketName} is rev#{revision}", Name,
+                        "Current revision for {bucketName} is rev#{revision}", Redactor.MetaData(Name),
                         newConfig.ConfigVersion);
                 }
 
@@ -177,7 +177,7 @@ namespace Couchbase
             if (Logger.IsEnabled(LogLevel.Debug))
             {
                 Logger.LogDebug(LoggingEvents.ConfigEvent, "The last pushed revision for {bucketName} is rev#{revision}",
-                    Name, CurrentConfig?.ConfigVersion);
+                    Redactor.MetaData(Name), CurrentConfig?.ConfigVersion);
             }
         }
 
