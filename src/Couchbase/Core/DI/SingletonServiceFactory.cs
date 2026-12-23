@@ -74,6 +74,11 @@ namespace Couchbase.Core.DI
         }
 
         /// <inheritdoc />
+        /// <inheritdoc />
+        public IServiceFactory CreateForNewProvider() =>
+            // A registered instance has no lambda and keeps its identity.
+            _lambda is null ? this : new SingletonServiceFactory(_lambda);
+
         public object CreateService(Type requestedType)
         {
             return _singleton ??= _lambda!.Invoke(_serviceProvider ?? throw new InvalidOperationException("Not initialized."));
