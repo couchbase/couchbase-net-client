@@ -412,24 +412,27 @@ internal class GetMultiManager<TSpec, TResult>
     private async Task FetchDocument(ICouchbaseCollection collection, string id,
         ITypeTranscoder? transcoder, int specIndex)
     {
-        // The operation timeout is the smaller of what is left of the deadline and the KV read timeout.
-        // It is worked out once for this document, as the Java SDK does, and each try gets all of it. In
-        // PrioritizeReadSkewDetection mode a timeout is retried: if each try got only what was left of the
-        // deadline, a timeout in the first fetch would leave no time for any retry.
-        var remaining = _deadline - _timeProvider.GetUtcNow();
-        var operationTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
-
         await TaskRepeater.RepeatUntilSuccessOrThrow(async () =>
         {
             try
             {
                 CheckExpiry("getMultiIndividualDocument");
 
+                // The operation timeout is the smaller of what is left of the deadline and the KV read timeout.
+                // In PrioritizeReadSkewDetection mode a timeout is retried until the transaction expires, so
+                // the limit is the transaction expiry: the first fetch's 2.5 s deadline would leave no time for a
+                // retry, nor for a document whose fetch starts late (more than 100 documents, or slow peers).
+                var now = _timeProvider.GetUtcNow();
+                var limit = _mode == TransactionGetMultiMode.PrioritizeReadSkewDetection
+                    ? _attemptContext._overallContext.AbsoluteExpiration
+                    : _deadline;
+                var remaining = limit - now;
+                var operationTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
                 if (operationTimeout <= TimeSpan.Zero)
                 {
                     throw new UnambiguousTimeoutException("The GetMulti deadline has passed.");
                 }
-                var deadline = _timeProvider.GetUtcNow() + operationTimeout;
+                var deadline = now + operationTimeout;
                 LogDebug(
                     "Fetching document {id}, allowReplica={allowReplica}",
                     _redactor.UserData(id), _allowReplica);
