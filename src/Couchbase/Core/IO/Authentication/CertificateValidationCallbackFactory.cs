@@ -43,8 +43,14 @@ namespace Couchbase.Core.IO.Authentication
             }
 
             // Resolved on every call so a trusted certificate factory that rotates is honoured by new connections.
+#if NET5_0_OR_GREATER
             var trustedCertificates = _tlsSettings.TrustedServerCertificateFactory?.GetCertificates()
                                       ?? new X509Certificate2Collection(CertificateFactory.DefaultCertificates.ToArray());
+#else
+            // Before .NET 5 the validator trusts only the OS trust store, so do not load trust anchors it cannot
+            // use: a failure to load them would stop the connection for nothing.
+            var trustedCertificates = new X509Certificate2Collection();
+#endif
 
             var validator = new ServerCertificateValidator(
                 trustedCertificates,

@@ -1,4 +1,6 @@
+using System;
 using System.Net.Security;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Couchbase.Core.IO.Authentication;
 using Couchbase.Core.IO.Authentication.X509;
@@ -38,7 +40,7 @@ public class CertificateValidationCallbackFactoryTests
         Assert.Same(userCallback, factory.CreateForHttp());
     }
 
-#if NET7_0_OR_GREATER
+    // Runs on every target: on net48 the KV default validator is the one the netstandard build now installs.
     [Fact]
     public void CreateForKv_UsesKvNameMismatchFlag_NotHttp()
     {
@@ -49,9 +51,10 @@ public class CertificateValidationCallbackFactoryTests
             HttpIgnoreRemoteCertificateNameMismatch = false,
         });
 
-        using var leaf = TlsTestPki.CreateServerLeaf("Flag Test Leaf", "localhost");
+        using var leaf = SelfSignedLeaf();
         using var kvChain = new X509Chain();
         using var httpChain = new X509Chain();
+        using var chainErrorChain = new X509Chain();
 
         Assert.True(
             factory.CreateForKv()(new object(), leaf, kvChain, SslPolicyErrors.RemoteCertificateNameMismatch),
@@ -59,9 +62,13 @@ public class CertificateValidationCallbackFactoryTests
         Assert.False(
             factory.CreateForHttp()(new object(), leaf, httpChain, SslPolicyErrors.RemoteCertificateNameMismatch),
             "The HTTP callback must keep rejecting a name mismatch.");
+        Assert.False(
+            factory.CreateForKv()(new object(), leaf, chainErrorChain, SslPolicyErrors.RemoteCertificateChainErrors),
+            "KvIgnoreRemoteCertificateNameMismatch must not make the KV callback accept an untrusted chain.");
     }
-#endif
 
+#if NET5_0_OR_GREATER
+    // Before .NET 5 the trust anchors are not loaded at all: see CreateForKv_LoadsTrustAnchorsOnlyWhereTheValidatorUsesThem.
     [Fact]
     public void Create_QueriesTrustedCertificateFactory_OnEveryCall()
     {
@@ -80,6 +87,7 @@ public class CertificateValidationCallbackFactoryTests
 
         certificateFactory.Verify(f => f.GetCertificates(), Times.Exactly(3));
     }
+#endif
 
 #if NET7_0_OR_GREATER
     [Fact]
@@ -99,6 +107,33 @@ public class CertificateValidationCallbackFactoryTests
         Assert.False(accepted, "A private certificate must not validate against the bundled Capella defaults.");
     }
 #endif
+
+    // NCBC-4338. Before .NET 5 the validator trusts only the OS, so the factory must not load trust anchors there:
+    // a failure to load them would stop a KV connection for nothing. On .NET 5 and later they are loaded.
+    [Fact]
+    public void CreateForKv_LoadsTrustAnchorsOnlyWhereTheValidatorUsesThem()
+    {
+        var anchors = new Mock<ICertificateFactory>();
+        anchors.Setup(f => f.GetCertificates()).Throws(new System.IO.FileNotFoundException("anchors.pem"));
+        var factory = CreateFactory(new TlsSettings { TrustedServerCertificateFactory = anchors.Object });
+
+#if NET5_0_OR_GREATER
+        Assert.Throws<System.IO.FileNotFoundException>(() => factory.CreateForKv());
+#else
+        Assert.NotNull(factory.CreateForKv());
+        anchors.Verify(f => f.GetCertificates(), Times.Never);
+#endif
+    }
+
+    // TlsTestPki is .NET 7+ only. The validator does not read the key, so a plain self-signed certificate does.
+    private static X509Certificate2 SelfSignedLeaf()
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", rsa,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
 
     private static CertificateValidationCallbackFactory CreateFactory(TlsSettings tlsSettings)
     {
