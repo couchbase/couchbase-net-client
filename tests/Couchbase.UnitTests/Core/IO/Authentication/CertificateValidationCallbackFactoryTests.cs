@@ -62,6 +62,8 @@ public class CertificateValidationCallbackFactoryTests
     }
 #endif
 
+#if NET5_0_OR_GREATER
+    // Before .NET 5 the trust anchors are not loaded at all: see CreateForKv_LoadsTrustAnchorsOnlyWhereTheValidatorUsesThem.
     [Fact]
     public void Create_QueriesTrustedCertificateFactory_OnEveryCall()
     {
@@ -80,6 +82,7 @@ public class CertificateValidationCallbackFactoryTests
 
         certificateFactory.Verify(f => f.GetCertificates(), Times.Exactly(3));
     }
+#endif
 
 #if NET7_0_OR_GREATER
     [Fact]
