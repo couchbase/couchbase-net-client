@@ -15,6 +15,7 @@ using Couchbase.Core.IO.Connections;
 using Couchbase.Core.IO.Connections.Channels;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
+using Couchbase.Core.Retry;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -746,6 +747,197 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
                     Assert.Contains("dispose", list);
                 }
             });
+        }
+
+        // NCBC-4340: an op can be queued as the last processor leaves, so no processor reads it. Dispose must fail it
+        // with a retriable error at once, so the retry maps it again on the newest config before its timeout.
+        [Fact]
+        public async Task Dispose_QueuedOpsThatNoProcessorRead_FailWithARetriableError()
+        {
+            // Arrange
+
+            var channel = System.Threading.Channels.Channel.CreateBounded<ChannelQueueItem>(queueSize);
+            var pool = CreatePool(channel: channel);
+            pool.MinimumSize = 0;
+            pool.MaximumSize = 1;
+            await AssertCompleted(pool.InitializeAsync());
+            Assert.Equal(0, pool.Size);
+
+            var operations = Enumerable.Range(0, 5).Select(_ => new RecordingOperation()).ToList();
+            foreach (var operation in operations)
+            {
+                Assert.True(channel.Writer.TryWrite(new ChannelQueueItem(operation, CancellationToken.None)));
+            }
+
+            // Act
+
+            pool.Dispose();
+
+            // Assert
+
+            Assert.Equal(0, pool.PendingSends);
+            foreach (var operation in operations)
+            {
+                await AssertFailedRetriablyAsync(operation);
+                Assert.False(operation.SendCalled);
+            }
+        }
+
+        // NCBC-4340: the only processor finds its connection dead and leaves the ops it did not read, while the refill
+        // cannot open a replacement. The ops must fail with a retriable error, and not wait for their timeout.
+        [Fact]
+        public async Task LastProcessorLeavesOnADeadConnection_QueuedOpsFailWithARetriableError()
+        {
+            // Arrange
+
+            using var deadline = new CancellationTokenSource(Deadline);
+            var connection = new ControllableConnection();
+            var connects = 0;
+            var connectionFactory = new Mock<IConnectionFactory>();
+            connectionFactory
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(() => Interlocked.Increment(ref connects) == 1
+                    ? Task.FromResult(connection.Object)
+                    : Task.FromException<IConnection>(new SocketException((int) SocketError.ConnectionRefused)));
+
+            // The fake clock never moves, so the refill waits after its failed attempt until the pool is disposed.
+            var pool = CreatePool(connectionFactory: connectionFactory.Object);
+            pool.MinimumSize = 1;
+            pool.MaximumSize = 1;
+            await AssertCompleted(pool.InitializeAsync());
+
+            // The processor sees this at the next queued op.
+            connection.MarkDeadSilently();
+
+            var operations = Enumerable.Range(0, 3).Select(_ => new RecordingOperation()).ToList();
+            foreach (var operation in operations)
+            {
+                try
+                {
+                    await pool.SendAsync(operation);
+                }
+                catch (Exception ex) when (ex is IRetryable)
+                {
+                    // The processor already left, so the pool refuses the op at once. That is also a retriable failure.
+                    operation.TrySetException(ex);
+                }
+            }
+
+            // The processor closes its connection on its way out, after it left the pool.
+            await connection.CloseCalled.WaitAsync(deadline.Token);
+
+            // Assert
+
+            // The pool is still alive and its refill waits, so only the processor's exit can fail the ops.
+            Assert.Equal(0, pool.Size);
+            Assert.Equal(0, pool.PendingSends);
+            foreach (var operation in operations)
+            {
+                await AssertFailedRetriablyAsync(operation);
+                Assert.False(operation.SendCalled);
+            }
+
+            pool.Dispose();
+        }
+
+        // NCBC-4340: as above, but the ops are queued while the processor sends an earlier op, so the pool accepted
+        // them while it still had a processor. The processor finds the connection dead after that send and leaves.
+        [Fact]
+        public async Task LastProcessorLeavesOnADeadConnectionAfterASend_OpsQueuedMeanwhileFailWithARetriableError()
+        {
+            // Arrange
+
+            using var deadline = new CancellationTokenSource(Deadline);
+            var connection = new ControllableConnection();
+            var connects = 0;
+            var connectionFactory = new Mock<IConnectionFactory>();
+            connectionFactory
+                .Setup(m => m.CreateAndConnectAsync(_hostEndpoint, It.IsAny<KvConnectAttempt>(), It.IsAny<CancellationToken>()))
+                .Returns(() => Interlocked.Increment(ref connects) == 1
+                    ? Task.FromResult(connection.Object)
+                    : Task.FromException<IConnection>(new SocketException((int) SocketError.ConnectionRefused)));
+
+            // The fake clock never moves, so the refill waits after its failed attempt until the pool is disposed.
+            var pool = CreatePool(connectionFactory: connectionFactory.Object);
+            pool.MinimumSize = 1;
+            pool.MaximumSize = 1;
+            await AssertCompleted(pool.InitializeAsync());
+
+            var busy = new GatedOperation();
+            await pool.SendAsync(busy);
+            await busy.SendStarted.WaitAsync(deadline.Token);
+
+            var operations = Enumerable.Range(0, 3).Select(_ => new RecordingOperation()).ToList();
+            foreach (var operation in operations)
+            {
+                await pool.SendAsync(operation);
+            }
+
+            Assert.Equal(3, pool.PendingSends);
+
+            // Act
+
+            connection.MarkDeadSilently();
+            busy.ReleaseSend();
+
+            // The processor closes its connection on its way out, after it left the pool.
+            await connection.CloseCalled.WaitAsync(deadline.Token);
+
+            // Assert
+
+            Assert.Equal(0, pool.Size);
+            Assert.Equal(0, pool.PendingSends);
+            foreach (var operation in operations)
+            {
+                await AssertFailedRetriablyAsync(operation);
+                Assert.False(operation.SendCalled);
+            }
+
+            pool.Dispose();
+        }
+
+        private static async Task AssertFailedRetriablyAsync(OperationBase operation)
+        {
+            var completed = operation.Completed.AsTask();
+            Assert.True(completed.IsCompleted, "The queued op was not completed, so it would wait for its timeout.");
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() => completed);
+            Assert.IsAssignableFrom<IRetryable>(ex);
+        }
+
+        /// <summary>
+        /// An op whose send waits until the test releases it, so the processor stays busy meanwhile.
+        /// </summary>
+        private sealed class GatedOperation : OperationBase
+        {
+            private readonly TaskCompletionSource<bool> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<bool> _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task SendStarted => _started.Task;
+
+            public void ReleaseSend() => _gate.SetResult(true);
+
+            public override OpCode OpCode => OpCode.NoOp;
+
+            public override Task SendAsync(IConnection connection, CancellationToken cancellationToken = default)
+            {
+                _started.TrySetResult(true);
+                return _gate.Task;
+            }
+        }
+
+        private sealed class RecordingOperation : OperationBase
+        {
+            private volatile bool _sendCalled;
+
+            public bool SendCalled => _sendCalled;
+
+            public override OpCode OpCode => OpCode.NoOp;
+
+            public override Task SendAsync(IConnection connection, CancellationToken cancellationToken = default)
+            {
+                _sendCalled = true;
+                return Task.CompletedTask;
+            }
         }
 
         #endregion
@@ -2426,7 +2618,8 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
 
         private ChannelConnectionPool CreatePool(IConnectionInitializer connectionInitializer = null,
             IConnectionFactory connectionFactory = null, TimeProvider timeProvider = null, string bucketName = null,
-            IConnectionPoolScaleController scaleController = null, Logger logger = null)
+            IConnectionPoolScaleController scaleController = null, Logger logger = null,
+            System.Threading.Channels.Channel<ChannelQueueItem> channel = null)
         {
             if (connectionInitializer == null)
             {
@@ -2446,6 +2639,17 @@ namespace Couchbase.UnitTests.Core.IO.Connections.Channels
                     .ReturnsAsync(() => new Mock<IConnection>().Object);
 
                 connectionFactory = connectionFactoryMock.Object;
+            }
+
+            if (channel != null)
+            {
+                return new ChannelConnectionPool(connectionInitializer, connectionFactory,
+                    scaleController ?? new Mock<IConnectionPoolScaleController>().Object,
+                    new Redactor(RedactionLevel.None),
+                    logger ?? new Logger(_testOutput),
+                    timeProvider ?? new FakeTimeProvider(),
+                    channel,
+                    bucketName);
             }
 
             return new ChannelConnectionPool(connectionInitializer, connectionFactory,

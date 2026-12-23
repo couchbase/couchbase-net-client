@@ -7,6 +7,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Exceptions;
+using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
@@ -230,6 +231,12 @@ namespace Couchbase.Core.IO.Connections.Channels
                 ThrowHelper.ThrowSendQueueFullException();
             }
 
+            // The last processor can leave between the check above and the write, and then no processor reads the op.
+            if (Volatile.Read(ref _connections).Length == 0)
+            {
+                FailQueuedSends();
+            }
+
             return Task.CompletedTask;
         }
 
@@ -400,6 +407,9 @@ namespace Couchbase.Core.IO.Connections.Channels
             // Complete any queued commands
             _sendQueue.Writer.TryComplete();
 
+            // No processor sends the ops still queued, so fail them now instead of at their timeout.
+            FailQueuedSends();
+
             // Dispose of the connections. The ChannelConnectionProcessor should do this,
             // but we'd like to be more proactive in this case.
             foreach (var processor in connections)
@@ -496,6 +506,7 @@ namespace Couchbase.Core.IO.Connections.Channels
         public void RemoveConnection(ChannelConnectionProcessor connection)
         {
             bool start;
+            bool noneLeft;
             lock (_stateLock)
             {
                 if (_disposed)
@@ -504,6 +515,7 @@ namespace Couchbase.Core.IO.Connections.Channels
                 }
 
                 _connections = Without(_connections, connection);
+                noneLeft = _connections.Length == 0;
 
                 start = !_refillRunning && _connections.Length < MinimumSize;
                 if (start)
@@ -512,9 +524,36 @@ namespace Couchbase.Core.IO.Connections.Channels
                 }
             }
 
+            if (noneLeft)
+            {
+                // The last processor left. SendAsync refuses new ops now, so fail the ones it left in the queue too.
+                FailQueuedSends();
+            }
+
             if (start)
             {
                 StartRefill(firstRound: null);
+            }
+        }
+
+        /// <summary>
+        /// Fails each op in the send queue with a <see cref="SocketNotAvailableException"/>. These ops were never sent,
+        /// so the retry orchestrator can send them again on the current config, idempotent or not (RFC 0049).
+        /// </summary>
+        private void FailQueuedSends()
+        {
+            var failed = 0;
+            while (_sendQueue.Reader.TryRead(out var queueItem))
+            {
+                if (queueItem.Operation.TrySetException(new SocketNotAvailableException(nameof(ChannelConnectionPool))))
+                {
+                    failed++;
+                }
+            }
+
+            if (failed > 0)
+            {
+                LogQueuedSendsFailed(_redactor.SystemData(EndPoint), failed);
             }
         }
 
@@ -746,6 +785,9 @@ namespace Couchbase.Core.IO.Connections.Channels
 
         [LoggerMessage(106, LogLevel.Error, "Connection pool for {endpoint} stopped opening connections after an unexpected error.")]
         private partial void LogRefillStopped(Exception exception, object endpoint);
+
+        [LoggerMessage(107, LogLevel.Debug, "Connection pool for {endpoint} has no connection to send {count} queued operations. They fail with SocketNotAvailable and can retry.")]
+        private partial void LogQueuedSendsFailed(object endpoint, int count);
 
         #endregion
     }
