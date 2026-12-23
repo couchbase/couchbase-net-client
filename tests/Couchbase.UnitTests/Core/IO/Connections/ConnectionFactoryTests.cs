@@ -7,6 +7,8 @@ using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.IO.Authentication;
@@ -354,8 +356,7 @@ namespace Couchbase.UnitTests.Core.IO.Connections
                 invoked = true;
                 return true;
             };
-            using var certificate = Couchbase.UnitTests.Core.IO.Authentication.X509.Helpers.TlsTestPki
-                .CreateServerLeaf("localhost", "localhost");
+            using var certificate = SelfSignedServerCertificate();
             var factory = new ConnectionFactory(_options, new LoopbackEndPoints(), _logger, _sslLogger,
                 new Redactor(RedactionLevel.None),
                 new CertificateValidationCallbackFactory(_options,
@@ -402,6 +403,21 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.StartsWith("TLSv1.", attempt.TlsDetail);
         }
 #endif
+
+        // TlsTestPki is .NET 7+ only; this runs on every target, including net48.
+        private static X509Certificate2 SelfSignedServerCertificate()
+        {
+            using var rsa = RSA.Create(2048);
+            var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var ephemeral = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            // Re-import from PFX so that SChannel (Windows) has a usable private key for the server side.
+            var pfx = ephemeral.Export(X509ContentType.Pfx);
+#if NET9_0_OR_GREATER
+            return X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.Exportable);
+#else
+            return new X509Certificate2(pfx, (string?)null, X509KeyStorageFlags.Exportable);
+#endif
+        }
 
         private ConnectionFactory Factory() => new(_options, new LoopbackEndPoints(), _logger, _sslLogger,
             new Redactor(RedactionLevel.None), CallbackFactory(), _clock, _instanceId);
