@@ -31,8 +31,9 @@ public class TransactionGetResultTests
     [Fact]
     public void FromQueryGet_WithNewtonsoftTranscoder_ContentAs_DecodesDocument()
     {
-        // Simulate the Newtonsoft path: query result's doc is a JObject
-        var doc = new JObject { ["name"] = "Alice", ["count"] = 42 };
+        // The query row is bound with the metadata serializer, so doc is always a JsonElement;
+        // a Newtonsoft user transcoder must still decode it.
+        var doc = JsonSerializer.Deserialize<JsonElement>("""{"name":"Alice","count":42}""");
         var queryResult = new QueryGetResult("12345", doc, null);
         var transcoder = new JsonTranscoder(new DefaultSerializer());
 
@@ -47,7 +48,6 @@ public class TransactionGetResultTests
     [Fact]
     public void FromQueryGet_WithStjTranscoder_ContentAs_DecodesDocument()
     {
-        // Simulate the STJ path: query result's doc is a JsonElement
         var doc = JsonSerializer.Deserialize<JsonElement>("""{"name":"Bob","count":99}""");
         var queryResult = new QueryGetResult("67890", doc, null);
         var transcoder = new JsonTranscoder(SystemTextJsonSerializer.Create());
@@ -62,12 +62,25 @@ public class TransactionGetResultTests
     [Fact]
     public void FromQueryGet_CasIsParsedFromScas()
     {
-        var doc = new JObject { ["x"] = 1 };
+        var doc = JsonSerializer.Deserialize<JsonElement>("""{"x":1}""");
         var queryResult = new QueryGetResult("9999999999999999999", doc, null);
 
         var result = TransactionGetResult.FromQueryGet(MockCollection(), "doc-id", queryResult, new JsonTranscoder());
 
         Assert.Equal(9999999999999999999UL, result.Cas);
+    }
+
+    [Fact]
+    public void FromQueryGet_PassesRawJsonToTheTranscoder()
+    {
+        // NCBC-4344: the doc is handed to the transcoder as raw JSON, so a RawJsonTranscoder
+        // returns the document text unchanged.
+        var doc = JsonSerializer.Deserialize<JsonElement>("""{"name":"Eve"}""");
+        var queryResult = new QueryGetResult("1", doc, null);
+
+        var result = TransactionGetResult.FromQueryGet(MockCollection(), "doc-id", queryResult, new RawJsonTranscoder());
+
+        Assert.Equal("""{"name":"Eve"}""", result.ContentAs<string>());
     }
 
     #endregion

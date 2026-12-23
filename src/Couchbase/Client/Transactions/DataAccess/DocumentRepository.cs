@@ -352,13 +352,15 @@ namespace Couchbase.Client.Transactions.DataAccess
                 stagedContentTranscoder = userTranscoder ?? defaultJsonTranscoder;
             }
 
-            // For unstaged (pre-transaction) content, we need to be careful:
-            // - If the staged content is binary, the pre-transaction content was also binary
-            // - Otherwise, use JSON transcoder as a safe default
-            //   (the user's binary transcoder would fail on JSON pre-transaction content)
-            ITypeTranscoder unstagedContentTranscoder = isBinaryStaged
-                ? new RawBinaryTranscoder()
-                : defaultJsonTranscoder;
+            // For unstaged (pre-transaction) content:
+            // - A transcoder from TransactionGetOptions always wins, as for the rest of the SDK
+            //   (transactions spec, ExtBinarySupport: "pass that transcoder the content byte array
+            //   and the document's flags").
+            // - Otherwise, if the staged content is binary, the pre-transaction content was also
+            //   binary, so use RawBinaryTranscoder.
+            // - Otherwise, use the default JSON transcoder (the cluster serializer).
+            ITypeTranscoder unstagedContentTranscoder = userTranscoder
+                ?? (isBinaryStaged ? new RawBinaryTranscoder() : defaultJsonTranscoder);
 
             IContentAsWrapper? unstagedContent = fullDocIndex.HasValue
                 ? new LookupInContentAsWrapper(lookupInResult, fullDocIndex.Value, unstagedContentTranscoder)
