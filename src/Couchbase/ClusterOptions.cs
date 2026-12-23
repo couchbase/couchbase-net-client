@@ -1408,7 +1408,30 @@ namespace Couchbase
 
             DiscardReplacedRedactor();
 
-            return new CouchbaseServiceProvider(_services);
+            return new CouchbaseServiceProvider(FactoriesForNewProvider());
+        }
+
+        /// <summary>
+        /// Gives each provider its own factories. A factory caches the singleton it creates, and a cluster
+        /// disposes its singletons, so sharing the factories between providers would give a second cluster built
+        /// from these options the first cluster's (possibly disposed) instances. Instances the caller registered
+        /// are still shared. A factory registered under more than one service type stays shared between those
+        /// types (e.g. Redactor and IRedactor), so they still resolve to one instance.
+        /// </summary>
+        private IEnumerable<KeyValuePair<Type, IServiceFactory>> FactoriesForNewProvider()
+        {
+            // The factories do not override Equals, so this dictionary matches them by reference.
+            var copies = new Dictionary<IServiceFactory, IServiceFactory>();
+            foreach (var service in _services)
+            {
+                if (!copies.TryGetValue(service.Value, out var copy))
+                {
+                    copy = service.Value.CreateForNewProvider();
+                    copies.Add(service.Value, copy);
+                }
+
+                yield return new KeyValuePair<Type, IServiceFactory>(service.Key, copy);
+            }
         }
 
         /// <summary>

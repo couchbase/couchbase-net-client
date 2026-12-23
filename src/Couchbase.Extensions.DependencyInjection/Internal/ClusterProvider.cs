@@ -14,7 +14,10 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
     [RequiresDynamicCode(ServiceCollectionExtensions.RequiresDynamicCodeWarning)]
     internal class ClusterProvider : IClusterProvider, IBucketProvider
     {
+        // One connect attempt. Replaced by a new attempt when it fails, so a failed connect is not cached.
+        // Null once disposed.
         private AsyncLazy<ICluster>? _cluster;
+        private readonly Func<AsyncLazy<ICluster>> _newConnectAttempt;
         private readonly ConcurrentDictionary<string, Task<IBucket>> _buckets = new();
 
         public ClusterProvider(IOptionsMonitor<ClusterOptions> options)
@@ -30,14 +33,49 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
                 ThrowHelper.ThrowArgumentNullException(nameof(options));
             }
 
-            _cluster = new AsyncLazy<ICluster>(() => CreateClusterAsync(options.Get(serviceKey ?? Options.DefaultName)));
+            // Each attempt reads the options again, so options reloaded after a failure (e.g. corrected
+            // credentials) are used by the next attempt.
+            var optionsName = serviceKey ?? Options.DefaultName;
+            _newConnectAttempt = () => new AsyncLazy<ICluster>(() => CreateClusterAsync(options.Get(optionsName)));
+            _cluster = _newConnectAttempt();
         }
 
         public virtual ValueTask<ICluster> GetClusterAsync()
         {
-            EnsureNotDisposed();
+            var current = Volatile.Read(ref _cluster);
+            if (current is null)
+            {
+                ThrowHelper.ThrowObjectDisposedException(nameof(ClusterProvider));
+            }
 
-            return new ValueTask<ICluster>(_cluster!.Value);
+            return new ValueTask<ICluster>(GetOrRetryConnect(current).Value);
+        }
+
+        /// <summary>
+        /// Returns the current connect attempt. If it has failed or was canceled, starts a new one. Callers that
+        /// arrive while an attempt is in progress share it, so concurrent callers create one cluster.
+        /// </summary>
+        private AsyncLazy<ICluster> GetOrRetryConnect(AsyncLazy<ICluster> current)
+        {
+            while (current.IsValueCreated && current.Value is { IsFaulted: true } or { IsCanceled: true })
+            {
+                var next = _newConnectAttempt();
+                var observed = Interlocked.CompareExchange(ref _cluster, next, current);
+                if (observed is null)
+                {
+                    ThrowHelper.ThrowObjectDisposedException(nameof(ClusterProvider));
+                }
+
+                if (ReferenceEquals(observed, current))
+                {
+                    return next;
+                }
+
+                // Another caller replaced the failed attempt first: use theirs.
+                current = observed;
+            }
+
+            return current;
         }
 
         public ValueTask<ICluster> GetClusterAsync(CancellationToken cancellationToken)
@@ -137,7 +175,16 @@ namespace Couchbase.Extensions.DependencyInjection.Internal
                     await bucket.DisposeAsync().ConfigureAwait(false);
                 }
 
-                var cluster = await lazyCluster.Value.ConfigureAwait(false);
+                ICluster cluster;
+                try
+                {
+                    cluster = await lazyCluster.Value.ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The connect failed, so there is no cluster to dispose. As in Dispose(), do not throw.
+                    return;
+                }
 
                 await cluster.DisposeAsync().ConfigureAwait(false);
             }

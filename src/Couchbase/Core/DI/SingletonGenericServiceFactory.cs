@@ -81,6 +81,9 @@ namespace Couchbase.Core.DI
         }
 
         /// <inheritdoc />
+        /// <inheritdoc />
+        public IServiceFactory CreateForNewProvider() => new SingletonGenericServiceFactory(_genericType);
+
         public object CreateService(Type requestedType)
         {
             // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
