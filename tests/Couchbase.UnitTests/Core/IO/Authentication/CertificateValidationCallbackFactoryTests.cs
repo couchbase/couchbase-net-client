@@ -100,6 +100,23 @@ public class CertificateValidationCallbackFactoryTests
     }
 #endif
 
+    // NCBC-4338. Before .NET 5 the validator trusts only the OS, so the factory must not load trust anchors there:
+    // a failure to load them would stop a KV connection for nothing. On .NET 5 and later they are loaded.
+    [Fact]
+    public void CreateForKv_LoadsTrustAnchorsOnlyWhereTheValidatorUsesThem()
+    {
+        var anchors = new Mock<ICertificateFactory>();
+        anchors.Setup(f => f.GetCertificates()).Throws(new System.IO.FileNotFoundException("anchors.pem"));
+        var factory = CreateFactory(new TlsSettings { TrustedServerCertificateFactory = anchors.Object });
+
+#if NET5_0_OR_GREATER
+        Assert.Throws<System.IO.FileNotFoundException>(() => factory.CreateForKv());
+#else
+        Assert.NotNull(factory.CreateForKv());
+        anchors.Verify(f => f.GetCertificates(), Times.Never);
+#endif
+    }
+
     private static CertificateValidationCallbackFactory CreateFactory(TlsSettings tlsSettings)
     {
         var clusterOptions = new ClusterOptions { TlsSettings = tlsSettings };

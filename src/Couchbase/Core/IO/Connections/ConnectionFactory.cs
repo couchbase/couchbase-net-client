@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Authentication;
+using Couchbase.Core.IO.Authentication.Authenticators;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -126,7 +127,7 @@ namespace Couchbase.Core.IO.Connections
                     ? endPoint.Address.ToString()
                     : hostEndpoint.Host;
 
-                sslStream = CreateKvSslStream(new NetworkStream(socket, true), _callbackFactory);
+                sslStream = CreateKvSslStream(new NetworkStream(socket, true), _callbackFactory, authenticator);
 
                 // Closing the socket ends a pending handshake on every target. Some authenticators ignore the token.
                 var closeOnCancel = token.Register(static s => ((Socket)s!).Dispose(), socket);
@@ -296,12 +297,17 @@ namespace Couchbase.Core.IO.Connections
         /// AuthenticateAsClientAsync overloads take no callback, so there it must be given to the constructor,
         /// or TlsSettings.KvCertificateValidationCallback and KvIgnoreRemoteCertificateNameMismatch are not used.
         /// </summary>
-        internal static SslStream CreateKvSslStream(Stream innerStream, ICertificateValidationCallbackFactory callbackFactory)
+        internal static SslStream CreateKvSslStream(Stream innerStream, ICertificateValidationCallbackFactory callbackFactory,
+            IAuthenticator authenticator)
         {
 #if NETCOREAPP3_1_OR_GREATER
             return new SslStream(innerStream, false);
 #else
-            return new SslStream(innerStream, false, callbackFactory.CreateForKv());
+            // Only the SDK's authenticators are known to use the overload without a callback. A custom authenticator
+            // may give its own callback in SslClientAuthenticationOptions, and SslStream refuses two callbacks.
+            return authenticator is BaseAuthenticator
+                ? new SslStream(innerStream, false, callbackFactory.CreateForKv())
+                : new SslStream(innerStream, false);
 #endif
         }
     }

@@ -341,6 +341,39 @@ namespace Couchbase.UnitTests.Core.IO.Connections
             Assert.Equal(0, _clock.LiveTimers);
         }
 
+        // NCBC-4338 (CBSE-23828). TlsSettings.KvCertificateValidationCallback decides the KV handshake on every target.
+        // On the netstandard builds (net48 here) the handshake overload takes no callback, so before the fix the
+        // callback was never called and the OS rejected this self-signed certificate.
+        [Fact]
+        public async Task TlsHandshake_UsesTheConfiguredKvCertificateCallback()
+        {
+            UseTls(authenticatorIgnoresToken: false);
+            var invoked = false;
+            _options.TlsSettings.KvCertificateValidationCallback = (_, _, _, _) =>
+            {
+                invoked = true;
+                return true;
+            };
+            using var certificate = Couchbase.UnitTests.Core.IO.Authentication.X509.Helpers.TlsTestPki
+                .CreateServerLeaf("localhost", "localhost");
+            var factory = new ConnectionFactory(_options, new LoopbackEndPoints(), _logger, _sslLogger,
+                new Redactor(RedactionLevel.None),
+                new CertificateValidationCallbackFactory(_options,
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<CertificateValidationCallbackFactory>.Instance,
+                    new Redactor(RedactionLevel.None)),
+                _clock, _instanceId);
+
+            var connect = factory.CreateAndConnectAsync(EndPoint, null);
+            using var accepted = await _listener.AcceptSocketAsync().WaitAsync(Deadline);
+            using var server = new SslStream(new NetworkStream(accepted, ownsSocket: false));
+            await server.AuthenticateAsServerAsync(certificate, false, _options.TlsSettings.EnabledSslProtocols, false)
+                .WaitAsync(Deadline);
+            using var connection = await connect.WaitAsync(Deadline);
+
+            Assert.True(connection.IsSecure);
+            Assert.True(invoked, "The KV certificate validation callback was not called.");
+        }
+
 #if NET7_0_OR_GREATER
         // NCBC-4454. RFC 0087: the connected line has the TLS protocol version and the cipher suite that the
         // handshake negotiated.
