@@ -446,6 +446,63 @@ namespace Couchbase.UnitTests.Management.Query
             Assert.StartsWith("SELECT", call.Statement);
         }
 
+        // The list's own timeout ends when it returns the result, so the build must stop a stall in the rows.
+        [Theory]
+        [InlineData(StallAt.Query)]
+        [InlineData(StallAt.Rows)]
+        public async Task Build_Stalled_List_Ends_At_The_Timeout_Without_A_Build(StallAt stallAt)
+        {
+            var client = new StallingQueryClient(stallAt);
+            var time = new TimerSignallingTimeProvider();
+            var manager = Manager(client, time);
+
+            var build = manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().Timeout(TimeSpan.FromSeconds(3)));
+            await client.Stalled.WaitAsync(Backstop);
+            time.Advance(TimeSpan.FromSeconds(3));
+
+            var ex = await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => build.WaitAsync(Backstop));
+            Assert.Contains("before the deferred indexes could be built", ex.Message);
+            var statement = Assert.Single(client.Statements);
+            Assert.StartsWith("SELECT", statement);
+        }
+
+        // The query client reports the caller's cancellation as a timeout. The build reports it as a cancellation.
+        [Theory]
+        [InlineData(StallAt.Query)]
+        [InlineData(StallAt.Rows)]
+        public async Task Build_Cancelled_During_The_List_Throws_OperationCanceled(StallAt stallAt)
+        {
+            var client = new StallingQueryClient(stallAt);
+            var manager = Manager(client, new TimerSignallingTimeProvider());
+            using var cts = new CancellationTokenSource();
+
+            var build = manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().CancellationToken(cts.Token));
+            await client.Stalled.WaitAsync(Backstop);
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => build.WaitAsync(Backstop));
+            Assert.Single(client.Statements);
+        }
+
+        [Fact]
+        public async Task Build_Cancelled_During_The_Build_Throws_OperationCanceled()
+        {
+            var client = new StallingQueryClient(StallAt.Query, stallOnlyBuild: true);
+            var manager = Manager(client, new TimerSignallingTimeProvider());
+            using var cts = new CancellationTokenSource();
+
+            var build = manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().CancellationToken(cts.Token));
+            await client.Stalled.WaitAsync(Backstop);
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => build.WaitAsync(Backstop));
+            Assert.Equal(2, client.Statements.Count);
+            Assert.StartsWith("BUILD", client.Statements[1]);
+        }
+
         [Fact]
         public async Task Every_Statement_Disposes_Its_Result()
         {
@@ -593,17 +650,25 @@ namespace Couchbase.UnitTests.Management.Query
         }
 
         /// <summary>
-        /// A query client whose poll never ends by itself: it waits on the token in the query, as for a slow
+        /// A query client whose query never ends by itself: it waits on the token in the query, as for a slow
         /// server, or in the rows. A cancelled query ends as the real client reports it, with a timeout exception.
+        /// With <c>stallOnlyBuild</c>, a SELECT returns one deferred index and only the BUILD stalls.
         /// </summary>
         private sealed class StallingQueryClient : IQueryClient
         {
             private readonly StallAt _stallAt;
+            private readonly bool _stallOnlyBuild;
             private readonly TaskCompletionSource<bool> _stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            public StallingQueryClient(StallAt stallAt) => _stallAt = stallAt;
+            public StallingQueryClient(StallAt stallAt, bool stallOnlyBuild = false)
+            {
+                _stallAt = stallAt;
+                _stallOnlyBuild = stallOnlyBuild;
+            }
 
             public Task Stalled => _stalled.Task;
+
+            public List<string> Statements { get; } = new();
 
             public List<ITrackedResult> Results { get; } = new();
 
@@ -617,6 +682,12 @@ namespace Couchbase.UnitTests.Management.Query
 
             public async Task<IQueryResult<T>> QueryAsync<T>(string statement, QueryOptions options, IRequest? request = null)
             {
+                Statements.Add(statement);
+                if (_stallOnlyBuild && statement.StartsWith("SELECT", StringComparison.Ordinal))
+                {
+                    return new RowsResult<T>(new[] { Index("i1", "deferred") }.Cast<T>().ToList());
+                }
+
                 if (_stallAt == StallAt.Rows)
                 {
                     var result = new StalledRowsResult<T>(_stalled);

@@ -55,15 +55,32 @@ namespace Couchbase.Management.Query
                 bucketName);
             try
             {
-                // The timeout limits the whole operation: the list and the BUILD share it.
-                var deadline = new OperationDeadline(_timeProvider, options.TimeoutValue);
+                // The timeout limits the whole operation: the list and the BUILD share it. The deadline also stops
+                // a list whose rows stall, which the query's own timeout does not cover.
+                using var deadline = new OperationDeadline(_timeProvider, options.TimeoutValue, options.TokenValue);
 
                 // Without a scope and collection, the keyspace is the bucket, which is the default collection
                 // (RFC 0054). Listing the whole bucket would also return other collections' indexes.
-                var indexes = await GetAllIndexesAsync(bucketName,
-                    KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue, options.QueryContext,
-                        options.TokenValue, options.TimeoutValue)).ConfigureAwait(false);
+                IEnumerable<QueryIndex> indexes;
+                try
+                {
+                    indexes = await GetAllIndexesAsync(bucketName,
+                        KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue, options.QueryContext,
+                            deadline.Token, options.TimeoutValue)).ConfigureAwait(false);
+                }
+                catch (Exception e) when (OperationDeadline.IsInterruption(e))
+                {
+                    // No BUILD was sent, so a list that the deadline ends is an unambiguous timeout.
+                    deadline.ThrowIfCallerCancelled();
+                    if (deadline.Expired)
+                    {
+                        throw BuildTimeout(options.TimeoutValue, e);
+                    }
 
+                    throw;
+                }
+
+                // Nothing deferred: the list completed, so there is nothing left to do, even if the deadline has now passed.
                 var deferred = indexes.Where(i => i.State == "deferred").Select(i => i.Name).ToList();
                 if (deferred.Count > 0)
                 {
@@ -71,19 +88,27 @@ namespace Couchbase.Management.Query
                     var statement = QueryGenerator.CreateBuildDeferredIndexesStatement(bucketName, deferred, options);
                     if (deadline.Expired)
                     {
-                        throw new UnambiguousTimeoutException(
-                            $"The timeout of {options.TimeoutValue} ended before the deferred indexes could be built.");
+                        throw BuildTimeout(options.TimeoutValue, null);
                     }
 
                     var buildTimeout = deadline.Remaining;
-                    // Dispose the result: it owns the response stream and the HTTP client.
-                    using var result = await _queryClient.QueryAsync<dynamic>(statement,
-                        queryOptions =>
-                        {
-                            queryOptions.CancellationToken(options.TokenValue);
-                            queryOptions.Timeout(buildTimeout);
-                            if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
-                        }).ConfigureAwait(false);
+                    try
+                    {
+                        // Dispose the result: it owns the response stream and the HTTP client.
+                        using var result = await _queryClient.QueryAsync<dynamic>(statement,
+                            queryOptions =>
+                            {
+                                queryOptions.CancellationToken(deadline.Token);
+                                queryOptions.Timeout(buildTimeout);
+                                if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
+                            }).ConfigureAwait(false);
+                    }
+                    catch (Exception e) when (OperationDeadline.IsInterruption(e))
+                    {
+                        // The query client reports the caller's cancellation as a timeout.
+                        deadline.ThrowIfCallerCancelled();
+                        throw;
+                    }
                 }
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -91,8 +116,11 @@ namespace Couchbase.Management.Query
             catch (Exception exception)
             {
                 tracker.SetError(exception);
-                _logger.LogError(exception, "Error trying to build deferred query indexes on {bucketName}",
-                    _redactor.MetaData(bucketName));
+                if (exception is not OperationCanceledException)
+                {
+                    _logger.LogError(exception, "Error trying to build deferred query indexes on {bucketName}",
+                        _redactor.MetaData(bucketName));
+                }
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 
                 throw;
@@ -397,20 +425,14 @@ namespace Couchbase.Management.Query
                 // The timeout limits the whole watch, not each poll (RFC 0054). The deadline also stops a poll
                 // whose rows stall, which the query's own timeout does not cover. An infinite timeout has no deadline.
                 var timeout = options.TimeoutValue;
-                var deadline = new OperationDeadline(_timeProvider, timeout);
-                using var deadlineSource = _timeProvider.CreateCancellationTokenSource(timeout);
-                using var watchToken = CancellationTokenSource.CreateLinkedTokenSource(options.TokenValue, deadlineSource.Token);
+                using var deadline = new OperationDeadline(_timeProvider, timeout, options.TokenValue);
                 var delay = WatchIndexInitialDelay;
                 Dictionary<string, string>? notReady = null;
                 Exception? pollError = null;
 
-                // The query client reports any cancellation, the caller's too, as a timeout.
-                static bool Interrupted(Exception e) =>
-                    e is OperationCanceledException or AmbiguousTimeoutException or UnambiguousTimeoutException;
-
                 while (true)
                 {
-                    options.TokenValue.ThrowIfCancellationRequested();
+                    deadline.ThrowIfCallerCancelled();
                     if (deadline.Expired)
                     {
                         throw WatchTimeout(timeout, notReady, pollError);
@@ -423,15 +445,15 @@ namespace Couchbase.Management.Query
                     {
                         indexes = await GetAllIndexesAsync(bucketName,
                             KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue,
-                                options.QueryContext, watchToken.Token, pollTimeout)).ConfigureAwait(false);
+                                options.QueryContext, deadline.Token, pollTimeout)).ConfigureAwait(false);
                         pollError = null;
                     }
-                    catch (Exception e) when (Interrupted(e))
+                    catch (Exception e) when (OperationDeadline.IsInterruption(e))
                     {
                         // A poll that ends early is a cancellation if the caller cancelled, and a watch timeout if
                         // the deadline passed. Otherwise the poll timed out by itself: poll again after the wait.
-                        options.TokenValue.ThrowIfCancellationRequested();
-                        if (deadlineSource.IsCancellationRequested)
+                        deadline.ThrowIfCallerCancelled();
+                        if (deadline.Expired)
                         {
                             throw WatchTimeout(timeout, notReady, e);
                         }
@@ -458,11 +480,11 @@ namespace Couchbase.Management.Query
 
                     try
                     {
-                        await _timeProvider.Delay(deadline.Cap(delay), watchToken.Token).ConfigureAwait(false);
+                        await _timeProvider.Delay(deadline.Cap(delay), deadline.Token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException e)
                     {
-                        options.TokenValue.ThrowIfCancellationRequested();
+                        deadline.ThrowIfCallerCancelled();
                         throw WatchTimeout(timeout, notReady, pollError ?? e);
                     }
 
@@ -528,6 +550,14 @@ namespace Couchbase.Management.Query
                 : new UnambiguousTimeoutException(message, inner);
         }
 
+        private static UnambiguousTimeoutException BuildTimeout(TimeSpan timeout, Exception? inner)
+        {
+            var message = $"The timeout of {timeout} ended before the deferred indexes could be built.";
+            return inner == null
+                ? new UnambiguousTimeoutException(message)
+                : new UnambiguousTimeoutException(message, inner);
+        }
+
         /// <summary>
         /// Options to list the indexes of one keyspace. Without a scope and collection the keyspace is the
         /// bucket, which is the default collection.
@@ -556,27 +586,39 @@ namespace Couchbase.Management.Query
         }
 
         /// <summary>
-        /// The end of an operation's timeout. <see cref="Timeout.InfiniteTimeSpan"/> means no deadline.
+        /// The end of an operation's timeout, and a token that ends when the deadline passes or the caller
+        /// cancels. Pass the token to each query and to the read of its rows: the query's own timeout ends when
+        /// the result is returned, so only this token stops a stall in the rows.
+        /// <see cref="Timeout.InfiniteTimeSpan"/> means no deadline.
         /// </summary>
-        private readonly struct OperationDeadline
+        private sealed class OperationDeadline : IDisposable
         {
             private readonly TimeProvider _timeProvider;
             private readonly long _started;
             private readonly TimeSpan _timeout;
+            private readonly CancellationToken _callerToken;
+            private readonly CancellationTokenSource _deadlineSource;
+            private readonly CancellationTokenSource _linkedSource;
 
-            public OperationDeadline(TimeProvider timeProvider, TimeSpan timeout)
+            public OperationDeadline(TimeProvider timeProvider, TimeSpan timeout, CancellationToken callerToken)
             {
                 _timeProvider = timeProvider;
                 _started = timeProvider.GetTimestamp();
                 _timeout = timeout;
+                _callerToken = callerToken;
+                _deadlineSource = timeProvider.CreateCancellationTokenSource(timeout);
+                _linkedSource = CancellationTokenSource.CreateLinkedTokenSource(callerToken, _deadlineSource.Token);
             }
+
+            /// <summary>Ends when the deadline passes or the caller cancels.</summary>
+            public CancellationToken Token => _linkedSource.Token;
 
             public bool IsInfinite => _timeout == Timeout.InfiniteTimeSpan;
 
             /// <summary>The time left, or <see cref="Timeout.InfiniteTimeSpan"/> without a deadline.</summary>
             public TimeSpan Remaining => IsInfinite ? Timeout.InfiniteTimeSpan : _timeout - _timeProvider.GetElapsedTime(_started);
 
-            public bool Expired => !IsInfinite && Remaining <= TimeSpan.Zero;
+            public bool Expired => !IsInfinite && (_deadlineSource.IsCancellationRequested || Remaining <= TimeSpan.Zero);
 
             /// <summary>The delay, cut so that it ends no later than the deadline.</summary>
             public TimeSpan Cap(TimeSpan delay)
@@ -588,6 +630,21 @@ namespace Couchbase.Management.Query
 
                 var remaining = Remaining;
                 return remaining < delay ? remaining : delay;
+            }
+
+            public void ThrowIfCallerCancelled() => _callerToken.ThrowIfCancellationRequested();
+
+            /// <summary>
+            /// Whether the exception can be a query that a token ended. The query client reports any
+            /// cancellation, the caller's too, as a timeout.
+            /// </summary>
+            public static bool IsInterruption(Exception e) =>
+                e is OperationCanceledException or AmbiguousTimeoutException or UnambiguousTimeoutException;
+
+            public void Dispose()
+            {
+                _linkedSource.Dispose();
+                _deadlineSource.Dispose();
             }
         }
 
