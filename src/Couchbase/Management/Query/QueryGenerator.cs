@@ -18,13 +18,14 @@ namespace Couchbase.Management.Query
             return $"CREATE INDEX {indexName.EscapeIfRequired()} ON {bucketName.EscapeIfRequired()}.{options.ScopeNameValue.EscapeIfRequired()}.{options.CollectionNameValue.EscapeIfRequired()}({string.Join(",", indexKeys)}) USING GSI WITH {{\"defer_build\":{options.DeferredValue}}};";
         }
 
-        public static string CreateDeferredIndexStatement(string bucketName, string indexName, BuildDeferredQueryIndexOptions options)
+        public static string CreateBuildDeferredIndexesStatement(string bucketName, IEnumerable<string> indexNames, BuildDeferredQueryIndexOptions options)
         {
+            var names = string.Join(",", indexNames.Select(x => x.EscapeIfRequired()));
             if(options.ScopeNameValue == null)
             {
-                return $"BUILD INDEX ON {bucketName.EscapeIfRequired()}({indexName.EscapeIfRequired()}) USING GSI;";
+                return $"BUILD INDEX ON {bucketName.EscapeIfRequired()}({names}) USING GSI;";
             }
-            return $"BUILD INDEX ON {bucketName.EscapeIfRequired()}.{options.ScopeNameValue.EscapeIfRequired()}.{options.CollectionNameValue.EscapeIfRequired()}({indexName.EscapeIfRequired()}) USING GSI;";
+            return $"BUILD INDEX ON {bucketName.EscapeIfRequired()}.{options.ScopeNameValue.EscapeIfRequired()}.{options.CollectionNameValue.EscapeIfRequired()}({names}) USING GSI;";
         }
 
         public static string CreatePrimaryIndexStatement(string bucketName, CreatePrimaryQueryIndexOptions options = null)
@@ -64,19 +65,21 @@ namespace Couchbase.Management.Query
 
         public static string CreateGetAllIndexesStatement(GetAllQueryIndexOptions options)
         {
-            if (options.CollectionNameValue != null && options.CollectionNameValue == "_default")
+            if (options.CollectionNameValue != null && options.CollectionNameValue == Default)
             {
                 return DefaultCollectionAllIndexesStatement;
             }
 
-            if (options.CollectionNameValue != null && options.CollectionNameValue != "_default")
+            if (options.CollectionNameValue != null && options.CollectionNameValue != Default)
             {
                 return NonDefaultCollectionAllIndexesStatement;
             }
 
-            if (options.ScopeNameValue != null && options.ScopeNameValue == "_default")
+            if (options.ScopeNameValue != null)
             {
-                return BucketLevelAllIndexesStatement;
+                return options.ScopeNameValue == Default
+                    ? DefaultScopeAllIndexesStatement
+                    : ScopeLevelAllIndexesStatement;
             }
 
             return BucketLevelAllIndexesStatement;
@@ -89,6 +92,13 @@ namespace Couchbase.Management.Query
         //If the collection is not the default collection
         private const string NonDefaultCollectionAllIndexesStatement =
             "SELECT idx.* FROM system:indexes AS idx WHERE (bucket_id=$bucketName AND scope_id=$scopeName AND keyspace_id=$collectionName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC";
+
+        //All indexes in a scope. Indexes created before collections have no bucket_id and belong to the _default scope.
+        private const string DefaultScopeAllIndexesStatement =
+            "SELECT idx.* FROM system:indexes AS idx WHERE ((bucket_id=$bucketName AND scope_id=$scopeName) OR (bucket_id IS MISSING and keyspace_id=$bucketName)) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC";
+
+        private const string ScopeLevelAllIndexesStatement =
+            "SELECT idx.* FROM system:indexes AS idx WHERE (bucket_id=$bucketName AND scope_id=$scopeName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC";
 
         //All indexes for all scopes and collections in a bucket
         private const string BucketLevelAllIndexesStatement =

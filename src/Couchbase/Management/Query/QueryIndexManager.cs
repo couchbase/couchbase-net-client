@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Logging;
@@ -16,19 +17,25 @@ namespace Couchbase.Management.Query
 {
     internal class QueryIndexManager : IQueryIndexManager
     {
-        private static readonly TimeSpan WatchIndexSleepDuration = TimeSpan.FromMilliseconds(50);
+        // The watch polls with an exponential backoff from 50 ms to 1 s, like the Java SDK.
+        private static readonly TimeSpan WatchIndexInitialDelay = TimeSpan.FromMilliseconds(50);
+        private static readonly TimeSpan WatchIndexMaxDelay = TimeSpan.FromSeconds(1);
+        private const string DefaultScopeOrCollection = "_default";
 
         private readonly IQueryClient _queryClient;
         private readonly ILogger<QueryIndexManager> _logger;
         private readonly Redactor _redactor;
         private readonly IRequestTracer _tracer;
+        private readonly TimeProvider _timeProvider;
 
-        public QueryIndexManager(IQueryClient queryClient, ILogger<QueryIndexManager> logger, Redactor redactor, IRequestTracer? tracer = null)
+        public QueryIndexManager(IQueryClient queryClient, ILogger<QueryIndexManager> logger, Redactor redactor,
+            IRequestTracer? tracer = null, TimeProvider? timeProvider = null)
         {
             _queryClient = queryClient ?? throw new ArgumentNullException(nameof(queryClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _tracer = tracer ?? NoopRequestTracer.Instance;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         public async Task BuildDeferredIndexesAsync(string bucketName, BuildDeferredQueryIndexOptions? options = null)
@@ -40,6 +47,7 @@ namespace Couchbase.Management.Query
                 _redactor.MetaData(bucketName));
 
             Validate(bucketName, options.ScopeNameValue!, options.CollectionNameValue!);
+            ValidateTimeout(options.TimeoutValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Query.BuildDeferredQueryIndex,
@@ -47,36 +55,72 @@ namespace Couchbase.Management.Query
                 bucketName);
             try
             {
-                var indexes = await this.GetAllIndexesAsync(bucketName,
-                    queryOptions =>
-                    {
-                        queryOptions.CancellationToken(options.TokenValue);
-                        queryOptions.Timeout(options.TimeoutValue);
-                        if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
-                    }).ConfigureAwait(false);
+                // The timeout limits the whole operation: the list and the BUILD share it. The deadline also stops
+                // a list whose rows stall, which the query's own timeout does not cover.
+                using var deadline = new OperationDeadline(_timeProvider, options.TimeoutValue, options.TokenValue);
 
-                var tasks = new List<Task>();
-                foreach (var index in indexes.Where(i => i.State == "pending" || i.State == "deferred"))
+                // Without a scope and collection, the keyspace is the bucket, which is the default collection
+                // (RFC 0054). Listing the whole bucket would also return other collections' indexes.
+                IEnumerable<QueryIndex> indexes;
+                try
                 {
-                    var statement = QueryGenerator.CreateDeferredIndexStatement(bucketName, index.Name, options);
-                    tasks.Add(_queryClient.QueryAsync<dynamic>(statement,
-                        queryOptions =>
-                        {
-                            queryOptions.CancellationToken(options.TokenValue);
-                            queryOptions.Timeout(options.TimeoutValue);
-                            if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
-                        }));
+                    indexes = await GetAllIndexesAsync(bucketName,
+                        KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue, options.QueryContext,
+                            deadline.Token, options.TimeoutValue)).ConfigureAwait(false);
+                }
+                catch (Exception e) when (OperationDeadline.IsInterruption(e))
+                {
+                    // No BUILD was sent, so a list that the deadline ends is an unambiguous timeout.
+                    deadline.ThrowIfCallerCancelled();
+                    if (deadline.Expired)
+                    {
+                        throw BuildTimeout(options.TimeoutValue, e);
+                    }
+
+                    throw;
                 }
 
-                await Task.WhenAll(tasks).ConfigureAwait(false);
+                // Nothing deferred: the list completed, so there is nothing left to do, even if the deadline has now passed.
+                var deferred = indexes.Where(i => i.State == "deferred").Select(i => i.Name).ToList();
+                if (deferred.Count > 0)
+                {
+                    // One statement for all of them: concurrent BUILDs on one keyspace can fail on the server.
+                    var statement = QueryGenerator.CreateBuildDeferredIndexesStatement(bucketName, deferred, options);
+                    if (deadline.Expired)
+                    {
+                        throw BuildTimeout(options.TimeoutValue, null);
+                    }
+
+                    var buildTimeout = deadline.Remaining;
+                    try
+                    {
+                        // Dispose the result: it owns the response stream and the HTTP client.
+                        using var result = await _queryClient.QueryAsync<dynamic>(statement,
+                            queryOptions =>
+                            {
+                                queryOptions.CancellationToken(deadline.Token);
+                                queryOptions.Timeout(buildTimeout);
+                                if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
+                            }).ConfigureAwait(false);
+                    }
+                    catch (Exception e) when (OperationDeadline.IsInterruption(e))
+                    {
+                        // The query client reports the caller's cancellation as a timeout.
+                        deadline.ThrowIfCallerCancelled();
+                        throw;
+                    }
+                }
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
             catch (Exception exception)
             {
                 tracker.SetError(exception);
-                _logger.LogError(exception, "Error trying to build deferred query indexes on {bucketName}",
-                    _redactor.MetaData(bucketName));
+                if (exception is not OperationCanceledException)
+                {
+                    _logger.LogError(exception, "Error trying to build deferred query indexes on {bucketName}",
+                        _redactor.MetaData(bucketName));
+                }
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 
                 throw;
@@ -115,7 +159,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreateIndexStatement(bucketName, indexName, enumerable, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -168,7 +213,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreatePrimaryIndexStatement(bucketName, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -225,7 +271,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreateDropIndexStatement(bucketName, indexName, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -235,19 +282,8 @@ namespace Couchbase.Management.Query
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
-            catch (IndexExistsException e)
+            catch (IndexNotFoundException) when (options.IgnoreIfNotExistsValue)
             {
-                tracker.SetError(e);
-                if (!options.IgnoreIfExistsValue)
-                {
-                    _logger.LogError(e, "Error trying to create primary query index on {bucketName}",
-                        _redactor.MetaData(bucketName));
-
-                    rootSpan.SetStatus(RequestSpanStatusCode.Error);
-
-                    throw;
-                }
-
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
             catch (Exception exception)
@@ -279,7 +315,8 @@ namespace Couchbase.Management.Query
             try
             {
                 var statement = QueryGenerator.CreateDropPrimaryIndexStatement(bucketName, options);
-                await _queryClient.QueryAsync<dynamic>(statement,
+                // Dispose the result: it owns the response stream and the HTTP client.
+                using var result = await _queryClient.QueryAsync<dynamic>(statement,
                     queryOptions =>
                     {
                         queryOptions.CancellationToken(options.TokenValue);
@@ -289,19 +326,8 @@ namespace Couchbase.Management.Query
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
-            catch (IndexExistsException e)
+            catch (IndexNotFoundException) when (options.IgnoreIfNotExistsValue)
             {
-                tracker.SetError(e);
-                if (!options.IgnoreIfExistsValue)
-                {
-                    _logger.LogError(e, "Error trying to create primary query index on {bucketName}",
-                        _redactor.MetaData(bucketName));
-
-                    rootSpan.SetStatus(RequestSpanStatusCode.Error);
-
-                    throw;
-                }
-
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
             catch (Exception exception)
@@ -347,11 +373,13 @@ namespace Couchbase.Management.Query
                 }
 
                 var statement = QueryGenerator.CreateGetAllIndexesStatement(options);
-                var result = await _queryClient.QueryAsync<QueryIndex>(statement, queryOptions)
+                // Dispose the result: it owns the response stream and the HTTP client, also when a token ends the read.
+                using var result = await _queryClient.QueryAsync<QueryIndex>(statement, queryOptions)
                     .ConfigureAwait(false);
 
                 var indexes = new List<QueryIndex>();
-                await foreach (var row in result.ConfigureAwait(false))
+                // The query's own timeout ends when the result is returned, so the token must also stop the read.
+                await foreach (var row in result.WithCancellation(options.TokenValue).ConfigureAwait(false))
                 {
                     indexes.Add(row);
                 }
@@ -374,13 +402,19 @@ namespace Couchbase.Management.Query
         public async Task WatchIndexesAsync(string bucketName, IEnumerable<string> indexNames, WatchQueryIndexOptions? options = null)
         {
             options ??= WatchQueryIndexOptions.Default;
+            if (indexNames == null)
+            {
+                throw new ArgumentNullException(nameof(indexNames));
+            }
 
             using var rootSpan = RootSpan(OuterRequestSpans.ManagerSpan.Query.WatchQueryIndex, options.RequestSpanValue);
-            var indexesToWatch = string.Join(", ", indexNames.ToList());
+            var names = new HashSet<string>(indexNames);
+            var indexesToWatch = string.Join(", ", names);
             _logger.LogInformation("Attempting to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
                 _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
 
             Validate(bucketName, options.ScopeNameValue!, options.CollectionNameValue!);
+            ValidateTimeout(options.TimeoutValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Query.WatchQueryIndex,
@@ -388,55 +422,229 @@ namespace Couchbase.Management.Query
                 bucketName);
             try
             {
-                while (!options.TokenValue.IsCancellationRequested)
+                // The timeout limits the whole watch, not each poll (RFC 0054). The deadline also stops a poll
+                // whose rows stall, which the query's own timeout does not cover. An infinite timeout has no deadline.
+                var timeout = options.TimeoutValue;
+                using var deadline = new OperationDeadline(_timeProvider, timeout, options.TokenValue);
+                var delay = WatchIndexInitialDelay;
+                Dictionary<string, string>? notReady = null;
+                Exception? pollError = null;
+
+                while (true)
                 {
-                    var indexes = await this.GetAllIndexesAsync(bucketName,
-                        queryOptions =>
+                    deadline.ThrowIfCallerCancelled();
+                    if (deadline.Expired)
+                    {
+                        throw WatchTimeout(timeout, notReady, pollError);
+                    }
+
+                    // Without a deadline, a poll gets the default management timeout, as the server needs a finite one.
+                    var pollTimeout = deadline.IsInfinite ? ClusterOptions.Default.ManagementTimeout : deadline.Remaining;
+                    IEnumerable<QueryIndex>? indexes = null;
+                    try
+                    {
+                        indexes = await GetAllIndexesAsync(bucketName,
+                            KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue,
+                                options.QueryContext, deadline.Token, pollTimeout)).ConfigureAwait(false);
+                        pollError = null;
+                    }
+                    catch (Exception e) when (OperationDeadline.IsInterruption(e))
+                    {
+                        // A poll that ends early is a cancellation if the caller cancelled, and a watch timeout if
+                        // the deadline passed. Otherwise the poll timed out by itself: poll again after the wait.
+                        deadline.ThrowIfCallerCancelled();
+                        if (deadline.Expired)
                         {
-                            queryOptions.CancellationToken(options.TokenValue);
-                            queryOptions.Timeout(options.TimeoutValue);
-                            if (options.QueryContext != null) queryOptions.QueryContext = options.QueryContext;
-                        }).ConfigureAwait(false);
+                            throw WatchTimeout(timeout, notReady, e);
+                        }
 
-                    if (!indexes.Any())
-                    {
-                        var ex = new IndexNotFoundException("Could not retrieve any of the given indexes.");
-                        rootSpan.SetStatus(RequestSpanStatusCode.Error);
-
-                        throw ex;
+                        pollError = e;
                     }
 
-                    var pendingIndexes = indexes.Where(index => index.State != "online")
-                        .Select(index => index.Name)
-                        .Intersect(indexNames);
-                    if (!pendingIndexes.Any())
+                    if (indexes != null)
                     {
-                        break;
+                        notReady = IndexesNotReady(indexes, names, options.WatchPrimaryValue);
+                        if (notReady.Count == 0)
+                        {
+                            break;
+                        }
+
+                        _logger.LogInformation("Still waiting for indexes to complete building ({indexesToWatch})",
+                            _redactor.MetaData(indexesToWatch));
                     }
 
-                    _logger.LogInformation("Still waiting for indexes to complete building ({indexesToWatch})",
-                        _redactor.MetaData(indexesToWatch));
-                    await Task.Delay(WatchIndexSleepDuration).ConfigureAwait(false);
+                    if (deadline.Expired)
+                    {
+                        throw WatchTimeout(timeout, notReady, pollError);
+                    }
+
+                    try
+                    {
+                        await _timeProvider.Delay(deadline.Cap(delay), deadline.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException e)
+                    {
+                        deadline.ThrowIfCallerCancelled();
+                        throw WatchTimeout(timeout, notReady, pollError ?? e);
+                    }
+
+                    delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, WatchIndexMaxDelay.Ticks));
                 }
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
             }
-            catch (TaskCanceledException tas)
-            {
-                tracker.SetError(tas);
-                // application cancelled watch task
-                rootSpan.SetStatus(RequestSpanStatusCode.Error);
-            }
             catch (Exception exception)
             {
                 tracker.SetError(exception);
-                _logger.LogError(exception,
-                    "Error trying to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
-                    _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
+                if (exception is not OperationCanceledException)
+                {
+                    _logger.LogError(exception,
+                        "Error trying to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
+                        _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
+                }
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Returns the name and state of each watched index that is not online. Throws
+        /// <see cref="IndexNotFoundException"/> if a watched index, or the primary index when
+        /// <paramref name="watchPrimary"/> is set, does not exist.
+        /// </summary>
+        private Dictionary<string, string> IndexesNotReady(IEnumerable<QueryIndex> indexes, ISet<string> names, bool watchPrimary)
+        {
+            var matching = indexes.Where(i => names.Contains(i.Name) || (watchPrimary && i.IsPrimary)).ToList();
+
+            if (watchPrimary && !matching.Any(i => i.IsPrimary))
+            {
+                throw new IndexNotFoundException($"Index not found: {_redactor.MetaData("#primary")}");
+            }
+
+            var missing = names.Except(matching.Select(i => i.Name)).ToList();
+            if (missing.Count > 0)
+            {
+                throw new IndexNotFoundException($"Index not found: {_redactor.MetaData(string.Join(", ", missing))}");
+            }
+
+            var notReady = new Dictionary<string, string>();
+            foreach (var index in matching.Where(i => i.State != "online"))
+            {
+                notReady[index.Name] = index.State;
+            }
+            return notReady;
+        }
+
+        private UnambiguousTimeoutException WatchTimeout(TimeSpan timeout, Dictionary<string, string>? notReady, Exception? inner)
+        {
+            var message = $"A requested index is still not ready after {timeout}.";
+            if (notReady != null)
+            {
+                var states = string.Join(", ", notReady.Select(kv => $"{kv.Key} -> {kv.Value}"));
+                message += $" Unready index name -> state: {_redactor.MetaData(states)}";
+            }
+            return inner == null
+                ? new UnambiguousTimeoutException(message)
+                : new UnambiguousTimeoutException(message, inner);
+        }
+
+        private static UnambiguousTimeoutException BuildTimeout(TimeSpan timeout, Exception? inner)
+        {
+            var message = $"The timeout of {timeout} ended before the deferred indexes could be built.";
+            return inner == null
+                ? new UnambiguousTimeoutException(message)
+                : new UnambiguousTimeoutException(message, inner);
+        }
+
+        /// <summary>
+        /// Options to list the indexes of one keyspace. Without a scope and collection the keyspace is the
+        /// bucket, which is the default collection.
+        /// </summary>
+        private static GetAllQueryIndexOptions KeyspaceIndexesOptions(string? scopeName, string? collectionName,
+            string? queryContext, CancellationToken token, TimeSpan timeout)
+        {
+            var options = new GetAllQueryIndexOptions
+            {
+                ScopeNameValue = scopeName ?? DefaultScopeOrCollection,
+                CollectionNameValue = collectionName ?? DefaultScopeOrCollection,
+                QueryContext = queryContext
+            };
+            options.CancellationToken(token);
+            options.Timeout(timeout);
+            return options;
+        }
+
+        private static void ValidateTimeout(TimeSpan timeout)
+        {
+            if (timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+            {
+                ThrowHelper.ThrowInvalidArgumentException(
+                    $"The timeout must not be negative, except Timeout.InfiniteTimeSpan. It was {timeout}.");
+            }
+        }
+
+        /// <summary>
+        /// The end of an operation's timeout, and a token that ends when the deadline passes or the caller
+        /// cancels. Pass the token to each query and to the read of its rows: the query's own timeout ends when
+        /// the result is returned, so only this token stops a stall in the rows.
+        /// <see cref="Timeout.InfiniteTimeSpan"/> means no deadline.
+        /// </summary>
+        private sealed class OperationDeadline : IDisposable
+        {
+            private readonly TimeProvider _timeProvider;
+            private readonly long _started;
+            private readonly TimeSpan _timeout;
+            private readonly CancellationToken _callerToken;
+            private readonly CancellationTokenSource _deadlineSource;
+            private readonly CancellationTokenSource _linkedSource;
+
+            public OperationDeadline(TimeProvider timeProvider, TimeSpan timeout, CancellationToken callerToken)
+            {
+                _timeProvider = timeProvider;
+                _started = timeProvider.GetTimestamp();
+                _timeout = timeout;
+                _callerToken = callerToken;
+                _deadlineSource = timeProvider.CreateCancellationTokenSource(timeout);
+                _linkedSource = CancellationTokenSource.CreateLinkedTokenSource(callerToken, _deadlineSource.Token);
+            }
+
+            /// <summary>Ends when the deadline passes or the caller cancels.</summary>
+            public CancellationToken Token => _linkedSource.Token;
+
+            public bool IsInfinite => _timeout == Timeout.InfiniteTimeSpan;
+
+            /// <summary>The time left, or <see cref="Timeout.InfiniteTimeSpan"/> without a deadline.</summary>
+            public TimeSpan Remaining => IsInfinite ? Timeout.InfiniteTimeSpan : _timeout - _timeProvider.GetElapsedTime(_started);
+
+            public bool Expired => !IsInfinite && (_deadlineSource.IsCancellationRequested || Remaining <= TimeSpan.Zero);
+
+            /// <summary>The delay, cut so that it ends no later than the deadline.</summary>
+            public TimeSpan Cap(TimeSpan delay)
+            {
+                if (IsInfinite)
+                {
+                    return delay;
+                }
+
+                var remaining = Remaining;
+                return remaining < delay ? remaining : delay;
+            }
+
+            public void ThrowIfCallerCancelled() => _callerToken.ThrowIfCancellationRequested();
+
+            /// <summary>
+            /// Whether the exception can be a query that a token ended. The query client reports any
+            /// cancellation, the caller's too, as a timeout.
+            /// </summary>
+            public static bool IsInterruption(Exception e) =>
+                e is OperationCanceledException or AmbiguousTimeoutException or UnambiguousTimeoutException;
+
+            public void Dispose()
+            {
+                _linkedSource.Dispose();
+                _deadlineSource.Dispose();
             }
         }
 

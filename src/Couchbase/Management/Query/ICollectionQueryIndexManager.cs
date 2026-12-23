@@ -48,12 +48,15 @@ public interface ICollectionQueryIndexManager
     Task DropPrimaryIndexAsync(DropPrimaryQueryIndexOptions options);
 
     /// <summary>
-    /// An internal collection reference for the query_context.
+    /// Polls the indexes of this collection until they are all online.
     /// </summary>
     /// <param name="indexNames">The names of the indexes to watch.</param>
-    /// <param name="duration">The time allowed for the operation to be terminated.</param>
+    /// <param name="duration">The time allowed for the whole watch. It replaces any timeout set in the options.</param>
     /// <param name="options">Any optional parameters.</param>
     /// <returns>A <see cref="Task"/> for awaiting.</returns>
+    /// <exception cref="Couchbase.Core.Exceptions.IndexNotFoundException">An index, or the primary index when watched, does not exist.</exception>
+    /// <exception cref="Couchbase.Core.Exceptions.UnambiguousTimeoutException">An index is not online when the duration ends.</exception>
+    /// <exception cref="System.OperationCanceledException">The cancellation token was cancelled.</exception>
     Task WatchIndexesAsync(IEnumerable<string> indexNames, TimeSpan duration, WatchQueryIndexOptions options);
 
     /// <summary>
