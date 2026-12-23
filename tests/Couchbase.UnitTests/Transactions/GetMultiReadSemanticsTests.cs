@@ -569,4 +569,163 @@ public class GetMultiReadSemanticsTests
                 It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()),
             Times.Never);
     }
+
+    // Copilot review of #341.
+
+    private static Mock<ILookupInResult> MissingAtrEntry()
+    {
+        var missing = new Mock<ILookupInResult>();
+        missing.Setup(r => r.Exists(0)).Returns(false);
+        return missing;
+    }
+
+    [Fact]
+    public async Task GetMulti_OneDocument_MavRereadIsForwardCompatibilityChecked()
+    {
+        // T1's ATR entry is missing, so MAV reads X again. The version read again carries forward
+        // compatibility data that this client cannot meet: GetMulti must check it, as get() does.
+        var collection = BuildCollection();
+        collection.Setup(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
+            .ReturnsAsync(MissingAtrEntry().Object);
+        var ctx = BuildContext(collection);
+        var reread = T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1");
+        reread.TransactionXattrs!.ForwardCompatibility =
+            JsonDocument.Parse("""{"GM_G": [{"p": 99.0, "b": "f"}]}""").RootElement.Clone();
+        Mock.Get(ctx._docs).SetupSequence(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocX, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()))
+            .ReturnsAsync(T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1"))
+            .ReturnsAsync(reread);
+
+        await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.GetMulti(Specs(collection.Object, DocX)));
+    }
+
+    [Fact]
+    public async Task GetMulti_OneDocument_MavReread_KeepsTheReplicaRead()
+    {
+        // GetMulti from replicas, one document, T1's ATR entry missing: MAV reads X again. That read must
+        // also be a replica read, and without accessDeleted (GetMulti's lookup).
+        var collection = BuildCollection();
+        collection.Setup(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
+            .ReturnsAsync(MissingAtrEntry().Object);
+        var ctx = BuildContext(collection,
+            T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1"));
+
+        var result = await ctx.GetMultiReplicaFromPreferredServerGroup(
+            [new TransactionGetMultiReplicaFromPreferredServerGroupSpec(collection.Object, DocX, null)]);
+
+        Assert.Equal("pre-T1", result.ContentAs<Doc>(0)!.Name);
+        var docs = Mock.Get(ctx._docs);
+        docs.Verify(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocX, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), true),
+            Times.Exactly(2));
+        docs.Verify(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), It.IsAny<string>(), It.IsAny<bool>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMulti_ResetAndRetry_KeepsTheModeBound()
+    {
+        // X and Y are staged by two other transactions, so GetMulti resets and retries. The 100 ms bound
+        // of PrioritizeLatency, set after the first fetch, still applies to the second fetch.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var start = clock.GetUtcNow();
+        var collection = BuildCollection();
+        var ctx = BuildContext(collection, clock);
+        var deadlinesOfX = new List<DateTimeOffset>();
+        var docs = Mock.Get(ctx._docs);
+        docs.Setup(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocX, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()))
+            .Callback<ICouchbaseCollection, string, DateTimeOffset, ITypeTranscoder?, bool>(
+                (_, _, deadline, _, _) => deadlinesOfX.Add(deadline))
+            .ReturnsAsync(() => deadlinesOfX.Count == 1
+                ? T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1")
+                : Document(collection.Object, DocX, body: "x"));
+        var readsOfY = 0;
+        docs.Setup(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocY, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()))
+            .ReturnsAsync(() => ++readsOfY == 1
+                ? Document(collection.Object, DocY, body: "pre-T2", staged: "T2", txn: "txn-t2",
+                    attempt: "attempt-t2", opType: "replace")
+                : Document(collection.Object, DocY, body: "y"));
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY),
+            Mode(TransactionGetMultiMode.PrioritizeLatency));
+
+        Assert.Equal("x", result.ContentAs<Doc>(0)!.Name);
+        Assert.Equal(2, deadlinesOfX.Count);
+        Assert.True(deadlinesOfX[1] <= start + TimeSpan.FromMilliseconds(100),
+            $"The read after the reset had deadline {deadlinesOfX[1]:O}, past the 100 ms bound.");
+    }
+
+    [Fact]
+    public async Task GetMulti_AtrInAnotherBucket_TimeoutIsWorkedOutAfterOpeningTheBucket()
+    {
+        // T1's ATR is in another bucket. Opening that bucket takes the clock past the 100 ms bound, so the
+        // ATR entry must not be read, and GetMulti returns the documents it has.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var collection = BuildCollection();
+        var atrCollection = new Mock<ICouchbaseCollection>();
+        var otherScope = new Mock<IScope>();
+        otherScope.Setup(s => s.Collection("c")).Returns(atrCollection.Object);
+        var otherBucket = new Mock<IBucket>();
+        otherBucket.Setup(b => b.Scope("s")).Returns(otherScope.Object);
+        var cluster = new Mock<ICluster>();
+        cluster.Setup(c => c.BucketAsync("b2"))
+            .Callback(() => clock.Advance(TimeSpan.FromMilliseconds(150)))
+            .Returns(new ValueTask<IBucket>(otherBucket.Object));
+        Mock.Get(collection.Object.Scope.Bucket).Setup(b => b.Cluster).Returns(cluster.Object);
+        var x = T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1");
+        x.TransactionXattrs!.AtrRef = new AtrRef
+            { Id = "_txn:atr", BucketName = "b2", ScopeName = "s", CollectionName = "c" };
+        var ctx = BuildContext(collection, clock, x, Document(collection.Object, DocY, body: "y"));
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY),
+            Mode(TransactionGetMultiMode.PrioritizeLatency));
+
+        Assert.Equal("pre-T1", result.ContentAs<Doc>(0)!.Name);
+        atrCollection.Verify(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMulti_PrioritizeReadSkewDetection_FirstReadTimesOut_RetryGetsAFullTimeout()
+    {
+        // The first read of X times out after 3 s, past the first fetch's 2.5 s deadline. In
+        // PrioritizeReadSkewDetection mode the read is retried, and the retry must still get a timeout.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var collection = BuildCollection();
+        var ctx = BuildContext(collection, clock, Document(collection.Object, DocY, body: "y"));
+        var deadlinesOfX = new List<DateTimeOffset>();
+        Mock.Get(ctx._docs).Setup(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocX, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()))
+            .Returns<ICouchbaseCollection, string, DateTimeOffset, ITypeTranscoder?, bool>((_, _, deadline, _, _) =>
+            {
+                deadlinesOfX.Add(deadline);
+                if (deadlinesOfX.Count == 1)
+                {
+                    clock.Advance(TimeSpan.FromSeconds(3));
+                    throw new UnambiguousTimeoutException("read of X timed out");
+                }
+
+                return Task.FromResult(Document(collection.Object, DocX, body: "x"));
+            });
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY),
+            Mode(TransactionGetMultiMode.PrioritizeReadSkewDetection));
+
+        Assert.Equal("x", result.ContentAs<Doc>(0)!.Name);
+        Assert.Equal(2, deadlinesOfX.Count);
+        Assert.True(deadlinesOfX[1] > clock.GetUtcNow(), "The retry was given no time.");
+    }
 }

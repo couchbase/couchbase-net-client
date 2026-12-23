@@ -149,10 +149,12 @@ internal class GetMultiManager<TSpec, TResult>
                 case Signal.Continue:
                     return _result;
                 case Signal.ResetAndRetry:
-                    // Reset the operation state to its defaults, except the phase.
+                    // Reset the operation state to its defaults, except the phase. The deadline is kept,
+                    // as master and the Java SDK do: the mode's bound is set only after the first fetch,
+                    // so resetting the deadline would replace that bound with the 2.5 s default for the
+                    // rest of the operation (a gap in the get-multi spec, NCBC-4481).
                     if (_phase != Phase.FirstDocFetch)
                         _phase = Phase.SubsequentToFirstDocFetch;
-                    _deadline = _timeProvider.GetUtcNow() + _kvTimeout;
                     _result.ResetResults();
                     break;
                 case Signal.BoundsExceeded:
@@ -238,8 +240,12 @@ internal class GetMultiManager<TSpec, TResult>
             }
             LogDebug("Read skew resolution reading atr for {atrRef}", atrRef.Id);
 
+            var atrCollection =
+                await AtrRepository.GetAtrCollection(atrRef, _specs[0].Collection).CAF();
+
             // The ATR entry fetch has an operation timeout of the smaller of what is left of the
-            // deadline and the KV read timeout.
+            // deadline and the KV read timeout. Work it out after resolving the collection, which can
+            // wait for another bucket.
             var remaining = _deadline - _timeProvider.GetUtcNow();
             if (remaining <= TimeSpan.Zero)
             {
@@ -247,8 +253,6 @@ internal class GetMultiManager<TSpec, TResult>
             }
             var atrTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
 
-            var atrCollection =
-                await AtrRepository.GetAtrCollection(atrRef, _specs[0].Collection).CAF();
             var atr = await AtrRepository.FindEntryForTransaction(atrCollection!, atrRef.Id!, id.AttemptId,
                 atrTimeout, _logger).CAF();
             if (atr == null)
@@ -408,20 +412,24 @@ internal class GetMultiManager<TSpec, TResult>
     private async Task FetchDocument(ICouchbaseCollection collection, string id,
         ITypeTranscoder? transcoder, int specIndex)
     {
+        // The operation timeout is the smaller of what is left of the deadline and the KV read timeout.
+        // It is worked out once for this document, as the Java SDK does, and each try gets all of it. In
+        // PrioritizeReadSkewDetection mode a timeout is retried: if each try got only what was left of the
+        // deadline, a timeout in the first fetch would leave no time for any retry.
+        var remaining = _deadline - _timeProvider.GetUtcNow();
+        var operationTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
+
         await TaskRepeater.RepeatUntilSuccessOrThrow(async () =>
         {
             try
             {
                 CheckExpiry("getMultiIndividualDocument");
 
-                // The operation timeout is the smaller of what is left of the deadline and the KV
-                // read timeout. Work it out on each try, as a retry happens later.
-                var kvDeadline = _timeProvider.GetUtcNow() + _kvTimeout;
-                var deadline = _deadline < kvDeadline ? _deadline : kvDeadline;
-                if (deadline <= _timeProvider.GetUtcNow())
+                if (operationTimeout <= TimeSpan.Zero)
                 {
                     throw new UnambiguousTimeoutException("The GetMulti deadline has passed.");
                 }
+                var deadline = _timeProvider.GetUtcNow() + operationTimeout;
                 LogDebug(
                     "Fetching document {id}, allowReplica={allowReplica}",
                     _redactor.UserData(id), _allowReplica);

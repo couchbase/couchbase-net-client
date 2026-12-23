@@ -344,8 +344,18 @@ namespace Couchbase.Client.Transactions
             {
                 try
                 {
-                    return await GetWithMav(collection, id, transcoder, allowReplica: allowReplica,
-                        alreadyFetched: alreadyFetched).CAF();
+                    var result = await GetWithMav(collection, id, transcoder, allowReplica: allowReplica,
+                        alreadyFetched: alreadyFetched, getMultiLookup: true).CAF();
+
+                    // MAV logic can read the document again. GetMulti checked only the version it fetched, so
+                    // check the version returned, with the same two stages, in the same order.
+                    if (result?.TransactionXattrs?.ForwardCompatibility is { } fc)
+                    {
+                        await ForwardCompatibility.Check(this, ForwardCompatibility.GetMulti, fc).CAF();
+                        await ForwardCompatibility.Check(this, ForwardCompatibility.Gets, fc).CAF();
+                    }
+
+                    return result;
                 }
                 catch (DocumentUnretrievableException)
                 {
@@ -416,7 +426,7 @@ namespace Couchbase.Client.Transactions
 
         private async Task<TransactionGetResult?> GetWithMav(ICouchbaseCollection collection, string id,
             ITypeTranscoder? transcoder, string? resolveMissingAtrEntry = null, IRequestSpan? parentSpan = null,
-            bool allowReplica = false, DocumentLookupResult? alreadyFetched = null)
+            bool allowReplica = false, DocumentLookupResult? alreadyFetched = null, bool getMultiLookup = false)
         {
             using var traceSpan = TraceSpan(parent: parentSpan);
 
@@ -427,8 +437,14 @@ namespace Couchbase.Client.Transactions
                 // and the document’s body. Timeout is set as in Timeouts.
                 // GetMulti has already done this lookup when it passes alreadyFetched. A retry from the top
                 // (resolving a missing ATR entry) always reads the document again.
+                // GetMulti reads again with its own lookup, which never sends accessDeleted on a replica read.
                 var docLookupResult = alreadyFetched
-                    ?? await _docs.LookupDocumentAsync(collection, id, fullDocument: true, transcoder: transcoder, allowReplica: allowReplica).CAF();
+                    ?? (getMultiLookup
+                        ? await _docs.LookupDocumentAsync(collection, id,
+                            _timeProvider.GetUtcNow() + (_config.KeyValueTimeout ?? TimeSpan.FromSeconds(2.5)),
+                            transcoder, allowReplica).CAF()
+                        : await _docs.LookupDocumentAsync(collection, id, fullDocument: true, transcoder: transcoder,
+                            allowReplica: allowReplica).CAF());
                 Logger.LogDebug("{method} for {redactedId}, attemptId={attemptId}, postCas={postCas}",
                     nameof(GetWithMav), Redactor.UserData(id), AttemptId, docLookupResult.Cas);
                 if (docLookupResult == null)
@@ -489,7 +505,7 @@ namespace Couchbase.Client.Transactions
                     // Recursively call this section from the top, passing resolvingMissingATREntry set to the attemptId of the blocking transaction.
                     return await GetWithMav(collection, id, transcoder,
                         resolveMissingAtrEntry = blockingTxn.Id!.AttemptId,
-                        traceSpan.Item).ConfigureAwait(false);
+                        traceSpan.Item, allowReplica: allowReplica, getMultiLookup: getMultiLookup).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is FeatureNotAvailableException ||
                                            ex is DocumentUnretrievableException)
@@ -545,7 +561,8 @@ namespace Couchbase.Client.Transactions
                     throw;
                 }
 
-                return await GetWithMav(collection, id, transcoder, resolveMissingAtrEntry).CAF();
+                return await GetWithMav(collection, id, transcoder, resolveMissingAtrEntry,
+                    allowReplica: allowReplica, getMultiLookup: getMultiLookup).CAF();
             }
             catch (ActiveTransactionRecordEntryNotFoundException ex)
             {
@@ -555,7 +572,8 @@ namespace Couchbase.Client.Transactions
                     throw;
                 }
 
-                return await GetWithMav(collection, id, transcoder, resolveMissingAtrEntry).CAF();
+                return await GetWithMav(collection, id, transcoder, resolveMissingAtrEntry,
+                    allowReplica: allowReplica, getMultiLookup: getMultiLookup).CAF();
             }
             catch (SubDocException sdEx)
             {
