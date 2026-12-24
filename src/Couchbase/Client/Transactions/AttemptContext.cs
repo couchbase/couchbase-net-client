@@ -17,6 +17,7 @@ using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.Exceptions.Query;
 using Couchbase.Core.IO.Serializers;
+using Couchbase.Core.IO.Serializers.SystemTextJson;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
 using Couchbase.Query;
@@ -75,6 +76,14 @@ namespace Couchbase.Client.Transactions
         private readonly ICluster _cluster;
         private readonly ITypeSerializer _nonStreamingTypeSerializer;
         private readonly ITypeTranscoder _defaultUserTranscoder;
+
+        /// <summary>
+        /// Binds the rows of the internal transaction statements (BEGIN WORK, EXECUTE __get, ...).
+        /// These are protocol rows, so the user's naming policy must not apply to them.
+        /// </summary>
+        private static readonly ITypeSerializer ProtocolQuerySerializer =
+            new NonStreamingSerializerWrapper(Transactions.MetadataSerializer);
+
         private readonly IRequestTracer _requestTracer;
         private Uri? _lastDispatchedQueryNode = null;
         private bool _singleQueryTransactionMode = false;
@@ -348,7 +357,8 @@ namespace Couchbase.Client.Transactions
                     return null;
                 }
 
-                var getResult = TransactionGetResult.FromQueryGet(collection, id, firstResult, _defaultUserTranscoder);
+                var getResult = TransactionGetResult.FromQueryGet(collection, id, firstResult,
+                    options.Transcoder ?? _defaultUserTranscoder);
                 Logger.LogDebug("GetWithQuery found doc (id = {id}, cas = {cas})",
                     Redactor.UserData(id), getResult.Cas);
                 return getResult;
@@ -615,7 +625,7 @@ namespace Couchbase.Client.Transactions
                 CheckForBinaryContent(content, options.Transcoder);
                 var queryOptions = NonStreamingQuery().Parameter(doc.Collection.MakeKeyspace())
                     .Parameter(doc.Id)
-                    .Parameter(content)
+                    .Parameter(UserContentParameter(content, options.Transcoder))
                     .Parameter(new { });
                 using var queryResult = await QueryWrapper<QueryGetResult>(0, _queryContextScope, "EXECUTE __update",
                     options: queryOptions,
@@ -629,7 +639,8 @@ namespace Couchbase.Client.Transactions
                     throw new DocumentNotFoundException();
                 }
 
-                var getResult = TransactionGetResult.FromQueryGet(doc.Collection, doc.Id, firstResult, _defaultUserTranscoder);
+                var getResult = TransactionGetResult.FromQueryGet(doc.Collection, doc.Id, firstResult,
+                    options.Transcoder ?? _defaultUserTranscoder);
                 return getResult;
             }
             catch (TransactionOperationFailedException)
@@ -835,7 +846,7 @@ namespace Couchbase.Client.Transactions
                 CheckForBinaryContent(content, options.Transcoder);
                 var queryOptions = NonStreamingQuery().Parameter(collection.MakeKeyspace())
                     .Parameter(id)
-                    .Parameter(content)
+                    .Parameter(UserContentParameter(content, options.Transcoder))
                     .Parameter(new { });
                 using var queryResult = await QueryWrapper<QueryInsertResult>(0, _queryContextScope, "EXECUTE __insert",
                     options: queryOptions,
@@ -849,7 +860,8 @@ namespace Couchbase.Client.Transactions
                     throw new DocumentExistsException();
                 }
 
-                var getResult = TransactionGetResult.FromQueryInsert(collection, id, content, firstResult, _defaultUserTranscoder);
+                var getResult = TransactionGetResult.FromQueryInsert(collection, id, content, firstResult,
+                    options.Transcoder ?? _defaultUserTranscoder);
                 return getResult;
 
             }
@@ -2490,7 +2502,37 @@ namespace Couchbase.Client.Transactions
             }).CAF();
         }
 
-        private QueryOptions NonStreamingQuery() => new QueryOptions() { Serializer = _nonStreamingTypeSerializer };
+        /// <summary>
+        /// Options for the internal transaction statements. Rows are bound with the metadata
+        /// serializer; user content parameters must be wrapped with <see cref="UserContentParameter"/>.
+        /// </summary>
+        private QueryOptions NonStreamingQuery() => new QueryOptions() { Serializer = ProtocolQuerySerializer };
+
+        /// <summary>
+        /// Builds the statement parameter for user document content. With a per-operation
+        /// <paramref name="transcoder"/>, the content is encoded by that transcoder, as in KV mode.
+        /// Without one, it is serialized with the cluster serializer, never the protocol serializer.
+        /// </summary>
+        /// <exception cref="InvalidArgumentException">The transcoder did not produce JSON.</exception>
+        private object UserContentParameter(object content, ITypeTranscoder? transcoder)
+        {
+            if (transcoder is null)
+            {
+                return new TypeSerializerWrapper(_nonStreamingTypeSerializer, content);
+            }
+
+            var encoded = new TranscodedContentWrapper(content, transcoder).ContentAs<ReadOnlyMemory<byte>>();
+            try
+            {
+                using var document = JsonDocument.Parse(encoded);
+                return document.RootElement.Clone();
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidArgumentException(
+                    "Transactional queries need JSON content, but the transcoder did not produce JSON.", ex);
+            }
+        }
 
         private async Task<IQueryResult<T>> QueryWrapper<T>(
             long statementId,

@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.IO;
+using System.Text;
+using System.Text.Json;
 using System.Reflection.Emit;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Operations;
@@ -61,6 +63,24 @@ namespace Couchbase.Client.Transactions.Internal
             }
             IsBinary = Flags.DataFormat == DataFormat.Binary;
             _encodedContent = stream.ToArray();
+        }
+
+        private TranscodedContentWrapper(ReadOnlyMemory<byte> encodedContent, Flags flags, ITypeTranscoder transcoder)
+        {
+            Transcoder = transcoder;
+            Flags = flags;
+            IsBinary = false;
+            _encodedContent = encodedContent;
+        }
+
+        /// <summary>
+        /// Wraps JSON content that is already encoded (for example the <c>doc</c> field of a query
+        /// row), so that <paramref name="transcoder"/> decodes the raw bytes with JSON flags.
+        /// </summary>
+        internal static TranscodedContentWrapper FromEncodedJson(JsonElement content, ITypeTranscoder transcoder)
+        {
+            var json = content.ValueKind == JsonValueKind.Undefined ? "null" : content.GetRawText();
+            return new TranscodedContentWrapper(Encoding.UTF8.GetBytes(json), Flags.JsonCommonFlags, transcoder);
         }
 
         public T? ContentAs<T>()
