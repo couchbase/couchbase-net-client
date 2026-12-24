@@ -111,6 +111,7 @@ public class QueryModeTranscoderTests
         SetupQuery<object>(cluster, userSerializer, calls);
         SetupQuery<QueryBeginWorkResponse>(cluster, userSerializer, calls);
         SetupQuery<QueryGetResult>(cluster, userSerializer, calls);
+        SetupQuery<QueryInsertResult>(cluster, userSerializer, calls);
         return cluster;
     }
 
@@ -122,12 +123,17 @@ public class QueryModeTranscoderTests
                 var serializer = options?.Serializer ?? userSerializer;
                 // QueryClient sets the statement before it writes the request body.
                 options!.Statement(statement);
-                calls.Add(new QueryCall(statement, await RequestBody(options, serializer)));
+                var requestBody = await RequestBody(options, serializer);
+                calls.Add(new QueryCall(statement, requestBody));
 
                 var responseBody = statement switch
                 {
                     "BEGIN WORK" => """{"results":[{"txid":"attempt-1"}],"status":"success"}""",
-                    "EXECUTE __get" or "EXECUTE __update" => GetRowBody,
+                    "EXECUTE __get" => GetRowBody,
+                    // Like the server, __update returns the content it was sent.
+                    "EXECUTE __update" =>
+                        $$$"""{"results":[{"scas":"1234","doc":{{{SentContent(requestBody)}}},"txnMeta":{"a":1}}],"status":"success"}""",
+                    "EXECUTE __insert" => """{"results":[{"scas":"5678"}],"status":"success"}""",
                     _ => """{"results":[],"status":"success"}""",
                 };
 
@@ -136,6 +142,13 @@ public class QueryModeTranscoderTests
                 await ((BlockQueryResult<T>)result).InitializeAsync();
                 return result;
             });
+    }
+
+    /// <summary>The raw JSON of the content parameter (args[2]) of an __update or __insert.</summary>
+    private static string SentContent(string requestBody)
+    {
+        using var body = JsonDocument.Parse(requestBody);
+        return body.RootElement.GetProperty("args")[2].GetRawText();
     }
 
     private static async Task<string> RequestBody(QueryOptions options, ITypeSerializer serializer)
@@ -259,5 +272,39 @@ public class QueryModeTranscoderTests
         var result = await ctx.GetAsync(collection, "doc-1");
 
         Assert.Equal("John", result.ContentAs<PascalCaseDoc>()!.FirstName);
+    }
+
+    // The cluster serializer is STJ camelCase and the operation transcoder is STJ snake_case, so
+    // content that is encoded with one and decoded with the other loses FirstName.
+    private static ITypeSerializer StjCamelCase() => SystemTextJsonSerializer.Create(
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+    [Fact]
+    public async Task QueryModeReplace_EncodesContentWithPerOperationTranscoder()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var doc = await ctx.GetAsync(collection, "doc-1");
+        var result = await ctx.ReplaceAsync(doc, new PascalCaseDoc { FirstName = "Jane" },
+            TransactionReplaceOptionsBuilder.Create().Transcoder(new JsonTranscoder(StjSnakeCase())));
+
+        var update = Assert.Single(calls, c => c.Statement == "EXECUTE __update");
+        Assert.Equal("""{"first_name":"Jane"}""", SentContent(update.RequestBody));
+        Assert.Equal("Jane", result.ContentAs<PascalCaseDoc>()!.FirstName);
+    }
+
+    [Fact]
+    public async Task QueryModeInsert_EncodesContentWithPerOperationTranscoder()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var result = await ctx.InsertAsync(collection, "doc-2", new PascalCaseDoc { FirstName = "Jane" },
+            TransactionInsertOptionsBuilder.Create().Transcoder(new JsonTranscoder(StjSnakeCase())));
+
+        var insert = Assert.Single(calls, c => c.Statement == "EXECUTE __insert");
+        Assert.Equal("""{"first_name":"Jane"}""", SentContent(insert.RequestBody));
+        Assert.Equal("Jane", result.ContentAs<PascalCaseDoc>()!.FirstName);
     }
 }

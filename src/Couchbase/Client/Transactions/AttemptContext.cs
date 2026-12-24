@@ -625,7 +625,7 @@ namespace Couchbase.Client.Transactions
                 CheckForBinaryContent(content, options.Transcoder);
                 var queryOptions = NonStreamingQuery().Parameter(doc.Collection.MakeKeyspace())
                     .Parameter(doc.Id)
-                    .Parameter(UserContentParameter(content))
+                    .Parameter(UserContentParameter(content, options.Transcoder))
                     .Parameter(new { });
                 using var queryResult = await QueryWrapper<QueryGetResult>(0, _queryContextScope, "EXECUTE __update",
                     options: queryOptions,
@@ -846,7 +846,7 @@ namespace Couchbase.Client.Transactions
                 CheckForBinaryContent(content, options.Transcoder);
                 var queryOptions = NonStreamingQuery().Parameter(collection.MakeKeyspace())
                     .Parameter(id)
-                    .Parameter(UserContentParameter(content))
+                    .Parameter(UserContentParameter(content, options.Transcoder))
                     .Parameter(new { });
                 using var queryResult = await QueryWrapper<QueryInsertResult>(0, _queryContextScope, "EXECUTE __insert",
                     options: queryOptions,
@@ -860,7 +860,8 @@ namespace Couchbase.Client.Transactions
                     throw new DocumentExistsException();
                 }
 
-                var getResult = TransactionGetResult.FromQueryInsert(collection, id, content, firstResult, _defaultUserTranscoder);
+                var getResult = TransactionGetResult.FromQueryInsert(collection, id, content, firstResult,
+                    options.Transcoder ?? _defaultUserTranscoder);
                 return getResult;
 
             }
@@ -2508,10 +2509,30 @@ namespace Couchbase.Client.Transactions
         private QueryOptions NonStreamingQuery() => new QueryOptions() { Serializer = ProtocolQuerySerializer };
 
         /// <summary>
-        /// Serializes user document content with the user's serializer, not the protocol serializer.
+        /// Builds the statement parameter for user document content. With a per-operation
+        /// <paramref name="transcoder"/>, the content is encoded by that transcoder, as in KV mode.
+        /// Without one, it is serialized with the cluster serializer, never the protocol serializer.
         /// </summary>
-        private TypeSerializerWrapper UserContentParameter(object content) =>
-            new(_nonStreamingTypeSerializer, content);
+        /// <exception cref="InvalidArgumentException">The transcoder did not produce JSON.</exception>
+        private object UserContentParameter(object content, ITypeTranscoder? transcoder)
+        {
+            if (transcoder is null)
+            {
+                return new TypeSerializerWrapper(_nonStreamingTypeSerializer, content);
+            }
+
+            var encoded = new TranscodedContentWrapper(content, transcoder).ContentAs<ReadOnlyMemory<byte>>();
+            try
+            {
+                using var document = JsonDocument.Parse(encoded);
+                return document.RootElement.Clone();
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidArgumentException(
+                    "Transactional queries need JSON content, but the transcoder did not produce JSON.", ex);
+            }
+        }
 
         private async Task<IQueryResult<T>> QueryWrapper<T>(
             long statementId,
