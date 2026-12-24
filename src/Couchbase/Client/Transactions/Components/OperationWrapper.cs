@@ -23,15 +23,26 @@ internal class OperationWrapper
     // this starts life as false, and isn't true until we begin performing a transactional query
     private volatile bool _isQueryMode; // false is default value when initialized
 
-    // number of operations that are "in flight"
-    private int _operationsInFlight;  // 0 is default value when initialized
-
+    // Guards _operationsInFlight, _tasksCompleted and _tasksCanStart. An operation passes the
+    // start gate and is counted in one step under this lock (the spec's LockAndAddKVOp), so a
+    // query-mode switch, commit or rollback that closes the gate always sees it in flight.
     private readonly object _lock = new object();
     private readonly SemaphoreSlim _queryLock = new(1, 1); // acts like mutex
 
-    private volatile TaskCompletionSource<object?> _tasksCompleted = new();
+    // number of operations that are "in flight"
+    private int _operationsInFlight;  // 0 is default value when initialized
 
-    private volatile TaskCompletionSource<object?> _tasksCanStart = new();
+    // Completed while no operation is in flight.
+    private TaskCompletionSource<object?> _tasksCompleted = new();
+
+    // Completed while operations may start (the start gate is open).
+    private TaskCompletionSource<object?> _tasksCanStart = new();
+
+    /// <summary>
+    /// Test only: called after an operation has passed the start gate, before it does its work.
+    /// </summary>
+    internal Func<Task>? TestHookAfterStartGate { get; set; }
+
     private readonly ILogger _logger;
 
     public bool IsQueryMode => _isQueryMode;
@@ -50,14 +61,30 @@ internal class OperationWrapper
     }
     private async Task StartTaskAsync()
     {
-        // we may disallow tasks temporarily
-        _logger.LogDebug("Waiting for tasks to be able to start...");
-        await _tasksCanStart.Task.CAF();
-        _logger.LogDebug("Proceeding with tasks as we are able to start now.");
+        // Pass the start gate and count this operation in one step. If the gate is closed (a
+        // query-mode switch, commit or rollback is waiting), wait for it to open and try again.
+        while (true)
+        {
+            Task canStart;
+            lock (_lock)
+            {
+                canStart = _tasksCanStart.Task;
+                if (canStart.IsCompleted)
+                {
+                    var newCount = AddOperationLocked();
+                    _logger.LogDebug("{newCount} Operations in flight", newCount);
+                    break;
+                }
+            }
 
-        // now lets increment the in flight operation count
-        var newCount = Interlocked.Increment(ref _operationsInFlight);
-        _logger.LogDebug("{newCount} Operations in flight", newCount);
+            _logger.LogDebug("Waiting for tasks to be able to start...");
+            await canStart.CAF();
+        }
+
+        if (TestHookAfterStartGate is { } hook)
+        {
+            await hook().CAF();
+        }
 
         var builder = ErrorBuilder.CreateError(_attemptContext, ErrorClass.FailOther)
             .RaiseException(TransactionOperationFailedException.FinalError.TransactionFailed);
@@ -82,25 +109,39 @@ internal class OperationWrapper
                 break;
             }
         }
-        // we are done now, unless we need to set the tcs for tasks completed
-        if (newCount > 1) return;
+    }
 
-        // We were at 0 and now are not, so create a new tcs
-        lock (_lock)
+    /// <summary>
+    /// Counts one more operation in flight. The caller holds <see cref="_lock"/>.
+    /// </summary>
+    private int AddOperationLocked()
+    {
+        if (++_operationsInFlight == 1)
         {
+            // We were at 0 and now are not, so waiters must wait for this operation.
             _tasksCompleted = new TaskCompletionSource<object?>();
         }
+
+        return _operationsInFlight;
     }
 
     private void EndTask()
     {
-        var newCount = Interlocked.Decrement(ref _operationsInFlight);
-        _logger.LogDebug("After decrementing, {newCount} operations in flight", newCount);
-        if (newCount > 0) return;
+        TaskCompletionSource<object?>? completed = null;
+        int newCount;
         lock (_lock)
         {
-            _tasksCompleted.TrySetResult(null);
+            newCount = --_operationsInFlight;
+            if (newCount == 0)
+            {
+                completed = _tasksCompleted;
+            }
         }
+
+        _logger.LogDebug("After decrementing, {newCount} operations in flight", newCount);
+
+        // Completed outside the lock, so that waiters do not continue while holding it.
+        completed?.TrySetResult(null);
     }
 
     // This should make sure we do one query at a time.  We call the QueryWrapper function in AttemptContext
@@ -137,20 +178,22 @@ internal class OperationWrapper
 
             // then wait for in-flight kv ops to complete...
             _logger.LogDebug("Waiting for in-flight operations to complete...");
-            await _tasksCompleted.Task.CAF();
+            await WaitForTaskCompletion().CAF();
+
+            // We didn't come through WrapOperationAsync, so count this operation here, so that a
+            // commit or rollback waits for it.
+            lock (_lock)
+            {
+                var newCount = AddOperationLocked();
+                _logger.LogDebug("{newCount} tasks in flight (counting this one), continuing...", newCount);
+            }
+
             try
             {
-                // we up the op count here as we didn't come through the WrapOperation call and so it hasn't been
-                // incremented yet.
-                var newCount = Interlocked.Increment(ref _operationsInFlight);
-                _logger.LogDebug("{newCount} tasks in flight (counting this one), continuing...", newCount);
-
                 // ok now we can call the operation
                 return await operation().CAF();
             } finally {
-                // we have to decrement here as we incremented above.
-                var newCount = Interlocked.Decrement(ref _operationsInFlight);
-                _logger.LogDebug("Decrementing, now {newCount} operations in-flight", newCount);
+                EndTask();
             }
         } finally {
             _queryLock.Release();
@@ -218,22 +261,34 @@ internal class OperationWrapper
     {
         lock (_lock)
         {
-            _tasksCanStart = new TaskCompletionSource<object?>();
+            // Replace the gate only if it is open. Replacing a closed gate would leave the
+            // operations that wait on it waiting forever.
+            if (_tasksCanStart.Task.IsCompleted)
+            {
+                _tasksCanStart = new TaskCompletionSource<object?>();
+            }
         }
         _logger.LogDebug("New operations are blocked temporarily...");
     }
     public void ResetShouldBlockTaskStarting()
     {
-       lock(_lock)
-       {
-           _tasksCanStart.TrySetResult(null);
-           _logger.LogDebug("New Operations are unblocked");
-       }
+        TaskCompletionSource<object?> canStart;
+        lock (_lock)
+        {
+            canStart = _tasksCanStart;
+        }
+
+        // Opened outside the lock, so that waiting operations do not continue while holding it.
+        canStart.TrySetResult(null);
+        _logger.LogDebug("New Operations are unblocked");
     }
 
-    public async Task TasksCanStart()
+    public Task TasksCanStart()
     {
-        await _tasksCanStart.Task.CAF();
+        lock (_lock)
+        {
+            return _tasksCanStart.Task;
+        }
     }
 
     public void ResetQueryMode()
