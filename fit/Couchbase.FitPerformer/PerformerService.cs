@@ -291,6 +291,8 @@ namespace Couchbase.FitPerformer
                         var connection = GetClusterConnection(d2p.Create.ClusterConnectionId);
                         var req = d2p.Create;
                         bp = req.Name + ": ";
+                        // The driver may forward another transaction's latch as soon as it sees Created.
+                        twoWayTransaction.RegisterLatches(req);
                         await responseStream.WriteAsync(new TransactionStreamPerformerToDriver()
                         {
                             Created = new TransactionCreated()
