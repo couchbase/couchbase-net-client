@@ -382,4 +382,45 @@ public class QueryModeTranscoderTests
         Assert.IsType<FeatureNotAvailableException>(ex.Cause);
         Assert.DoesNotContain(calls, c => c.Statement == "EXECUTE __insert");
     }
+
+    public static IEnumerable<object[]> BinaryContent()
+    {
+        yield return new object[] { "transcoder reports binary flags", "{}", new BinaryFlagsJsonTranscoder() };
+        yield return new object[] { "byte array", new byte[] { 1, 2 }, new RawBinaryTranscoder() };
+    }
+
+    [Theory]
+    [MemberData(nameof(BinaryContent))]
+    public async Task QueryModeInsert_CaughtBinaryRefusal_PreventsCommit(string name, object content, ITypeTranscoder transcoder)
+    {
+        _ = name;
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        // The application catches the error and lets the transaction commit.
+        await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.InsertAsync(collection, "doc-2", content,
+                TransactionInsertOptionsBuilder.Create().Transcoder(transcoder)));
+
+        await Assert.ThrowsAsync<TransactionOperationFailedException>(() => ctx.CommitAsync());
+        Assert.DoesNotContain(calls, c => c.Statement == "COMMIT");
+    }
+
+    [Theory]
+    [MemberData(nameof(BinaryContent))]
+    public async Task QueryModeReplace_CaughtBinaryRefusal_PreventsCommit(string name, object content, ITypeTranscoder transcoder)
+    {
+        _ = name;
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+        var doc = await ctx.GetAsync(collection, "doc-1");
+
+        // The application catches the error and lets the transaction commit.
+        await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.ReplaceAsync(doc, content,
+                TransactionReplaceOptionsBuilder.Create().Transcoder(transcoder)));
+
+        await Assert.ThrowsAsync<TransactionOperationFailedException>(() => ctx.CommitAsync());
+        Assert.DoesNotContain(calls, c => c.Statement == "COMMIT");
+    }
 }

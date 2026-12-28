@@ -606,11 +606,18 @@ namespace Couchbase.Client.Transactions
             transcoder ??= _defaultUserTranscoder;
             if (transcoder is RawBinaryTranscoder || content is byte[])
             {
-                throw ErrorBuilder.CreateError(this, ErrorClass.FailOther,
-                    new FeatureNotAvailableException(
-                        "Binary content isn't supported for transactional queries")).Build();
+                throw BinaryContentNotSupported();
             }
         }
+
+        /// <summary>
+        /// The refusal of binary content in query mode. It is not a
+        /// <see cref="TransactionOperationFailedException"/>, because the query-mode writes rethrow
+        /// those without recording them. They wrap and record this one, so that the attempt cannot
+        /// commit if the application catches the error (the spec adds it to <c>errors</c>).
+        /// </summary>
+        private static FeatureNotAvailableException BinaryContentNotSupported() =>
+            new("Binary content isn't supported for transactional queries");
 
         private async Task<TransactionGetResult> ReplaceWithQuery(TransactionGetResult doc, object content,
             TransactionReplaceOptions options)
@@ -2513,7 +2520,7 @@ namespace Couchbase.Client.Transactions
         /// <paramref name="transcoder"/>, the content is encoded by that transcoder, as in KV mode.
         /// Without one, it is serialized with the cluster serializer, never the protocol serializer.
         /// </summary>
-        /// <exception cref="TransactionOperationFailedException">The transcoder reported binary content.</exception>
+        /// <exception cref="FeatureNotAvailableException">The transcoder reported binary content.</exception>
         /// <exception cref="InvalidArgumentException">The transcoder did not produce JSON.</exception>
         private object UserContentParameter(object content, ITypeTranscoder? transcoder)
         {
@@ -2528,9 +2535,7 @@ namespace Couchbase.Client.Transactions
             // binary or string flags would otherwise be stored as JSON, and lose their format.
             if (wrapper.IsBinary)
             {
-                throw ErrorBuilder.CreateError(this, ErrorClass.FailOther,
-                    new FeatureNotAvailableException(
-                        "Binary content isn't supported for transactional queries")).Build();
+                throw BinaryContentNotSupported();
             }
 
             if (wrapper.Flags.DataFormat != DataFormat.Json)
