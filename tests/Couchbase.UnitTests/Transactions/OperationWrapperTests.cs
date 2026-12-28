@@ -21,11 +21,17 @@ namespace Couchbase.UnitTests.Transactions;
 /// <para>
 /// The tests are deterministic. A test hook pauses a KV operation just after it passes the start
 /// gate, which is the interleaving that lost a write in FIT. Every other step completes inline,
-/// so each task must be complete when the step that releases it returns. No test waits on a clock.
+/// so each task must be complete when the step that releases it returns. The one exception is a
+/// closer released by another closer: it resumes on the thread pool, so the test awaits it with
+/// a backstop. No test asserts on a clock.
 /// </para>
 /// </summary>
 public class OperationWrapperTests
 {
+    // Bounds the waits on a closer that resumes on the thread pool, so a regression fails
+    // instead of hanging.
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
     private static OperationWrapper CreateWrapper()
     {
         var services = new Mock<IServiceProvider>();
@@ -164,6 +170,104 @@ public class OperationWrapperTests
         Assert.Equal("query", await AssertCompleted(kv));
         Assert.Equal(new[] { "BEGIN WORK started", "kv operation in query mode" }, events);
     }
+
+    [Fact]
+    public async Task CommitWaitingWithFirstQuery_RunsAfterTheQueryInQueryMode()
+    {
+        using var _ = NoSynchronizationContext();
+        var wrapper = CreateWrapper();
+        var events = new List<string>();
+        var pause = new PauseAfterStartGate(wrapper);
+        var queryDone = new TaskCompletionSource<bool>();
+
+        var kv = KvOrQueryOperation(wrapper, events);
+        Assert.True(pause.IsPaused);
+
+        var query = wrapper.WrapQueryOperationAsync(async () =>
+        {
+            events.Add("BEGIN WORK");
+            wrapper.SetQueryMode();
+            wrapper.ResetShouldBlockTaskStarting();
+            await queryDone.Task.ConfigureAwait(false);
+            events.Add("query done");
+            return 0;
+        });
+        var commit = Commit(wrapper, events);
+        Assert.Empty(events);
+
+        pause.Resume();
+
+        await AssertCompleted(kv);
+        Assert.Equal(new[] { "kv operation", "BEGIN WORK" }, events);
+        Assert.False(commit.IsCompleted);
+
+        queryDone.SetResult(true);
+
+        // The commit waits on a SemaphoreSlim, which resumes its waiter on the thread pool.
+        await AssertCompleted(query);
+        await commit.WaitAsync(Deadline);
+        Assert.Equal(new[] { "kv operation", "BEGIN WORK", "query done", "commit, query mode: True" }, events);
+    }
+
+    [Fact]
+    public async Task FirstQueryWaitingWithCommit_DoesNotSendBeginWorkDuringTheCommit()
+    {
+        using var _ = NoSynchronizationContext();
+        var wrapper = CreateWrapper();
+        var events = new List<string>();
+        var pause = new PauseAfterStartGate(wrapper);
+        var commitDone = new TaskCompletionSource<bool>();
+
+        var kv = KvOrQueryOperation(wrapper, events);
+        Assert.True(pause.IsPaused);
+
+        var commit = wrapper.WaitOnTasksThenPerformUnderLockAsync(async () =>
+        {
+            events.Add($"commit, query mode: {wrapper.IsQueryMode}");
+            await commitDone.Task.ConfigureAwait(false);
+            events.Add("commit done");
+        });
+        var query = FirstQuery(wrapper, events);
+        Assert.Empty(events);
+
+        pause.Resume();
+
+        await AssertCompleted(kv);
+        Assert.Equal(new[] { "kv operation", "commit, query mode: False" }, events);
+        Assert.False(query.IsCompleted);
+
+        commitDone.SetResult(true);
+
+        // The query waits on a SemaphoreSlim, which resumes its waiter on the thread pool.
+        await AssertCompleted(commit);
+        await query.WaitAsync(Deadline);
+        Assert.Equal(new[] { "kv operation", "commit, query mode: False", "commit done", "BEGIN WORK" }, events);
+    }
+
+    [Fact]
+    public async Task FirstQueryWithoutBeginWork_OpensTheStartGate()
+    {
+        using var _ = NoSynchronizationContext();
+        var wrapper = CreateWrapper();
+        var events = new List<string>();
+
+        // An implicit transaction sets query mode but sends no BEGIN WORK, so nothing in the
+        // operation opens the gate.
+        await AssertCompleted(wrapper.WrapQueryOperationAsync(() =>
+        {
+            wrapper.SetQueryMode();
+            return Task.FromResult(0);
+        }));
+
+        Assert.Equal("query", await AssertCompleted(KvOrQueryOperation(wrapper, events)));
+    }
+
+    private static Task Commit(OperationWrapper wrapper, List<string> events) =>
+        wrapper.WaitOnTasksThenPerformUnderLockAsync(() =>
+        {
+            events.Add($"commit, query mode: {wrapper.IsQueryMode}");
+            return Task.CompletedTask;
+        });
 
     [Fact]
     public async Task ClosingAClosedStartGate_DoesNotStrandWaitingOperations()

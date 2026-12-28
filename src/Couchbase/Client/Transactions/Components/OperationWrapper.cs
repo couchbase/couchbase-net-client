@@ -29,6 +29,12 @@ internal class OperationWrapper
     private readonly object _lock = new object();
     private readonly SemaphoreSlim _queryLock = new(1, 1); // acts like mutex
 
+    // Held by the one actor that closes the start gate and waits for the operations in flight:
+    // the switch to query mode, a commit or a rollback (the spec's WaitForKVAndLock). Without it,
+    // two of them could share one closed gate, and the first to open it would let the other
+    // continue while it still runs. Lock order: _queryLock, then _closerLock.
+    private readonly SemaphoreSlim _closerLock = new(1, 1);
+
     // number of operations that are "in flight"
     private int _operationsInFlight;  // 0 is default value when initialized
 
@@ -165,38 +171,77 @@ internal class OperationWrapper
                 new FeatureNotAvailableException(
                     "No queries are allowed in transactions with expiry")).Build();
         }
+        // We only do one query at a time so get the lock
+        await _queryLock.WaitAsync().CAF();
         try
         {
-            // We only do one query at a time so get the lock
-            await _queryLock.WaitAsync().CAF();
-
             // if we are already in query mode, we can just proceed to call the operation and return
             if (_isQueryMode) return await operation().CAF();
 
-            // Not in query mode so first lets temporarily block new operations...
-            SetShouldBlockTaskStarting();
-
-            // then wait for in-flight kv ops to complete...
-            _logger.LogDebug("Waiting for in-flight operations to complete...");
-            await WaitForTaskCompletion().CAF();
-
-            // We didn't come through WrapOperationAsync, so count this operation here, so that a
-            // commit or rollback waits for it.
-            lock (_lock)
-            {
-                var newCount = AddOperationLocked();
-                _logger.LogDebug("{newCount} tasks in flight (counting this one), continuing...", newCount);
-            }
-
+            // Not in query mode, so this query switches to it. A commit or rollback must not run
+            // at the same time, so take the closer lock for the whole switch.
+            await _closerLock.WaitAsync().CAF();
             try
             {
-                // ok now we can call the operation
-                return await operation().CAF();
-            } finally {
-                EndTask();
+                // Block new operations, then wait for in-flight kv ops to complete. We didn't come
+                // through WrapOperationAsync, so count this operation in the same step, so that a
+                // commit or rollback waits for it.
+                SetShouldBlockTaskStarting();
+                _logger.LogDebug("Waiting for in-flight operations to complete...");
+                await WaitForNoOperationsAsync(addThisOperation: true).CAF();
+
+                try
+                {
+                    // ok now we can call the operation. BEGIN WORK opens the start gate once
+                    // query mode is set.
+                    return await operation().CAF();
+                }
+                finally
+                {
+                    EndTask();
+                }
             }
-        } finally {
+            finally
+            {
+                // Open the gate if the operation did not (for example, an implicit transaction
+                // sends no BEGIN WORK). Opening an open gate does nothing.
+                ResetShouldBlockTaskStarting();
+                _closerLock.Release();
+            }
+        }
+        finally
+        {
             _queryLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Waits until no operation is in flight. If <paramref name="addThisOperation"/> is set,
+    /// counts the caller as in flight in the same locked step, so that nothing can see zero
+    /// operations between the wait and the count.
+    /// </summary>
+    private async Task WaitForNoOperationsAsync(bool addThisOperation)
+    {
+        while (true)
+        {
+            Task completed;
+            lock (_lock)
+            {
+                if (_operationsInFlight == 0)
+                {
+                    if (addThisOperation)
+                    {
+                        var newCount = AddOperationLocked();
+                        _logger.LogDebug("{newCount} tasks in flight (counting this one), continuing...", newCount);
+                    }
+
+                    return;
+                }
+
+                completed = _tasksCompleted.Task;
+            }
+
+            await completed.CAF();
         }
     }
 
@@ -239,14 +284,19 @@ internal class OperationWrapper
 
     public async Task WaitOnTasksThenPerformUnderLockAsync(Func<Task> operation)
     {
+        // Wait for a query-mode switch, or another commit or rollback, to finish first.
+        await _closerLock.WaitAsync().CAF();
         try
         {
             SetShouldBlockTaskStarting();
-            await WaitForTaskCompletion().CAF();
+            await WaitForNoOperationsAsync(addThisOperation: false).CAF();
             _logger.LogDebug("Waiting for tasks completed...");
             await operation().CAF();
-        } finally {
+        }
+        finally
+        {
             ResetShouldBlockTaskStarting();
+            _closerLock.Release();
         }
     }
 
@@ -276,9 +326,22 @@ internal class OperationWrapper
         lock (_lock)
         {
             canStart = _tasksCanStart;
+            if (canStart.Task.IsCompleted)
+            {
+                return;
+            }
+
+            // Publish an open gate now, under the lock. If a closer ran between this lock and
+            // the notification below, it would see the old gate still closed, do nothing, and
+            // then have its gate opened by us. The new gate has no waiters, so completing it
+            // here runs no code.
+            var open = new TaskCompletionSource<object?>();
+            open.SetResult(null);
+            _tasksCanStart = open;
         }
 
-        // Opened outside the lock, so that waiting operations do not continue while holding it.
+        // Notify the waiters on the old gate outside the lock, so that they do not continue
+        // while holding it.
         canStart.TrySetResult(null);
         _logger.LogDebug("New Operations are unblocked");
     }
