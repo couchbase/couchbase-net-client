@@ -10,6 +10,8 @@ using Couchbase.Client.Transactions;
 using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.DataModel;
+using Couchbase.Client.Transactions.Error.External;
+using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
@@ -306,5 +308,78 @@ public class QueryModeTranscoderTests
         var insert = Assert.Single(calls, c => c.Statement == "EXECUTE __insert");
         Assert.Equal("""{"first_name":"Jane"}""", SentContent(insert.RequestBody));
         Assert.Equal("Jane", result.ContentAs<PascalCaseDoc>()!.FirstName);
+    }
+
+    private const string RawJsonContent = """{"first_name":"Jane"}""";
+
+    [Fact]
+    public async Task QueryModeReplace_RawJsonTranscoderTakesAString()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var doc = await ctx.GetAsync(collection, "doc-1");
+        var result = await ctx.ReplaceAsync(doc, RawJsonContent,
+            TransactionReplaceOptionsBuilder.Create().Transcoder(new RawJsonTranscoder()));
+
+        var update = Assert.Single(calls, c => c.Statement == "EXECUTE __update");
+        Assert.Equal(RawJsonContent, SentContent(update.RequestBody));
+        Assert.Equal(RawJsonContent, result.ContentAs<string>());
+    }
+
+    [Fact]
+    public async Task QueryModeInsert_RawJsonTranscoderTakesAString()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var result = await ctx.InsertAsync(collection, "doc-2", RawJsonContent,
+            TransactionInsertOptionsBuilder.Create().Transcoder(new RawJsonTranscoder()));
+
+        var insert = Assert.Single(calls, c => c.Statement == "EXECUTE __insert");
+        Assert.Equal(RawJsonContent, SentContent(insert.RequestBody));
+        Assert.Equal(RawJsonContent, result.ContentAs<string>());
+    }
+
+    /// <summary>
+    /// Writes valid JSON, but reports the content as binary.
+    /// </summary>
+    private sealed class BinaryFlagsJsonTranscoder : JsonTranscoder
+    {
+        public override Couchbase.Core.IO.Operations.Flags GetFormat<T>(T value) =>
+            new() { DataFormat = Couchbase.Core.IO.Operations.DataFormat.Binary };
+
+        public override void Encode<T>(Stream stream, T value, Couchbase.Core.IO.Operations.Flags flags,
+            Couchbase.Core.IO.Operations.OpCode opcode) =>
+            base.Encode(stream, value, base.GetFormat(value), opcode);
+    }
+
+    [Fact]
+    public async Task QueryModeReplace_BinaryFlagsFromTranscoder_IsRefusedBeforeDispatch()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var doc = await ctx.GetAsync(collection, "doc-1");
+        var ex = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.ReplaceAsync(doc, new PascalCaseDoc { FirstName = "Jane" },
+                TransactionReplaceOptionsBuilder.Create().Transcoder(new BinaryFlagsJsonTranscoder())));
+
+        Assert.IsType<FeatureNotAvailableException>(ex.Cause);
+        Assert.DoesNotContain(calls, c => c.Statement == "EXECUTE __update");
+    }
+
+    [Fact]
+    public async Task QueryModeInsert_BinaryFlagsFromTranscoder_IsRefusedBeforeDispatch()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var ex = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.InsertAsync(collection, "doc-2", new PascalCaseDoc { FirstName = "Jane" },
+                TransactionInsertOptionsBuilder.Create().Transcoder(new BinaryFlagsJsonTranscoder())));
+
+        Assert.IsType<FeatureNotAvailableException>(ex.Cause);
+        Assert.DoesNotContain(calls, c => c.Statement == "EXECUTE __insert");
     }
 }

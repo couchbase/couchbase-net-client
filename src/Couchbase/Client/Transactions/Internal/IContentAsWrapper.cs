@@ -56,6 +56,13 @@ namespace Couchbase.Client.Transactions.Internal
                     Flags = Transcoder.GetFormat(bytes);
                     Transcoder.Encode(stream, bytes, Flags, OpCode.Get);
                     break;
+                case string json when Transcoder is RawJsonTranscoder:
+                    // RawJsonTranscoder takes JSON text as a string, but refuses GetFormat<object>.
+                    // Other transcoders keep the object path, so that their encoding of a string
+                    // does not change.
+                    Flags = Transcoder.GetFormat(json);
+                    Transcoder.Encode(stream, json, Flags, OpCode.Get);
+                    break;
                 default:
                     Flags = Transcoder.GetFormat(originalContent);
                     Transcoder.Encode(stream, originalContent, Flags, OpCode.Get);

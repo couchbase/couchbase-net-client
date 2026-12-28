@@ -2513,6 +2513,7 @@ namespace Couchbase.Client.Transactions
         /// <paramref name="transcoder"/>, the content is encoded by that transcoder, as in KV mode.
         /// Without one, it is serialized with the cluster serializer, never the protocol serializer.
         /// </summary>
+        /// <exception cref="TransactionOperationFailedException">The transcoder reported binary content.</exception>
         /// <exception cref="InvalidArgumentException">The transcoder did not produce JSON.</exception>
         private object UserContentParameter(object content, ITypeTranscoder? transcoder)
         {
@@ -2521,7 +2522,24 @@ namespace Couchbase.Client.Transactions
                 return new TypeSerializerWrapper(_nonStreamingTypeSerializer, content);
             }
 
-            var encoded = new TranscodedContentWrapper(content, transcoder).ContentAs<ReadOnlyMemory<byte>>();
+            var wrapper = new TranscodedContentWrapper(content, transcoder);
+
+            // Check the format the transcoder reports, not only the bytes. Valid JSON bytes with
+            // binary or string flags would otherwise be stored as JSON, and lose their format.
+            if (wrapper.IsBinary)
+            {
+                throw ErrorBuilder.CreateError(this, ErrorClass.FailOther,
+                    new FeatureNotAvailableException(
+                        "Binary content isn't supported for transactional queries")).Build();
+            }
+
+            if (wrapper.Flags.DataFormat != DataFormat.Json)
+            {
+                throw new InvalidArgumentException(
+                    $"Transactional queries need JSON content, but the transcoder reported the format {wrapper.Flags.DataFormat}.");
+            }
+
+            var encoded = wrapper.ContentAs<ReadOnlyMemory<byte>>();
             try
             {
                 using var document = JsonDocument.Parse(encoded);
