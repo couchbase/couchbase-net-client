@@ -222,7 +222,8 @@ namespace Couchbase.Query
                     _logger.LogDebug("Using enhanced prepared statement behavior for request {currentContextId}", options.CurrentContextId);
                     // execute combined prepare & execute query
                     options.AutoExecute(true);
-                    var result = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, phases, null, attemptToken, hasRetryLogic).ConfigureAwait(false);
+                    // The request goes in so that a failed connect excludes its node from the retry.
+                    var result = await ExecuteQuery<T>(options, options.Serializer ?? _serializer, rootSpan, phases, request, attemptToken, hasRetryLogic).ConfigureAwait(false);
 
                     // add/replace query plan name in query cache
                     if (result is StreamingQueryResult<T> streamingResult) // NOTE: hack to not make 'PreparedPlanName' property public
@@ -239,7 +240,17 @@ namespace Couchbase.Query
                 _logger.LogDebug("Using legacy prepared statement behavior for request {currentContextId}", options.CurrentContextId);
 
                 // older style, prepare then execute
-                using var preparedResult = await ExecuteQuery<QueryPlan>(options, _queryPlanSerializer, rootSpan, phases, null, attemptToken, hasRetryLogic).ConfigureAwait(false);
+                using var preparedResult = await ExecuteQuery<QueryPlan>(options, _queryPlanSerializer, rootSpan, phases, request, attemptToken, hasRetryLogic).ConfigureAwait(false);
+                if (preparedResult.RetryReason != RetryReason.NoRetry)
+                {
+                    // A PREPARE flagged for retry has no rows to read, so give the retry signal to the caller.
+                    return new BlockQueryResult<T>(Stream.Null, options.Serializer ?? _serializer)
+                    {
+                        RetryReason = preparedResult.RetryReason,
+                        NoRetryException = preparedResult.NoRetryException
+                    };
+                }
+
                 queryPlan = await preparedResult.FirstAsync(attemptToken).ConfigureAwait(false);
 
                 // add plan to cache and execute

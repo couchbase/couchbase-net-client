@@ -328,6 +328,32 @@ public class HttpConnectTimeoutTests
 
     #endregion
 
+    #region Prepared statements, refused connect
+
+    // A query that is not ad hoc sends PREPARE first. A failed connect there must exclude the node and give the
+    // retry signal, as for an ad hoc query.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Query_NotAdHoc_RefusedConnectOnPrepare_RetriesOnAnotherNode(bool enhancedPreparedStatements)
+    {
+        var handler = new HangingHandler((_, _) => ThrowConnectionRefused());
+        var client = CreateQueryClient(handler, Provider());
+        client.EnhancedPreparedStatementsEnabled = enhancedPreparedStatements;
+        var options = new QueryOptions().AdHoc(false);
+        var request = new QueryRequest { Options = options };
+        using var attempt = new CancellationTokenSource();
+
+        using var result = await client.QueryAsync<dynamic>("SELECT 1", options, request, attempt.Token)
+            .WaitAsync(Deadline);
+
+        Assert.Equal(RetryReason.ServiceNotAvailable, result.RetryReason);
+        Assert.Equal(new[] { NodeA }, request.ExcludedNodes);
+        Assert.IsType<RequestCanceledException>(Assert.IsAssignableFrom<IServiceResultExceptionInfo>(result).NoRetryException);
+    }
+
+    #endregion
+
     #region End to end with the retry logic
 
     [Fact]

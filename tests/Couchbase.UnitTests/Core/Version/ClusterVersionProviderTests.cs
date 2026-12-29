@@ -52,6 +52,53 @@ namespace Couchbase.UnitTests.Core.Version
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => versionTask);
         }
 
+        // The first node asked never answers. The other answers with its version.
+        private class FirstNodeHangsClusterVersionProvider : ClusterVersionProvider
+        {
+            private int _calls;
+
+            public FirstNodeHangsClusterVersionProvider(ClusterContext clusterContext, ILogger<ClusterVersionProvider> logger)
+                : base(clusterContext, logger)
+            {
+            }
+
+            protected override async Task<Pools> DownloadConfigAsync(HttpClient httpClient, Uri server,
+                CancellationToken cancellationToken)
+            {
+                if (Interlocked.Increment(ref _calls) == 1)
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+                }
+
+                return new Pools { Nodes = [new Couchbase.Core.Configuration.Server.Node { Version = "7.6.2" }] };
+            }
+        }
+
+        // The HTTP client has no timeout of its own, so a node that stalls must end at the management timeout and the
+        // next node must be tried, even when the caller gives no token.
+        [Fact]
+        public async Task GetVersionAsync_NodeStalls_TriesTheNextNodeAtTheManagementTimeout()
+        {
+            using var clusterContextCts = new CancellationTokenSource();
+            using var clusterContext = new ClusterContext(clusterContextCts,
+                new ClusterOptions { ManagementTimeout = TimeSpan.FromMilliseconds(1) }
+                    .WithPasswordAuthentication("username", "password"));
+
+            foreach (var uri in new[] { "http://a:8091", "http://b:8091" })
+            {
+                var mockNode = new Mock<IClusterNode>();
+                mockNode.Setup(n => n.ManagementUri).Returns(new Uri(uri));
+                clusterContext.Nodes.Add(mockNode.Object);
+            }
+
+            var provider = new FirstNodeHangsClusterVersionProvider(clusterContext,
+                new Mock<ILogger<ClusterVersionProvider>>().Object);
+
+            var version = await provider.GetVersionAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal(new ClusterVersion(new System.Version(7, 6, 2)), version);
+        }
+
         // Extension-method dispatch: covers ClusterVersionProviderExtensions.GetVersionAsync directly,
         // independent of the concrete ClusterVersionProvider, since IClusterVersionProvider is a public
         // interface any external implementer could satisfy without supporting cancellation at all.

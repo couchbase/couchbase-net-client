@@ -77,7 +77,11 @@ namespace Couchbase.Core.Version
                 {
                     _logger.LogTrace("Getting cluster version from {server}", server);
 
-                    var config = await DownloadConfigAsync(httpClient, server, cancellationToken).ConfigureAwait(false);
+                    // The HTTP client has no timeout of its own, so a node that stalls ends at this deadline and
+                    // the next node is tried.
+                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    attempt.CancelAfter(_clusterContext.ClusterOptions.ManagementTimeout);
+                    var config = await DownloadConfigAsync(httpClient, server, attempt.Token).ConfigureAwait(false);
                     if (config != null && config.Nodes != null)
                     {
                         ClusterVersion? compatibilityVersion = null;
