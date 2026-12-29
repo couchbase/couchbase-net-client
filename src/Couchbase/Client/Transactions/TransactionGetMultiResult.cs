@@ -59,8 +59,8 @@ public class TransactionGetMultiResultBase
         new($"The document for spec index {specIndex} does not exist.");
 
     /// <summary>
-    /// Check for the existence of a document at the specified index.  Nice to do before calling
-    /// ContentAs, just to avoid confusion.
+    /// Check for the existence of a document at the specified index. ContentAs throws a
+    /// <see cref="Couchbase.Core.Exceptions.KeyValue.DocumentNotFoundException"/> for a document that does not exist.
     /// </summary>
     /// <param name="specIndex">Index of the result (which matches the index of the specs).</param>
     /// <returns>True if the document exists, False otherwise</returns>

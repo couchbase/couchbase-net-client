@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Couchbase.Client.Transactions;
+using Couchbase.Client.Transactions.Components;
 using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Client.Transactions.DataModel;
@@ -16,7 +17,12 @@ using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Serializers;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
+using Couchbase.Core.IO.Operations;
+using Couchbase.Core.Retry;
 using Couchbase.KeyValue;
+using Couchbase.UnitTests.KeyValue;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -25,11 +31,8 @@ using Xunit;
 namespace Couchbase.UnitTests.Transactions;
 
 /// <summary>
-/// NCBC-4343: what get-multi returns, compared with the transactions get-multi spec.
-/// With one document, the spec ("Document disambiguation") requires the standard MAV logic of a get():
-/// the transaction's own writes are visible, and a tombstone or a staged insert of a pending
-/// transaction is not found. A timeout of the ATR entry fetch in "Read skew resolution" returns
-/// BoundExceeded, or Retry in PrioritizeReadSkewDetection mode.
+/// NCBC-4343: GetMulti read semantics, deadline bounds, replica options, expiry and error handling,
+/// and the result API, against the transactions get-multi spec.
 /// </summary>
 public class GetMultiReadSemanticsTests
 {
@@ -60,14 +63,17 @@ public class GetMultiReadSemanticsTests
     // The ATR document holds an entry for T1's attempt, in the given state. replacedId, if set, is
     // listed as a document T1 replaced.
     private static ILookupInResult AtrWithT1(string state, string? replacedId = null,
-        string replacedCollection = "c")
+        string replacedCollection = "c", string? insertedId = null)
     {
         var replaced = replacedId == null
             ? ""
             : ",\"rep\":[{\"id\":\"" + replacedId + "\",\"bkt\":\"b\",\"scp\":\"s\",\"col\":\"" +
               replacedCollection + "\"}]";
+        var inserted = insertedId == null
+            ? ""
+            : ",\"ins\":[{\"id\":\"" + insertedId + "\",\"bkt\":\"b\",\"scp\":\"s\",\"col\":\"c\"}]";
         var json = JsonDocument.Parse(
-            "{\"attempt-t1\":{\"tid\":\"txn-t1\",\"st\":\"" + state + "\",\"exp\":15000" + replaced + "}}")
+            "{\"attempt-t1\":{\"tid\":\"txn-t1\",\"st\":\"" + state + "\",\"exp\":15000" + replaced + inserted + "}}")
             .RootElement.Clone();
         var atr = new Mock<ILookupInResult>();
         atr.Setup(r => r.Exists(0)).Returns(true);
@@ -134,7 +140,7 @@ public class GetMultiReadSemanticsTests
                 .ReturnsAsync(document);
         }
 
-        var overallContext = new TransactionContext(OurTxn, DateTimeOffset.UtcNow, new TransactionsConfig(), null);
+        var overallContext = new TransactionContext(OurTxn, timeProvider.GetUtcNow(), new TransactionsConfig(), null);
         var atr = new AtrRepository(OurAttempt, overallContext, collection.Object, "_txn:atr-ours",
             atrDurability: null, NullLoggerFactory.Instance, new Redactor(RedactionLevel.None));
 
@@ -190,6 +196,7 @@ public class GetMultiReadSemanticsTests
         var result = await ctx.GetMulti(Specs(collection.Object, DocX));
 
         Assert.False(result.Exists(0));
+        Assert.Throws<DocumentNotFoundException>(() => result.ContentAs<Doc>(0));
     }
 
     [Fact]
@@ -215,6 +222,7 @@ public class GetMultiReadSemanticsTests
         var result = await ctx.GetMulti(Specs(collection.Object, DocX));
 
         Assert.False(result.Exists(0));
+        Assert.Throws<DocumentNotFoundException>(() => result.ContentAs<Doc>(0));
     }
 
     [Fact]
@@ -242,6 +250,7 @@ public class GetMultiReadSemanticsTests
         var result = await ctx.GetMulti(Specs(collection.Object, DocX));
 
         Assert.False(result.Exists(0));
+        Assert.Throws<DocumentNotFoundException>(() => result.ContentAs<Doc>(0));
     }
 
     [Fact]
@@ -351,7 +360,8 @@ public class GetMultiReadSemanticsTests
         collection.Setup(c => c.LookupInAsync(
                 It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
             .ReturnsAsync(missingEntry.Object);
-        var ctx = BuildContext(collection,
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var ctx = BuildContext(collection, clock,
             T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1"),
             Document(collection.Object, DocY, body: "y"));
         var deadlines = new List<DateTimeOffset>();
@@ -367,7 +377,7 @@ public class GetMultiReadSemanticsTests
             Mode(TransactionGetMultiMode.PrioritizeReadSkewDetection));
 
         Assert.Equal(2, deadlines.Count);
-        Assert.True(deadlines[1] <= DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2.5),
+        Assert.True(deadlines[1] <= clock.GetUtcNow() + TimeSpan.FromSeconds(2.5),
             $"The second read of X had deadline {deadlines[1]:O}, past the KV read timeout.");
     }
 
@@ -389,7 +399,7 @@ public class GetMultiReadSemanticsTests
     }
 
     [Fact]
-    public async Task GetMulti_SpecIndexOutOfRange_ThrowsCouchbaseException()
+    public async Task GetMulti_SpecIndexOutOfRange_ThrowsInvalidArgumentException()
     {
         var collection = BuildCollection();
         var ctx = BuildContext(collection, Document(collection.Object, DocX, body: "plain"));
@@ -570,8 +580,6 @@ public class GetMultiReadSemanticsTests
             Times.Never);
     }
 
-    // Copilot review of #341.
-
     private static Mock<ILookupInResult> MissingAtrEntry()
     {
         var missing = new Mock<ILookupInResult>();
@@ -727,5 +735,171 @@ public class GetMultiReadSemanticsTests
         Assert.Equal("x", result.ContentAs<Doc>(0)!.Name);
         Assert.Equal(2, deadlinesOfX.Count);
         Assert.True(deadlinesOfX[1] > clock.GetUtcNow(), "The retry was given no time.");
+    }
+
+
+    // Review of #341.
+
+    [Fact]
+    public async Task GetMulti_OneDocument_AtrLookupTimesOut_RetriesTheTransaction()
+    {
+        // The ATR read of T1 times out. As in a get(), the error is triaged, which sets retry for a
+        // transient error, so the transaction retries instead of failing.
+        var collection = BuildCollection();
+        collection.Setup(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
+            .ThrowsAsync(new UnambiguousTimeoutException("ATR read timed out"));
+        var ctx = BuildContext(collection, T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1"));
+
+        var ex = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.GetMulti(Specs(collection.Object, DocX)));
+
+        Assert.True(ex.RetryTransaction);
+    }
+
+    [Fact]
+    public async Task GetMulti_T1Committed_DocumentAbsentOnFirstFetch_IsFetchedAgain()
+    {
+        // Y is read before T1 inserts it, so it is absent. T1 then commits, and its ATR entry lists Y as
+        // inserted. GetMulti must read Y again, or it returns T1's X with no Y: read skew.
+        var collection = BuildCollection();
+        collection.Setup(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
+            .ReturnsAsync(AtrWithT1("COMMITTED", insertedId: DocY));
+        var ctx = BuildContext(collection, T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1"));
+        Mock.Get(ctx._docs).SetupSequence(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), DocY, It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()))
+            .ThrowsAsync(new DocumentNotFoundException())
+            .ReturnsAsync(Document(collection.Object, DocY, body: "inserted by T1"));
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY));
+
+        Assert.Equal("T1", result.ContentAs<Doc>(0)!.Name);
+        Assert.True(result.Exists(1));
+        Assert.Equal("inserted by T1", result.ContentAs<Doc>(1)!.Name);
+    }
+
+    [Fact]
+    public async Task GetMulti_TwoDocuments_FailureIsSaved_SoTheNextOperationFails()
+    {
+        // Standard error handling: an error from GetMulti is saved before it is raised, so the
+        // transaction cannot go on (or commit) even if the caller catches the error.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var (ctx, collection) = T1CommittedListsY(clock,
+            onAtrRead: () => clock.Advance(TimeSpan.FromMilliseconds(150)));
+        await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.GetMulti(Specs(collection.Object, DocX, DocY), Mode(TransactionGetMultiMode.PrioritizeLatency)));
+
+        var next = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.GetMulti(Specs(collection.Object, DocX, DocY)));
+
+        Assert.IsType<PreviousOperationFailedException>(next.Cause);
+    }
+
+    [Fact]
+    public async Task GetMultiReplica_NoPreferredServerGroup_FailsWithFailOther()
+    {
+        // The get-multi spec: without a preferred server group in the cluster options, raise FAIL_OTHER
+        // with a cause that names the user error. Before, every document read as absent.
+        var collection = CollectionWithoutPreferredServerGroup();
+        var ctx = BuildContext(BuildCollection());
+
+        var ex = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.GetMultiReplicaFromPreferredServerGroup(
+                [new TransactionGetMultiReplicaFromPreferredServerGroupSpec(collection, DocX, null)]));
+
+        Assert.IsType<InvalidArgumentException>(ex.Cause);
+        Assert.False(ex.RetryTransaction);
+        Mock.Get(ctx._docs).Verify(d => d.LookupDocumentAsync(
+                It.IsAny<ICouchbaseCollection>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<ITypeTranscoder?>(), It.IsAny<bool>()),
+            Times.Never);
+    }
+
+    private static CouchbaseCollection CollectionWithoutPreferredServerGroup() =>
+        new(new Mock<CouchbaseCollectionTests.FakeBucket>().Object,
+            new OperationConfigurator(new LegacyTranscoder(), Mock.Of<Couchbase.Core.IO.Compression.IOperationCompressor>(),
+                new DefaultObjectPool<OperationBuilder>(new OperationBuilderPoolPolicy()), new BestEffortRetryStrategy()),
+            new Mock<ILogger<CouchbaseCollection>>().Object,
+            new Mock<ILogger<GetResult>>().Object,
+            new Redactor(RedactionLevel.None),
+            CouchbaseCollection.DefaultCollectionName,
+            Mock.Of<IScope>(scope => scope.IsDefaultScope == true && scope.Name == Scope.DefaultScopeName),
+            new Couchbase.Core.Diagnostics.Tracing.NoopRequestTracer(),
+            NullFallbackTypeSerializerProvider.Instance,
+            new Mock<IServiceProvider>().Object);
+
+    [Fact]
+    public async Task GetMultiReplica_OneDocument_OwnStagedRemoveOnStaleReplica_IsNotFound()
+    {
+        // This transaction staged a remove of X, but the replica still has the old X with no metadata.
+        // As in a get(), X is absent.
+        var collection = BuildCollection();
+        var ctx = BuildContext(collection, Document(collection.Object, DocX, body: "old"));
+        var doc = TransactionGetResult.FromNonTransactionDoc(collection.Object, DocX, Content("old"), 1,
+            documentMetadata: null, isDeleted: false, transactionXattrs: null);
+        ctx.StagedMutations.Add(new StagedMutation(doc, content: null, flags: null, StagedMutationType.Remove));
+
+        var result = await ctx.GetMultiReplicaFromPreferredServerGroup(
+            [new TransactionGetMultiReplicaFromPreferredServerGroupSpec(collection.Object, DocX, null)]);
+
+        Assert.False(result.Exists(0));
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.5)]
+    [InlineData(-1.0)]
+    [InlineData(-5.0)]
+    public async Task GetMulti_DocumentRead_WithLessThanOneMillisecondLeft_TimesOut(double msLeft)
+    {
+        // A timeout under 1 ms is not reported as a timeout by the SDK (it becomes 0 ms, or no limit),
+        // so the read must time out at once, without a KV call.
+        var collection = BuildCollection();
+        var docs = new DocumentRepository(null!, TimeSpan.FromSeconds(2.5), DurabilityLevel.None, OurAttempt,
+            new DefaultSerializer());
+
+        await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => docs.LookupDocumentAsync(
+            collection.Object, DocX, DateTimeOffset.UtcNow + TimeSpan.FromTicks((long)(msLeft * 10_000)),
+            transcoder: null, allowReplica: false));
+
+        collection.Verify(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMulti_PrioritizeLatency_LessThanOneMillisecondLeftForTheAtrRead_ReturnsTheDocuments()
+    {
+        // Opening T1's ATR bucket leaves 0.5 ms of the 100 ms bound. That is too short for a KV timeout,
+        // so the ATR entry is not read, and GetMulti returns the documents it has.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var collection = BuildCollection();
+        var atrCollection = new Mock<ICouchbaseCollection>();
+        atrCollection.Setup(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()))
+            .ReturnsAsync(AtrWithT1("PENDING"));
+        var otherScope = new Mock<IScope>();
+        otherScope.Setup(s => s.Collection("c")).Returns(atrCollection.Object);
+        var otherBucket = new Mock<IBucket>();
+        otherBucket.Setup(b => b.Scope("s")).Returns(otherScope.Object);
+        var cluster = new Mock<ICluster>();
+        cluster.Setup(c => c.BucketAsync("b2"))
+            .Callback(() => clock.Advance(TimeSpan.FromTicks(995_000))) // 99.5 ms
+            .Returns(new ValueTask<IBucket>(otherBucket.Object));
+        Mock.Get(collection.Object.Scope.Bucket).Setup(b => b.Cluster).Returns(cluster.Object);
+        var x = T1Staged(collection.Object, "replace", body: "pre-T1", staged: "T1");
+        x.TransactionXattrs!.AtrRef = new AtrRef
+            { Id = "_txn:atr", BucketName = "b2", ScopeName = "s", CollectionName = "c" };
+        var ctx = BuildContext(collection, clock, x, Document(collection.Object, DocY, body: "y"));
+
+        var result = await ctx.GetMulti(Specs(collection.Object, DocX, DocY),
+            Mode(TransactionGetMultiMode.PrioritizeLatency));
+
+        Assert.Equal("pre-T1", result.ContentAs<Doc>(0)!.Name);
+        atrCollection.Verify(c => c.LookupInAsync(
+                It.IsAny<string>(), It.IsAny<IEnumerable<LookupInSpec>>(), It.IsAny<LookupInOptions?>()),
+            Times.Never);
     }
 }

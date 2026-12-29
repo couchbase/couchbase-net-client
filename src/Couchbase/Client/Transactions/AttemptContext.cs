@@ -246,9 +246,19 @@ namespace Couchbase.Client.Transactions
         private async Task<TransactionGetMultiResult> GetMultiInternal(
             List<TransactionGetMultiSpec> specs, TransactionGetMultiOptions options)
         {
-            var mgr = new GetMultiManager<TransactionGetMultiSpec, TransactionGetMultiResult>(this,
-                _loggerFactory, _config.KeyValueTimeout, specs, options, _timeProvider);
-            return await mgr.RunAsync().CAF();
+            CheckErrors();
+            try
+            {
+                var mgr = new GetMultiManager<TransactionGetMultiSpec, TransactionGetMultiResult>(this,
+                    _loggerFactory, _config.KeyValueTimeout, specs, options, _timeProvider);
+                return await mgr.RunAsync().CAF();
+            }
+            catch (TransactionOperationFailedException toSave)
+            {
+                // Standard error handling: save the error, so that the transaction cannot commit.
+                SaveErrorWrapper(toSave);
+                throw;
+            }
         }
 
         private async Task<TransactionGetMultiReplicaFromPreferredServerGroupResult>
@@ -256,11 +266,31 @@ namespace Couchbase.Client.Transactions
                 List<TransactionGetMultiReplicaFromPreferredServerGroupSpec> specs,
                 TransactionGetMultiReplicaFromPreferredServerGroupOptions options)
         {
-            var mgr =
-                new GetMultiManager<TransactionGetMultiReplicaFromPreferredServerGroupSpec,
-                    TransactionGetMultiReplicaFromPreferredServerGroupResult>(this, _loggerFactory,
-                    _config.KeyValueTimeout, specs, options, _timeProvider);
-            return await mgr.RunAsync().CAF();
+            CheckErrors();
+            try
+            {
+                // The get-multi spec: without a preferred server group, raise FAIL_OTHER with a cause that
+                // names the user error.
+                if (specs.Any(s => s.Collection is CouchbaseCollection { PreferredServerGroup: null }))
+                {
+                    throw CreateError(this, ErrorClass.FailOther,
+                            new InvalidArgumentException(
+                                "GetMultiReplicaFromPreferredServerGroup needs a PreferredServerGroup in the ClusterOptions."))
+                        .Build();
+                }
+
+                var mgr =
+                    new GetMultiManager<TransactionGetMultiReplicaFromPreferredServerGroupSpec,
+                        TransactionGetMultiReplicaFromPreferredServerGroupResult>(this, _loggerFactory,
+                        _config.KeyValueTimeout, specs, options, _timeProvider);
+                return await mgr.RunAsync().CAF();
+            }
+            catch (TransactionOperationFailedException toSave)
+            {
+                // Standard error handling: save the error, so that the transaction cannot commit.
+                SaveErrorWrapper(toSave);
+                throw;
+            }
         }
 
         private async Task<TransactionGetResult?> GetWithKv(ICouchbaseCollection collection, string id,
@@ -335,49 +365,45 @@ namespace Couchbase.Client.Transactions
 
         /// <summary>
         /// GetMulti with one document: apply the standard MAV logic to the document GetMulti has already
-        /// fetched (transactions-get-multi.md, "Document disambiguation"). Errors are handled as for a get().
+        /// fetched (transactions-get-multi.md, "Document disambiguation"). Returns
+        /// <see cref="TransactionGetResult.Empty"/> when the document is absent or a replica read fails.
+        /// Other errors are triaged as for a get(). The caller saves the error.
         /// </summary>
         internal async Task<TransactionGetResult?> GetMultiSingleDocumentWithMav(ICouchbaseCollection collection,
             string id, ITypeTranscoder? transcoder, DocumentLookupResult alreadyFetched, bool allowReplica)
         {
             try
             {
-                try
-                {
-                    var result = await GetWithMav(collection, id, transcoder, allowReplica: allowReplica,
-                        alreadyFetched: alreadyFetched, getMultiLookup: true).CAF();
+                var result = await GetWithMav(collection, id, transcoder, allowReplica: allowReplica,
+                    alreadyFetched: alreadyFetched, getMultiLookup: true).CAF();
 
-                    // MAV logic can read the document again. GetMulti checked only the version it fetched, so
-                    // check the version returned, with the same two stages, in the same order.
-                    if (result?.TransactionXattrs?.ForwardCompatibility is { } fc)
-                    {
-                        await ForwardCompatibility.Check(this, ForwardCompatibility.GetMulti, fc).CAF();
-                        await ForwardCompatibility.Check(this, ForwardCompatibility.Gets, fc).CAF();
-                    }
+                // MAV logic can read the document again. GetMulti checked only the version it fetched, so
+                // check the version returned, with the same two stages, in the same order.
+                if (result?.TransactionXattrs?.ForwardCompatibility is { } fc)
+                {
+                    await ForwardCompatibility.Check(this, ForwardCompatibility.GetMulti, fc).CAF();
+                    await ForwardCompatibility.Check(this, ForwardCompatibility.Gets, fc).CAF();
+                }
 
-                    return result;
-                }
-                catch (DocumentUnretrievableException)
-                {
-                    // GetMulti reports a replica read that fails as an absent document.
-                    return TransactionGetResult.Empty;
-                }
-                catch (Exception ex) when (ex is not TransactionOperationFailedException)
-                {
-                    var tr = _triage.TriageGetErrors(ex);
-                    switch (tr.ec)
-                    {
-                        case ErrorClass.FailDocNotFound:
-                            return TransactionGetResult.Empty;
-                        default:
-                            throw _triage.AssertNotNull(tr, ex);
-                    }
-                }
+                return result;
             }
-            catch (TransactionOperationFailedException toSave)
+            catch (DocumentUnretrievableException)
             {
-                SaveErrorWrapper(toSave);
-                throw;
+                // The get-multi spec: a replica read that fails is an absent document, not a failure.
+                return TransactionGetResult.Empty;
+            }
+            catch (Exception ex)
+            {
+                // As in a get(), triage every error, also one that the ATR lookup has already raised: the
+                // triage sets retry for a transient error and no rollback for a hard one.
+                var tr = _triage.TriageGetErrors(ex);
+                switch (tr.ec)
+                {
+                    case ErrorClass.FailDocNotFound:
+                        return TransactionGetResult.Empty;
+                    default:
+                        throw _triage.AssertNotNull(tr, ex);
+                }
             }
         }
 
@@ -445,12 +471,12 @@ namespace Couchbase.Client.Transactions
                             transcoder, allowReplica).CAF()
                         : await _docs.LookupDocumentAsync(collection, id, fullDocument: true, transcoder: transcoder,
                             allowReplica: allowReplica).CAF());
-                Logger.LogDebug("{method} for {redactedId}, attemptId={attemptId}, postCas={postCas}",
-                    nameof(GetWithMav), Redactor.UserData(id), AttemptId, docLookupResult.Cas);
                 if (docLookupResult == null)
                 {
                     return TransactionGetResult.Empty;
                 }
+                Logger.LogDebug("{method} for {redactedId}, attemptId={attemptId}, postCas={postCas}",
+                    nameof(GetWithMav), Redactor.UserData(id), AttemptId, docLookupResult.Cas);
 
                 var blockingTxn = docLookupResult?.TransactionXattrs;
                 if (blockingTxn?.Id?.AttemptId == null
@@ -521,18 +547,6 @@ namespace Couchbase.Client.Transactions
                     throw _triage.AssertNotNull(atrLookupTriage, atrLookupException);
                 }
 
-                if (blockingTxn.Id!.AttemptId == AttemptId)
-                {
-                    if (blockingTxn.Operation?.Type == "remove")
-                    {
-                        return TransactionGetResult.Empty;
-                    }
-                    else
-                    {
-                        return docLookupResult!.GetPostTransactionResult();
-                    }
-                }
-
                 await ForwardCompatibility
                     .Check(this, ForwardCompatibility.GetsReadingAtr, atrEntry.ForwardCompatibility).CAF();
 
@@ -562,7 +576,7 @@ namespace Couchbase.Client.Transactions
                 }
 
                 return await GetWithMav(collection, id, transcoder, resolveMissingAtrEntry,
-                    allowReplica: allowReplica, getMultiLookup: getMultiLookup).CAF();
+                    traceSpan.Item, allowReplica: allowReplica, getMultiLookup: getMultiLookup).CAF();
             }
             catch (ActiveTransactionRecordEntryNotFoundException ex)
             {
@@ -573,7 +587,7 @@ namespace Couchbase.Client.Transactions
                 }
 
                 return await GetWithMav(collection, id, transcoder, resolveMissingAtrEntry,
-                    allowReplica: allowReplica, getMultiLookup: getMultiLookup).CAF();
+                    traceSpan.Item, allowReplica: allowReplica, getMultiLookup: getMultiLookup).CAF();
             }
             catch (SubDocException sdEx)
             {

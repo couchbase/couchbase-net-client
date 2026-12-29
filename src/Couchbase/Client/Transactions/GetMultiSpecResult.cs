@@ -24,8 +24,8 @@ internal class GetMultiSpecResult(TransactionGetMultiResultBase parent, int spec
         get => _signal;
         set
         {
-            // A signal (e.g. BoundsExceeded) means this read did not complete, so the document has no
-            // result. It must count as not fetched, else GetMulti would report it as missing.
+            // A signal (for example BoundsExceeded) means the read did not complete: the document
+            // goes back to ToFetch and has no result, so it counts as not fetched.
             _signal = value;
             State = DocState.ToFetch;
             _result = null;

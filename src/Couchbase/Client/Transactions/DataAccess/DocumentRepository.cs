@@ -257,6 +257,9 @@ namespace Couchbase.Client.Transactions.DataAccess
             var timeout = deadline - DateTimeOffset.UtcNow;
             if (_keyValueTimeout != null && timeout > _keyValueTimeout)
                 timeout = _keyValueTimeout.Value;
+            // A timeout under 1 ms would not be reported as a timeout (see GetMultiManager.MinOperationTimeout).
+            if (timeout < TimeSpan.FromMilliseconds(1))
+                throw new Couchbase.Core.Exceptions.UnambiguousTimeoutException("The GetMulti deadline has passed.");
             // Only GetMulti uses this overload. The get-multi spec says a replica read must not
             // send accessDeleted (MB-63241), even on a server that supports it.
             return await LookupDocumentAsync(collection, docId, timeout, true, transcoder,
