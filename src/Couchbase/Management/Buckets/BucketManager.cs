@@ -13,6 +13,7 @@ using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.HTTP;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -73,7 +74,7 @@ namespace Couchbase.Management.Buckets
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.CreateBucket,
@@ -85,7 +86,7 @@ namespace Couchbase.Management.Buckets
                 var content = new FormUrlEncodedContent(settings!.ToFormValues());
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, content, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -177,7 +178,7 @@ namespace Couchbase.Management.Buckets
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.UpdateBucket,
@@ -190,7 +191,7 @@ namespace Couchbase.Management.Buckets
                 var content = new FormUrlEncodedContent(settings!.ToFormValues(isUpdate: true));
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, content, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -259,7 +260,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.DropBucket,
@@ -269,7 +270,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(uri, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -352,7 +353,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.FlushBucket,
@@ -362,7 +363,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(uri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, null!, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -474,7 +475,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.GetAllBuckets,
@@ -484,7 +485,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -563,7 +564,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.GetBucket,
@@ -573,7 +574,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(

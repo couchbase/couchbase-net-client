@@ -10,6 +10,10 @@ using Couchbase.Core.Configuration.Server.Streaming;
 using Couchbase.Core.Logging;
 using Couchbase.Management.Analytics;
 using Couchbase.Management.Analytics.Link;
+using Couchbase.Management.Buckets;
+using Couchbase.Management.Collections;
+using Couchbase.Management.Search;
+using Couchbase.Management.Users;
 using Couchbase.Management.Views;
 using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
@@ -24,8 +28,7 @@ namespace Couchbase.UnitTests.Management;
 
 /// <summary>
 /// The SDK's HTTP clients have no <see cref="HttpClient.Timeout"/> (NCBC-4408), so each management request must
-/// end at a deadline of its own. These are the requests that had no deadline other than the 100 s default of
-/// <see cref="HttpClient"/>.
+/// end at a deadline of its own. The timeout always applies, and a caller's token can only end a request sooner.
 /// </summary>
 public class ManagementRequestDeadlineTests
 {
@@ -172,6 +175,113 @@ public class ManagementRequestDeadlineTests
             "GetLinks" => manager.GetLinks(new GetAnalyticsLinksOptions().WithCancellationToken(token)),
             _ => throw new ArgumentOutOfRangeException(nameof(call), call, null),
         };
+    }
+
+    #endregion
+
+    #region Token and timeout together
+
+    public static IEnumerable<object[]> ManagerCalls() =>
+    [
+        ["BucketManager.GetAllBuckets"],
+        ["UserManager.GetAllUsers"],
+        ["SearchIndexManager.GetAllIndexes"],
+        ["CollectionManager.GetAllScopes"],
+        ["ViewIndexManager.GetDesignDocument"],
+        ["AnalyticsIndexManager.GetLinks"],
+        ["AnalyticsIndexManager.GetPendingMutations"],
+    ];
+
+    // A caller's token does not turn off the timeout. A token that no one cancels, such as an application shutdown
+    // token, must not keep a request open after its timeout.
+    [Theory]
+    [MemberData(nameof(ManagerCalls))]
+    public async Task Manager_WithATokenThatIsNeverCancelled_EndsAtTheTimeout(string call)
+    {
+        var handler = new HangingHandler();
+        using var caller = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            InvokeManager(handler, call, caller.Token, Short).WaitAsync(Backstop));
+        Assert.False(caller.IsCancellationRequested);
+        Assert.Single(handler.Tokens);
+    }
+
+    [Theory]
+    [MemberData(nameof(ManagerCalls))]
+    public async Task Manager_WithATokenAndALongTimeout_EndsWhenTheTokenIsCancelled(string call)
+    {
+        var handler = new HangingHandler();
+        using var caller = new CancellationTokenSource();
+
+        var task = InvokeManager(handler, call, caller.Token, TimeSpan.FromHours(1));
+        await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
+        caller.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+    }
+
+    // The view and analytics link calls have no Timeout option, so they use the management timeout.
+    private Task InvokeManager(HttpMessageHandler handler, string call, CancellationToken token, TimeSpan timeout)
+    {
+        var factory = new RecordingHttpClientFactory(handler);
+        switch (call)
+        {
+            case "BucketManager.GetAllBuckets":
+                return new BucketManager(ManagementUris(), factory, _redactor, NullLogger<BucketManager>.Instance)
+                    .GetAllBucketsAsync(new GetAllBucketsOptions().CancellationToken(token).Timeout(timeout));
+            case "UserManager.GetAllUsers":
+                return new UserManager(ManagementUris(), factory, NullLogger<UserManager>.Instance, _redactor)
+                    .GetAllUsersAsync(new GetAllUsersOptions().CancellationToken(token).Timeout(timeout));
+            case "SearchIndexManager.GetAllIndexes":
+            {
+                var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("u", "p"));
+                return new SearchIndexManager(ManagementUris(), factory, NullLogger<SearchIndexManager>.Instance,
+                        _redactor, context)
+                    .GetAllIndexesAsync(new GetAllSearchIndexesOptions().CancellationToken(token).Timeout(timeout));
+            }
+            case "CollectionManager.GetAllScopes":
+                return new CollectionManager(
+                        new Couchbase.UnitTests.KeyValue.CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket(CollectionBucketConfig(), null),
+                        ManagementUris(), factory, NullLogger<CollectionManager>.Instance, _redactor)
+                    .GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(token).Timeout(timeout));
+            case "ViewIndexManager.GetDesignDocument":
+                return CreateViewIndexManager(handler, new ClusterOptions { ManagementTimeout = timeout })
+                    .GetDesignDocumentAsync("doc", DesignDocumentNamespace.Production,
+                        new GetDesignDocumentOptions().CancellationToken(token));
+            case "AnalyticsIndexManager.GetLinks":
+                return CreateAnalyticsIndexManager(handler, new ClusterOptions { ManagementTimeout = timeout })
+                    .GetLinks(new GetAnalyticsLinksOptions().WithCancellationToken(token));
+            case "AnalyticsIndexManager.GetPendingMutations":
+                return CreateAnalyticsIndexManager(handler, new ClusterOptions())
+                    .GetPendingMutationsAsync(new GetPendingAnalyticsMutationsOptions().CancellationToken(token)
+                        .Timeout(timeout));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(call), call, null);
+        }
+    }
+
+    private static IServiceUriProvider ManagementUris()
+    {
+        var uri = new Uri("http://localhost:8091");
+        var node = new Mock<IClusterNode>();
+        node.Setup(n => n.ManagementUri).Returns(uri);
+        node.Setup(n => n.SearchUri).Returns(new Uri("http://localhost:8094"));
+        node.Setup(n => n.NodesAdapter).Returns(new Couchbase.Core.Configuration.Server.NodeAdapter { CanonicalHostname = "localhost" });
+        var uris = new Mock<IServiceUriProvider>();
+        uris.Setup(u => u.GetRandomManagementUri()).Returns(uri);
+        uris.Setup(u => u.GetRandomManagementNode()).Returns(node.Object);
+        uris.Setup(u => u.GetRandomSearchUri()).Returns(new Uri("http://localhost:8094"));
+        uris.Setup(u => u.GetRandomSearchNode()).Returns(node.Object);
+        return uris.Object;
+    }
+
+    private static Couchbase.Core.Configuration.Server.BucketConfig CollectionBucketConfig()
+    {
+        var config = ResourceHelper.ReadResource(@"Documents\Configs\configWithReplicasAndServerGroups.json",
+            InternalSerializationContext.Default.BucketConfig);
+        config.Name = "default";
+        return config;
     }
 
     #endregion

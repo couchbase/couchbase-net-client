@@ -15,6 +15,7 @@ using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.HTTP;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Management.Buckets;
 using Couchbase.Utils;
@@ -188,7 +189,7 @@ namespace Couchbase.Management.Collections
 
             _logger.LogInformation("Attempting to get all scopes - {Uri}", _redactor.SystemData(uri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
@@ -198,7 +199,7 @@ namespace Couchbase.Management.Collections
                 // get manifest
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.GetAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -234,7 +235,7 @@ namespace Couchbase.Management.Collections
                 using var jsonReader = new JsonTextReader(new StreamReader(stream, Encoding.UTF8));
 
                 // check scope & collection exists in manifest
-                var json = await JToken.ReadFromAsync(jsonReader, cts.FallbackToToken(options.TokenValue))
+                var json = await JToken.ReadFromAsync(jsonReader, cts.Token)
                     .ConfigureAwait(false);
                 var scopes = json.SelectToken("scopes")!;
 
@@ -296,7 +297,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.CreateCollection,
@@ -327,7 +328,7 @@ namespace Couchbase.Management.Collections
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient
-                    .PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                    .PostAsync(uri, content, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -431,7 +432,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.DropCollection,
@@ -443,7 +444,7 @@ namespace Couchbase.Management.Collections
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                using var createResult = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
+                using var createResult = await httpClient.DeleteAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -517,13 +518,13 @@ namespace Couchbase.Management.Collections
             _logger.LogInformation("Attempting drop collection {ScopeName}/{Name} - {Uri}", _redactor.MetaData(spec.ScopeName),
                 _redactor.MetaData(spec.Name), _redactor.SystemData(uri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             try
             {
                 // drop collection
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
-                using var createResult = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
+                using var createResult = await httpClient.DeleteAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 if (createResult.StatusCode != HttpStatusCode.OK)
                 {
@@ -582,7 +583,7 @@ namespace Couchbase.Management.Collections
                 { "name", scopeName }
             }!);
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.CreateScope,
@@ -594,7 +595,7 @@ namespace Couchbase.Management.Collections
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient
-                    .PostAsync(uri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                    .PostAsync(uri, content, cts.Token).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -685,7 +686,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.DropScope,
@@ -697,7 +698,7 @@ namespace Couchbase.Management.Collections
                 // drop scope
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                using var createResult = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
+                using var createResult = await httpClient.DeleteAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -796,7 +797,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.UpdateCollection,
@@ -810,7 +811,7 @@ namespace Couchbase.Management.Collections
                 var request = new HttpRequestMessage(new HttpMethod("PATCH"), uri);
                 request.Content = new FormUrlEncodedContent(dict);
                 requestStopwatch.Restart();
-                using var updateResult = await httpClient.SendAsync(request, cts.FallbackToToken(options.TokenValue))
+                using var updateResult = await httpClient.SendAsync(request, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 

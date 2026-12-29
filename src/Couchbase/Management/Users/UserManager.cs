@@ -10,6 +10,7 @@ using Couchbase.Core;
 using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.IO.HTTP;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -110,7 +111,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             try
             {
@@ -119,7 +120,7 @@ namespace Couchbase.Management.Users
                 // check user exists before trying to read content
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.GetAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -180,7 +181,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             try
             {
@@ -189,7 +190,7 @@ namespace Couchbase.Management.Users
                 // get all users
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.GetAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -246,7 +247,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.UpsertUser,
@@ -259,7 +260,7 @@ namespace Couchbase.Management.Users
                 var content = new FormUrlEncodedContent(user.GetUserFormValues());
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PutAsync(uri, content, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.PutAsync(uri, content, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -302,7 +303,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.DropUser,
@@ -315,7 +316,7 @@ namespace Couchbase.Management.Users
                 // drop user
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.DeleteAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -381,7 +382,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.ChangePassword,
@@ -392,7 +393,7 @@ namespace Couchbase.Management.Users
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(builder.Uri, content, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.PostAsync(builder.Uri, content, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -445,7 +446,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.GetRoles,
@@ -457,7 +458,7 @@ namespace Couchbase.Management.Users
                 // get roles
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.GetAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -516,7 +517,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.GetGroup,
@@ -529,7 +530,7 @@ namespace Couchbase.Management.Users
                 // get group
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.GetAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -591,7 +592,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.GetAllGroups,
@@ -603,7 +604,7 @@ namespace Couchbase.Management.Users
                 // get group
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.GetAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -660,7 +661,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.UpsertGroup,
@@ -674,7 +675,7 @@ namespace Couchbase.Management.Users
                 var content = new FormUrlEncodedContent(GetGroupFormValues(group)!);
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PutAsync(uri, content, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.PutAsync(uri, content, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -725,7 +726,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.DropGroup,
@@ -737,7 +738,7 @@ namespace Couchbase.Management.Users
                 // drop group
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.TokenValue))
+                var result = await httpClient.DeleteAsync(uri, cts.Token)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
