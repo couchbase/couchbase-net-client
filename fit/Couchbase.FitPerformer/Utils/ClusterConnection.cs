@@ -105,6 +105,7 @@ namespace Couchbase.FitPerformer.Utils
                 }
 
                 ApplyAppTelemetryConfig(request.ClusterConfig, clusterOptions);
+                ApplyTimeouts(request.ClusterConfig, clusterOptions);
 
                 if (request.ClusterConfig.HasPreferredServerGroup)
                 {
@@ -197,6 +198,24 @@ namespace Couchbase.FitPerformer.Utils
                 await Task.Delay(ConnectRetryInterval).ConfigureAwait(false);
                 return await CreateAsync(request, loggerFactory, ++retries).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>
+        /// Applies the timeouts the driver sets for the connection. Without them the SDK defaults apply,
+        /// e.g. a KV timeout of 2.5 s where the driver asks for 60 s.
+        /// </summary>
+        private static void ApplyTimeouts(Couchbase.Grpc.Protocol.Shared.ClusterConfig config,
+            ClusterOptions clusterOptions)
+        {
+            if (config.HasKvConnectTimeoutSecs) clusterOptions.KvConnectTimeout = TimeSpan.FromSeconds(config.KvConnectTimeoutSecs);
+            if (config.HasKvTimeoutMillis) clusterOptions.KvTimeout = TimeSpan.FromMilliseconds(config.KvTimeoutMillis);
+            if (config.HasKvDurableTimeoutMillis) clusterOptions.KvDurabilityTimeout = TimeSpan.FromMilliseconds(config.KvDurableTimeoutMillis);
+            if (config.HasKvScanTimeoutSecs) clusterOptions.KvScanTimeout = TimeSpan.FromSeconds(config.KvScanTimeoutSecs);
+            if (config.HasViewTimeoutSecs) clusterOptions.ViewTimeout = TimeSpan.FromSeconds(config.ViewTimeoutSecs);
+            if (config.HasQueryTimeoutSecs) clusterOptions.QueryTimeout = TimeSpan.FromSeconds(config.QueryTimeoutSecs);
+            if (config.HasAnalyticsTimeoutSecs) clusterOptions.AnalyticsTimeout = TimeSpan.FromSeconds(config.AnalyticsTimeoutSecs);
+            if (config.HasSearchTimeoutSecs) clusterOptions.SearchTimeout = TimeSpan.FromSeconds(config.SearchTimeoutSecs);
+            if (config.HasManagementTimeoutSecs) clusterOptions.ManagementTimeout = TimeSpan.FromSeconds(config.ManagementTimeoutSecs);
         }
 
         private static void ApplyAppTelemetryConfig( Couchbase.Grpc.Protocol.Shared.ClusterConfig config,
