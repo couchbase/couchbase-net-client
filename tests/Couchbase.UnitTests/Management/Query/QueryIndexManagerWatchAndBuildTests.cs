@@ -176,7 +176,7 @@ namespace Couchbase.UnitTests.Management.Query
                 if (++polls == 1)
                 {
                     // The first poll and the wait after it leave 0.5 ms.
-                    time.Advance(TimeSpan.FromMilliseconds(949.5));
+                    time.Advance(TimeSpan.FromTicks(9_495_000)); // 949.5 ms; FromMilliseconds rounds to whole ms on .NET Framework
                 }
 
                 return new[] { Index("idx", polls < 2 ? "building" : "online") };
