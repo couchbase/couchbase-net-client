@@ -9,6 +9,7 @@ using Couchbase.Client.Transactions.DataModel;
 using Couchbase.Client.Transactions.LogUtil;
 using Couchbase.Client.Transactions.Support;
 using Couchbase.Core.Exceptions.KeyValue;
+using Couchbase.Core.Logging;
 using Couchbase.Core.IO.Operations;
 using Couchbase.Protostellar.KV.V1;
 using Microsoft.Extensions.Logging;
@@ -36,12 +37,13 @@ namespace Couchbase.Client.Transactions.DataAccess
         private readonly string _prefixedAtrFieldDurability;
         private readonly DurabilityLevel? _atrDurability;
         private readonly ILogger _logger;
+        private readonly Redactor _redactor;
 
 
         private readonly string _atrRoot;
 
 
-        public AtrRepository(string attemptId, TransactionContext overallContext, ICouchbaseCollection atrCollection, string atrId, DurabilityLevel? atrDurability, ILoggerFactory loggerFactory, string? testHookAtrId = null)
+        public AtrRepository(string attemptId, TransactionContext overallContext, ICouchbaseCollection atrCollection, string atrId, DurabilityLevel? atrDurability, ILoggerFactory loggerFactory, Redactor redactor, string? testHookAtrId = null)
         : base(atrCollection, testHookAtrId ?? atrId) {
             // Ugly test hook handling.
             _atrRoot = $"{TransactionFields.AtrFieldAttempts}.{attemptId}";
@@ -61,23 +63,26 @@ namespace Couchbase.Client.Transactions.DataAccess
             _prefixedAtrFieldTransactionId = $"{_atrRoot}.{TransactionFields.AtrFieldTransactionId}";
             _prefixedAtrFieldDurability = $"{_atrRoot}.{TransactionFields.AtrFieldDurability}";
             _logger = loggerFactory.CreateLogger<AtrRepository>();
+            _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _logger.LogDebug("Requested Durability = {durability}", atrDurability);
             _atrDurability = atrDurability ?? DurabilityLevel.Majority;
         }
 
         public override Task<AtrEntry?> FindEntryForTransaction(ICouchbaseCollection atrCollection, string atrId, string? attemptId = null)
-            => FindEntryForTransaction(atrCollection, atrId, attemptId ?? _attemptId, _overallContext?.Config?.KeyValueTimeout, _logger);
+            => FindEntryForTransaction(atrCollection, atrId, attemptId ?? _attemptId, _redactor, _overallContext?.Config?.KeyValueTimeout, _logger);
 
         public static async Task<AtrEntry?> FindEntryForTransaction(
             ICouchbaseCollection atrCollection,
             string atrId,
             string attemptId,
+            Redactor redactor,
             TimeSpan? keyValueTimeout = null,
             ILogger? logger = null
             )
         {
             _ = atrCollection ?? throw new ArgumentNullException(nameof(atrCollection));
             _ = atrId ?? throw new ArgumentNullException(nameof(atrId));
+            _ = redactor ?? throw new ArgumentNullException(nameof(redactor));
 
             ILookupInResult lookupInResult;
             try
@@ -101,7 +106,7 @@ namespace Couchbase.Client.Transactions.DataAccess
                 // in Java.
                 logger?.LogWarning(
                     "ATR document {atrId} in {atrCollection} not found; treating the entry for attempt {attemptId} as missing (BF-CBD-3705)",
-                    atrId, atrCollection.MakeKeyspace(), attemptId);
+                    atrId, redactor.MetaData(atrCollection.MakeKeyspace()), attemptId);
                 return null;
             }
 
@@ -163,7 +168,7 @@ namespace Couchbase.Client.Transactions.DataAccess
             };
 
             _ = await Collection.MutateInAsync(AtrId, specs, GetMutateOpts(StoreSemantics.Replace)).CAF();
-            _logger.LogInformation("Removed ATR {atr}/{atrRoot} on {atrCollection} ", AtrId, _atrRoot, Collection.MakeKeyspace());
+            _logger.LogInformation("Removed ATR {atr}/{atrRoot} on {atrCollection} ", AtrId, _atrRoot, _redactor.MetaData(Collection.MakeKeyspace()));
         }
 
         public override async Task MutateAtrPending(ulong exp, DurabilityLevel documentDurability)
