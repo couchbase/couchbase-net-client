@@ -11,6 +11,7 @@ using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -107,7 +108,10 @@ public class GetMultiMissingAtrEntryTests
             loggerFactory: NullLoggerFactory.Instance,
             cluster: cluster.Object,
             documentRepository: docs.Object,
-            atrRepository: atr);
+            atrRepository: atr,
+            // GetMulti deadlines use this clock, which moves only when a test moves it. It starts at the
+            // real time because the transaction expiry is computed from the real clock.
+            timeProvider: new FakeTimeProvider(DateTimeOffset.UtcNow));
         return (ctx, docs);
     }
 
