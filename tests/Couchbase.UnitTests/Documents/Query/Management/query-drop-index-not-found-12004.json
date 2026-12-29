@@ -1,0 +1,21 @@
+{
+  "requestID": "6f0c6a0e-1f4a-4d0e-9a55-0c1b8a5e2b11",
+  "clientContextID": "1b2f3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  "signature": null,
+  "results": [
+  ],
+  "errors": [
+    {
+      "code": 12004,
+      "msg": "Index Not Found - cause: GSI index index1 not found."
+    }
+  ],
+  "status": "errors",
+  "metrics": {
+    "elapsedTime": "1.0006ms",
+    "executionTime": "1.0006ms",
+    "resultCount": 0,
+    "resultSize": 0,
+    "errorCount": 1
+  }
+}
