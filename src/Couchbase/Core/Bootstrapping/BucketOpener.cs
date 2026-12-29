@@ -154,7 +154,7 @@ namespace Couchbase.Core.Bootstrapping
                     catch (Exception e)
                     {
                         _logger.LogInformation(LoggingEvents.BootstrapEvent, e,
-                            "Bootstrapping: cannot bootstrap bucket {name}.", name);
+                            "Bootstrapping: cannot bootstrap bucket {name}.", _redactor.MetaData(name));
                         lastException = e;
                         // KV answers the bucket select with KeyNotFound when it has no ready bucket of that name,
                         // as for a bucket that was just created.

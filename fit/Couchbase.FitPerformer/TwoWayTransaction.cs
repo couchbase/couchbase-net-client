@@ -61,11 +61,7 @@ namespace Couchbase.FitPerformer
 
         public async Task<Couchbase.Grpc.Protocol.Transactions.TransactionResult> Run(Transactions transactions, TransactionCreateRequest request, ClusterConnection connection, global::Grpc.Core.IServerStreamWriter<TransactionStreamPerformerToDriver>? responseStream = null)
         {
-            foreach (var latch in request.Latches)
-            {
-                var countDownLatch = new CountdownEvent(latch.InitialCount);
-                _latches.TryAdd(latch.Name, countDownLatch);
-            }
+            RegisterLatches(request);
             var ptc = PerTransactionConfigBuilder.Create().Build();
             // The hooks belong to the cluster's Transactions object, so this also clears those of an earlier test. A
             // performance run has no hooks, and many transactions at the same time, so it must not set them each time.
@@ -136,12 +132,31 @@ namespace Couchbase.FitPerformer
             }
         }
 
+        /// <summary>
+        /// Creates the request's latches. Call it before telling the driver the transaction is created: the driver
+        /// can then forward a latch set by another transaction at any time. A latch that already exists is kept.
+        /// </summary>
+        public void RegisterLatches(TransactionCreateRequest request)
+        {
+            foreach (var latch in request.Latches)
+            {
+                _latches.TryAdd(latch.Name, new CountdownEvent(latch.InitialCount));
+            }
+        }
+
         public void HandleRequest(CommandSetLatch setLatchCommand)
         {
             if (_latches.TryGetValue(setLatchCommand.LatchName, out var latch))
             {
                 _log.Debug("Signalling latch: {Name}", setLatchCommand.LatchName);
-                latch.Signal();
+                try
+                {
+                    latch.Signal();
+                }
+                catch (InvalidOperationException)
+                {
+                    // The driver expects the Java behavior of countdown latch, which silently ignores counting down below zero.
+                }
             }
             else
             {

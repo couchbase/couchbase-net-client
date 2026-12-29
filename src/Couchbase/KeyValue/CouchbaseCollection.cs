@@ -1585,7 +1585,7 @@ namespace Couchbase.KeyValue
                 }
             }
 
-            Logger.LogDebug("Completed fetching CID for {scope}.{collection}", ScopeName, Name);
+            Logger.LogDebug("Completed fetching CID for {scope}.{collection}", Redactor.MetaData(ScopeName), Redactor.MetaData(Name));
         }
 
         /// <summary>

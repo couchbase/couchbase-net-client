@@ -492,7 +492,7 @@ namespace Couchbase.Client.Transactions
                 var findEntryTask =
                     _atr?.FindEntryForTransaction(docAtrCollection, blockingTxn.AtrRef.Id!, blockingTxn.Id!.AttemptId)
                     ?? AtrRepository.FindEntryForTransaction(docAtrCollection, blockingTxn.AtrRef.Id!,
-                        blockingTxn.Id!.AttemptId, _config.KeyValueTimeout, Logger);
+                        blockingTxn.Id!.AttemptId, Redactor, _config.KeyValueTimeout, Logger);
 
                 AtrEntry? atrEntry = null;
                 try
@@ -2357,6 +2357,7 @@ namespace Couchbase.Client.Transactions
                         atrId: atrId,
                         atrDurability: _config.DurabilityLevel,
                         loggerFactory: _loggerFactory,
+                        redactor: Redactor,
                         testHookAtrId: testHookAtrId);
 
                     // Inform the LostTransactionCleanup that we may need to clean this collection
@@ -2504,7 +2505,7 @@ namespace Couchbase.Client.Transactions
                 txn.ValidateMinimum();
                 AtrEntry? otherAtr = _atr == null
                     ? await AtrRepository.FindEntryForTransaction(otherAtrCollection, txn.AtrRef!.Id!,
-                        txn.Id!.AttemptId!, _config.KeyValueTimeout, Logger).CAF()
+                        txn.Id!.AttemptId!, Redactor, _config.KeyValueTimeout, Logger).CAF()
                     : await _atr.FindEntryForTransaction(otherAtrCollection, txn.AtrRef!.Id!, txn.Id?.AttemptId).CAF();
 
                 if (otherAtr == null)

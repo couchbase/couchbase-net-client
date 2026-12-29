@@ -254,7 +254,7 @@ internal class GetMultiManager<TSpec, TResult>
             var atrTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
 
             var atr = await AtrRepository.FindEntryForTransaction(atrCollection!, atrRef.Id!, id.AttemptId,
-                atrTimeout, _logger).CAF();
+                _redactor, atrTimeout, _logger).CAF();
             if (atr == null)
             {
                 // the txn could have expired pre-commit and been cleaned up, or it could have been

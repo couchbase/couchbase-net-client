@@ -633,6 +633,29 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
             logger.Log.All.Where(e => e.EventId.Id == 0).Select(e => e.Message).ToArray());
     }
 
+    // NCBC-4346. A bucket name is metadata, so the refresher logs tag it <md>, not <sd>.
+    [Fact]
+    public async Task Push_WithFullRedaction_TagsTheBucketNameAsMetadata()
+    {
+        var clock = new SteppableClock();
+        var bucket = CreateBucketMock(initialConfig: Version(2));
+        using var context = bucket.Context;
+        AddNode(bucket, "node-0", push: true)
+            .Setup(x => x.GetBucketConfig(It.IsAny<ConfigVersion?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Version(3));
+
+        var logger = new ListLogger<BucketConfigRefresher>(LogLevel.Debug);
+        using var refresher = CreateRefresher(bucket, clock, logger, RedactionLevel.Full);
+        refresher.Start();
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        refresher.RequestRefresh(new ConfigVersion(1, 3));
+        await clock.WaitForSleepAsync(PollInterval).WaitAsync(Deadline);
+
+        Assert.Contains("New config 1.3 for <md>default</md>, the client had 1.2", logger.Messages);
+        Assert.DoesNotContain(logger.Messages, m => m.Contains("<sd>default</sd>"));
+    }
+
     [Fact]
     public async Task Push_WhenEveryNodeReturnsTheSameOlderVersion_PublishesItOncePerPass()
     {
@@ -1855,12 +1878,12 @@ public class BucketConfigRefresherTests(ITestOutputHelper outputHelper)
     }
 
     private BucketConfigRefresher CreateRefresher(BucketBase bucket, TimeProvider clock, ILogger? logger = null,
-        [CallerMemberName] string caller = "")
+        RedactionLevel redactionLevel = RedactionLevel.None, [CallerMemberName] string caller = "")
     {
         // The config handler mock the bucket context publishes to.
         var configHandler = bucket.Context.ServiceProvider.GetRequiredService<IConfigHandler>();
         return new BucketConfigRefresher(bucket, configHandler, logger ?? new TestOutputLogger(outputHelper, caller),
-            new Redactor(RedactionLevel.None), clock);
+            new Redactor(redactionLevel), clock);
     }
 
     /// <summary>
