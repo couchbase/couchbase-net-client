@@ -148,26 +148,32 @@ namespace Couchbase.FitPerformer.Utils
                         transactionConfig.MetadataCollection = TxnOptionsUtil.ConvertCollectionToKeyspace(request.ClusterConfig.TransactionsConfig.MetadataCollection);
                     }
 
-                    if (request.ClusterConfig.TransactionsConfig.CleanupConfig is not null)
+                    var cleanupConfig = request.ClusterConfig.TransactionsConfig.CleanupConfig;
+                    if (cleanupConfig is not null)
                     {
+                        // A flag the driver leaves unset keeps the SDK default.
                         var cleanupBuilder = TransactionCleanupConfigBuilder.Create();
-                        cleanupBuilder.CleanupClientAttempts(request.ClusterConfig.TransactionsConfig.CleanupConfig.HasCleanupClientAttempts && request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupClientAttempts);
-                        cleanupBuilder.CleanupLostAttempts(
-                            request.ClusterConfig.TransactionsConfig.CleanupConfig.HasCleanupLostAttempts &&
-                            request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupLostAttempts);
-                        if (request.ClusterConfig.TransactionsConfig.CleanupConfig.HasCleanupWindowMillis)
+                        if (cleanupConfig.HasCleanupClientAttempts)
                         {
-                            cleanupBuilder.CleanupWindow(TimeSpan.FromMilliseconds(request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupWindowMillis));
+                            cleanupBuilder.CleanupClientAttempts(cleanupConfig.CleanupClientAttempts);
                         }
-                        // deal with the CleanupCollections
-                        foreach( var coll in request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupCollection)
+                        if (cleanupConfig.HasCleanupLostAttempts)
+                        {
+                            cleanupBuilder.CleanupLostAttempts(cleanupConfig.CleanupLostAttempts);
+                        }
+                        if (cleanupConfig.HasCleanupWindowMillis)
+                        {
+                            cleanupBuilder.CleanupWindow(TimeSpan.FromMilliseconds(cleanupConfig.CleanupWindowMillis));
+                        }
+                        foreach (var coll in cleanupConfig.CleanupCollection)
                         {
                             cleanupBuilder.AddCollection(TxnOptionsUtil.ConvertCollectionToKeyspace(coll));
                         }
 
                         transactionConfig.CleanupConfig = cleanupBuilder.Build();
-                        clusterOptions.TransactionsConfig = transactionConfig;
                     }
+
+                    clusterOptions.TransactionsConfig = transactionConfig;
                 }
             }
 
