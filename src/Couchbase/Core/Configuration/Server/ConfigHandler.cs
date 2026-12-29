@@ -80,7 +80,7 @@ namespace Couchbase.Core.Configuration.Server
             {
                 if ((name is null || listener.Key == name) && !listener.Value.Started)
                 {
-                    _logger.LogDebug("Starting the HTTP streaming listener of {name}.", listener.Key);
+                    _logger.LogDebug("Starting the HTTP streaming listener of {name}.", _context.Redactor.MetaData(listener.Key));
                     try
                     {
                         listener.Value.StartListening();

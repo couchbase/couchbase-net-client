@@ -264,20 +264,20 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
     /// </remarks>
     public void RequestRefresh(ConfigVersion version)
     {
-        LogServerPushedVersion(Redactor.SystemData(Name), version);
+        LogServerPushedVersion(Redactor.MetaData(Name), version);
         PushedVersion? pushed = null;
         var latest = Volatile.Read(ref _latestPushed);
         while (true)
         {
             if (latest is not null && version <= latest.Version)
             {
-                LogSkippingPushedVersion(Redactor.SystemData(Name), version, latest.Version);
+                LogSkippingPushedVersion(Redactor.MetaData(Name), version, latest.Version);
                 return;
             }
 
             if (CurrentVersion is { } current && version <= current)
             {
-                LogSkippingPushedVersion(Redactor.SystemData(Name), version, current);
+                LogSkippingPushedVersion(Redactor.MetaData(Name), version, current);
                 return;
             }
 
@@ -300,7 +300,7 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
     /// </summary>
     public void RequestRefresh()
     {
-        LogServerPushedNoVersion(Redactor.SystemData(Name));
+        LogServerPushedNoVersion(Redactor.MetaData(Name));
         Volatile.Write(ref _refreshRequested, 1);
         WakeUp();
     }
@@ -348,7 +348,7 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
                 catch (Exception ex) when (ex is not DocumentNotFoundException && !token.IsCancellationRequested)
                 {
                     // The loop must go on. The wait stops a repeated error from spinning it.
-                    LogRefreshFailed(ex, Redactor.SystemData(Name));
+                    LogRefreshFailed(ex, Redactor.MetaData(Name));
                     await SleepAsync(wakeUp, OrDefault(Context.ClusterOptions.ConfigPollInterval), token)
                         .ConfigureAwait(false);
                 }
@@ -359,11 +359,11 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
         }
         catch (DocumentNotFoundException)
         {
-            LogSwitchingToHttpStreaming(Redactor.SystemData(Name));
+            LogSwitchingToHttpStreaming(Redactor.MetaData(Name));
             StartHttpStreaming();
         }
 
-        LogLoopExited(Redactor.SystemData(Name));
+        LogLoopExited(Redactor.MetaData(Name));
     }
 
     /// <summary>
@@ -430,7 +430,7 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
             _lastPoll = _timeProvider.GetTimestamp();
             if (!pushDue && !refreshDue && !ShouldPoll(nodes))
             {
-                LogPollSkipped(Redactor.SystemData(Name));
+                LogPollSkipped(Redactor.MetaData(Name));
                 return;
             }
         }
@@ -439,18 +439,18 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
         {
             // No node has KV yet. The cluster refresher, for one, starts before the bootstrap adds its nodes. The pass
             // asks nothing and signals nothing.
-            LogNoKvNodes(Redactor.SystemData(Name));
+            LogNoKvNodes(Redactor.MetaData(Name));
         }
         else if (liveNodes.Count == 0)
         {
             // Every node is dead, which counts as every fetch failing.
-            LogNoLiveKvNodes(Redactor.SystemData(Name));
+            LogNoLiveKvNodes(Redactor.MetaData(Name));
             SignalRefreshFailed();
         }
         else if (nodes.Count == 0 && firstAttempts > 0)
         {
             // The pass asks no node. A pushed version still goes through the retry delays below, so the loop does not spin.
-            LogNoConnectedKvNodes(Redactor.SystemData(Name), firstAttempts);
+            LogNoConnectedKvNodes(Redactor.MetaData(Name), firstAttempts);
         }
 
         var (answered, config) = await FetchAsync(nodes, failedFirstConnects, firstAttempts, currentVersion,
@@ -471,7 +471,7 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
         if (config is not null && currentVersion is not null && config.ConfigVersion <= currentVersion
             && pendingVersion is { } pushed && config.ConfigVersion < pushed)
         {
-            LogFetchedConfigOlder(Redactor.SystemData(Name), config.ConfigVersion, pushed);
+            LogFetchedConfigOlder(Redactor.MetaData(Name), config.ConfigVersion, pushed);
         }
     }
 
@@ -512,7 +512,7 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
             try
             {
                 var knownVersion = newest?.ConfigVersion ?? currentVersion;
-                LogFetching(Redactor.SystemData(Name), Redactor.SystemData(node.EndPoint), knownVersion);
+                LogFetching(Redactor.MetaData(Name), Redactor.SystemData(node.EndPoint), knownVersion);
                 config = await FetchFromNodeAsync(node, knownVersion, timeout, token).ConfigureAwait(false);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
@@ -528,7 +528,7 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
 
                 // A failed node does not end the pass, so the next node can still answer.
                 failed++;
-                LogConfigFetchFailed(ex, Redactor.SystemData(Name), Redactor.SystemData(node.EndPoint));
+                LogConfigFetchFailed(ex, Redactor.MetaData(Name), Redactor.SystemData(node.EndPoint));
                 continue;
             }
 
@@ -544,7 +544,7 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
                 // at once, as the next node can take up to the fetch timeout to answer.
                 if (currentVersion is null || config.ConfigVersion > currentVersion)
                 {
-                    LogConfigPublished(Redactor.SystemData(Name), config.ConfigVersion, clientVersion);
+                    LogConfigPublished(Redactor.MetaData(Name), config.ConfigVersion, clientVersion);
                     Publish(config);
                 }
             }
@@ -561,18 +561,18 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
         {
             if (firstAttempts == 0)
             {
-                LogAllNodesFailed(Redactor.SystemData(Name), failed, failedFirstConnects);
+                LogAllNodesFailed(Redactor.MetaData(Name), failed, failedFirstConnects);
                 SignalRefreshFailed();
             }
             else
             {
-                LogRefreshFailureHeldBack(Redactor.SystemData(Name), firstAttempts);
+                LogRefreshFailureHeldBack(Redactor.MetaData(Name), firstAttempts);
             }
         }
 
         if (pendingVersion is { } version)
         {
-            LogPushedVersionNotFound(Redactor.SystemData(Name), version, currentVersion, behind, failed);
+            LogPushedVersionNotFound(Redactor.MetaData(Name), version, currentVersion, behind, failed);
         }
 
         return (behind > 0, newest);
@@ -591,14 +591,14 @@ internal abstract partial class ConfigRefresher<TConfig> : IDisposable where TCo
         }
         else if (_retries.TryNextRetry(pending, currentVersion, out var delay))
         {
-            LogRetryingPushedVersion(Redactor.SystemData(Name), pending, _retries.Retries, delay);
+            LogRetryingPushedVersion(Redactor.MetaData(Name), pending, _retries.Retries, delay);
             _retryVersion = pending;
             _retryFrom = _timeProvider.GetTimestamp();
             _retryDelay = delay;
         }
         else
         {
-            LogGaveUpOnPushedVersion(Redactor.SystemData(Name), pending, _retries.Retries);
+            LogGaveUpOnPushedVersion(Redactor.MetaData(Name), pending, _retries.Retries);
 
             // Both marks are dropped together, so a later push below this version is fetched and this version is not
             // asked for again until it is pushed again. A newer push that came during the pass stays and is fetched on

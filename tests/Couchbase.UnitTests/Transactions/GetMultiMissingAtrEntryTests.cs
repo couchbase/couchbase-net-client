@@ -92,7 +92,7 @@ public class GetMultiMissingAtrEntryTests
 
         var overallContext = new TransactionContext("txn-ours", DateTimeOffset.UtcNow, new TransactionsConfig(), null);
         var atr = new AtrRepository("attempt-ours", overallContext, collection.Object, "_txn:atr-ours",
-            atrDurability: null, NullLoggerFactory.Instance);
+            atrDurability: null, NullLoggerFactory.Instance, new Redactor(RedactionLevel.None));
 
         var services = new Mock<IServiceProvider>();
         services.Setup(s => s.GetService(typeof(ITypeTranscoder))).Returns(new JsonTranscoder());
