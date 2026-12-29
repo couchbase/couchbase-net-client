@@ -27,6 +27,8 @@ namespace Couchbase.Management.Query
         /// <param name="indexNames">The names of the indexes to watch.</param>
         /// <param name="options">Any optional parameters. <see cref="WatchQueryIndexOptions.Timeout"/> limits the whole watch.</param>
         /// <returns>A <see cref="Task"/> for awaiting.</returns>
+        /// <exception cref="System.ArgumentNullException"><paramref name="bucketName"/> or <paramref name="indexNames"/> is null.</exception>
+        /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">An index name is null, or the timeout is negative and not <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>.</exception>
         /// <exception cref="Couchbase.Core.Exceptions.IndexNotFoundException">An index, or the primary index when watched, does not exist.</exception>
         /// <exception cref="Couchbase.Core.Exceptions.UnambiguousTimeoutException">An index is not online when the timeout ends.</exception>
         /// <exception cref="System.OperationCanceledException">The cancellation token was cancelled.</exception>

@@ -54,6 +54,8 @@ public interface ICollectionQueryIndexManager
     /// <param name="duration">The time allowed for the whole watch. It replaces any timeout set in the options.</param>
     /// <param name="options">Any optional parameters.</param>
     /// <returns>A <see cref="Task"/> for awaiting.</returns>
+    /// <exception cref="System.ArgumentNullException"><paramref name="indexNames"/> is null.</exception>
+    /// <exception cref="Couchbase.Core.Exceptions.InvalidArgumentException">An index name is null, <paramref name="duration"/> is negative and not <see cref="System.Threading.Timeout.InfiniteTimeSpan"/>, or the options set a scope or collection name.</exception>
     /// <exception cref="Couchbase.Core.Exceptions.IndexNotFoundException">An index, or the primary index when watched, does not exist.</exception>
     /// <exception cref="Couchbase.Core.Exceptions.UnambiguousTimeoutException">An index is not online when the duration ends.</exception>
     /// <exception cref="System.OperationCanceledException">The cancellation token was cancelled.</exception>

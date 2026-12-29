@@ -166,6 +166,8 @@ namespace Couchbase.UnitTests.Management.Query
         [InlineData("scope", null, "SELECT idx.* FROM system:indexes AS idx WHERE (bucket_id=$bucketName AND scope_id=$scopeName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
         [InlineData("_default", "_default", "SELECT idx.* FROM system:indexes AS idx WHERE ((bucket_id=$bucketName AND scope_id=$scopeName AND keyspace_id=$collectionName) OR (bucket_id IS MISSING and keyspace_id=$bucketName)) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
         [InlineData("scope", "collection", "SELECT idx.* FROM system:indexes AS idx WHERE (bucket_id=$bucketName AND scope_id=$scopeName AND keyspace_id=$collectionName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
+        // Only _default._default holds the indexes created before collections existed.
+        [InlineData("scope", "_default", "SELECT idx.* FROM system:indexes AS idx WHERE (bucket_id=$bucketName AND scope_id=$scopeName AND keyspace_id=$collectionName) AND `using`=\"gsi\" ORDER BY is_primary DESC, name ASC")]
         public void Test_CreateGetAllIndexesStatement(string scopeName, string collectionName, string expected)
         {
             //arrange

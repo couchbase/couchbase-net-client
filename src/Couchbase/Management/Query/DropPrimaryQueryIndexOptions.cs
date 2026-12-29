@@ -76,7 +76,7 @@ namespace Couchbase.Management.Query
         /// <summary>
         /// Does not throw an <see cref="Couchbase.Core.Exceptions.IndexNotFoundException"/> if the index does not exist.
         /// </summary>
-        /// <remarks>A drop cannot fail because the index exists. This option sets the same flag as <see cref="IgnoreIfNotExists"/>.</remarks>
+        /// <remarks>Alias for <see cref="IgnoreIfNotExists"/>.</remarks>
         /// <param name="ignoreIfExists">True to ignore an index that does not exist.</param>
         /// <returns>This class for method chaining.</returns>
         [Obsolete("Use IgnoreIfNotExists instead.")]

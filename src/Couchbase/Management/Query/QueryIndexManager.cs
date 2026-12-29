@@ -27,15 +27,18 @@ namespace Couchbase.Management.Query
         private readonly Redactor _redactor;
         private readonly IRequestTracer _tracer;
         private readonly TimeProvider _timeProvider;
+        private readonly TimeSpan _managementTimeout;
 
         public QueryIndexManager(IQueryClient queryClient, ILogger<QueryIndexManager> logger, Redactor redactor,
-            IRequestTracer? tracer = null, TimeProvider? timeProvider = null)
+            IRequestTracer? tracer = null, TimeProvider? timeProvider = null, ClusterOptions? clusterOptions = null)
         {
             _queryClient = queryClient ?? throw new ArgumentNullException(nameof(queryClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _tracer = tracer ?? NoopRequestTracer.Instance;
             _timeProvider = timeProvider ?? TimeProvider.System;
+            // Each query of an operation without a deadline gets this timeout, as the server needs a finite one.
+            _managementTimeout = clusterOptions?.ManagementTimeout ?? ClusterOptions.Default.ManagementTimeout;
         }
 
         public async Task BuildDeferredIndexesAsync(string bucketName, BuildDeferredQueryIndexOptions? options = null)
@@ -61,12 +64,18 @@ namespace Couchbase.Management.Query
 
                 // Without a scope and collection, the keyspace is the bucket, which is the default collection
                 // (RFC 0054). Listing the whole bucket would also return other collections' indexes.
+                deadline.ThrowIfCallerCancelled();
+                if (!deadline.TryGetQueryTimeout(_managementTimeout, out var listTimeout))
+                {
+                    throw BuildTimeout(options.TimeoutValue, null);
+                }
+
                 IEnumerable<QueryIndex> indexes;
                 try
                 {
                     indexes = await GetAllIndexesAsync(bucketName,
                         KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue, options.QueryContext,
-                            deadline.Token, options.TimeoutValue)).ConfigureAwait(false);
+                            deadline.Token, listTimeout, rootSpan)).ConfigureAwait(false);
                 }
                 catch (Exception e) when (OperationDeadline.IsInterruption(e))
                 {
@@ -81,17 +90,17 @@ namespace Couchbase.Management.Query
                 }
 
                 // Nothing deferred: the list completed, so there is nothing left to do, even if the deadline has now passed.
-                var deferred = indexes.Where(i => i.State == "deferred").Select(i => i.Name).ToList();
+                var deferred = indexes.Where(i => i.State == "deferred" && i.Name != null).Select(i => i.Name).ToList();
                 if (deferred.Count > 0)
                 {
                     // One statement for all of them: concurrent BUILDs on one keyspace can fail on the server.
                     var statement = QueryGenerator.CreateBuildDeferredIndexesStatement(bucketName, deferred, options);
-                    if (deadline.Expired)
+                    deadline.ThrowIfCallerCancelled();
+                    if (!deadline.TryGetQueryTimeout(_managementTimeout, out var buildTimeout))
                     {
                         throw BuildTimeout(options.TimeoutValue, null);
                     }
 
-                    var buildTimeout = deadline.Remaining;
                     try
                     {
                         // Dispose the result: it owns the response stream and the HTTP client.
@@ -379,6 +388,8 @@ namespace Couchbase.Management.Query
 
                 var indexes = new List<QueryIndex>();
                 // The query's own timeout ends when the result is returned, so the token must also stop the read.
+                // A serializer that reads a row synchronously (the default, Newtonsoft) cannot be stopped inside
+                // a row: that limit is in the query result, not here.
                 await foreach (var row in result.WithCancellation(options.TokenValue).ConfigureAwait(false))
                 {
                     indexes.Add(row);
@@ -390,8 +401,11 @@ namespace Couchbase.Management.Query
             catch (Exception exception)
             {
                 tracker.SetError(exception);
-                _logger.LogError(exception, "Error trying to get query indexes for bucket {bucketName}",
-                    _redactor.MetaData(bucketName));
+                if (exception is not OperationCanceledException)
+                {
+                    _logger.LogError(exception, "Error trying to get query indexes for bucket {bucketName}",
+                        _redactor.MetaData(bucketName));
+                }
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 
@@ -408,7 +422,11 @@ namespace Couchbase.Management.Query
             }
 
             using var rootSpan = RootSpan(OuterRequestSpans.ManagerSpan.Query.WatchQueryIndex, options.RequestSpanValue);
-            var names = new HashSet<string>(indexNames);
+            var names = new HashSet<string>(indexNames, StringComparer.Ordinal);
+            if (names.Contains(null!))
+            {
+                ThrowHelper.ThrowInvalidArgumentException("An index name must not be null.");
+            }
             var indexesToWatch = string.Join(", ", names);
             _logger.LogInformation("Attempting to watch pending indexes ({indexesToWatch}) for bucket {bucketName}",
                 _redactor.MetaData(indexesToWatch), _redactor.MetaData(bucketName));
@@ -433,19 +451,17 @@ namespace Couchbase.Management.Query
                 while (true)
                 {
                     deadline.ThrowIfCallerCancelled();
-                    if (deadline.Expired)
+                    if (!deadline.TryGetQueryTimeout(_managementTimeout, out var pollTimeout))
                     {
                         throw WatchTimeout(timeout, notReady, pollError);
                     }
 
-                    // Without a deadline, a poll gets the default management timeout, as the server needs a finite one.
-                    var pollTimeout = deadline.IsInfinite ? ClusterOptions.Default.ManagementTimeout : deadline.Remaining;
                     IEnumerable<QueryIndex>? indexes = null;
                     try
                     {
                         indexes = await GetAllIndexesAsync(bucketName,
                             KeyspaceIndexesOptions(options.ScopeNameValue, options.CollectionNameValue,
-                                options.QueryContext, deadline.Token, pollTimeout)).ConfigureAwait(false);
+                                options.QueryContext, deadline.Token, pollTimeout, rootSpan)).ConfigureAwait(false);
                         pollError = null;
                     }
                     catch (Exception e) when (OperationDeadline.IsInterruption(e))
@@ -473,14 +489,14 @@ namespace Couchbase.Management.Query
                             _redactor.MetaData(indexesToWatch));
                     }
 
-                    if (deadline.Expired)
+                    if (!deadline.TryCapDelay(delay, out var cappedDelay))
                     {
                         throw WatchTimeout(timeout, notReady, pollError);
                     }
 
                     try
                     {
-                        await _timeProvider.Delay(deadline.Cap(delay), deadline.Token).ConfigureAwait(false);
+                        await _timeProvider.Delay(cappedDelay, deadline.Token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException e)
                     {
@@ -516,20 +532,22 @@ namespace Couchbase.Management.Query
         /// </summary>
         private Dictionary<string, string> IndexesNotReady(IEnumerable<QueryIndex> indexes, ISet<string> names, bool watchPrimary)
         {
-            var matching = indexes.Where(i => names.Contains(i.Name) || (watchPrimary && i.IsPrimary)).ToList();
+            var matching = indexes
+                .Where(i => i.Name != null && (names.Contains(i.Name) || (watchPrimary && i.IsPrimary)))
+                .ToList();
 
             if (watchPrimary && !matching.Any(i => i.IsPrimary))
             {
                 throw new IndexNotFoundException($"Index not found: {_redactor.MetaData("#primary")}");
             }
 
-            var missing = names.Except(matching.Select(i => i.Name)).ToList();
+            var missing = names.Except(matching.Select(i => i.Name), StringComparer.Ordinal).ToList();
             if (missing.Count > 0)
             {
                 throw new IndexNotFoundException($"Index not found: {_redactor.MetaData(string.Join(", ", missing))}");
             }
 
-            var notReady = new Dictionary<string, string>();
+            var notReady = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var index in matching.Where(i => i.State != "online"))
             {
                 notReady[index.Name] = index.State;
@@ -563,7 +581,7 @@ namespace Couchbase.Management.Query
         /// bucket, which is the default collection.
         /// </summary>
         private static GetAllQueryIndexOptions KeyspaceIndexesOptions(string? scopeName, string? collectionName,
-            string? queryContext, CancellationToken token, TimeSpan timeout)
+            string? queryContext, CancellationToken token, TimeSpan timeout, IRequestSpan parentSpan)
         {
             var options = new GetAllQueryIndexOptions
             {
@@ -573,6 +591,7 @@ namespace Couchbase.Management.Query
             };
             options.CancellationToken(token);
             options.Timeout(timeout);
+            options.RequestSpan(parentSpan);
             return options;
         }
 
@@ -588,11 +607,18 @@ namespace Couchbase.Management.Query
         /// <summary>
         /// The end of an operation's timeout, and a token that ends when the deadline passes or the caller
         /// cancels. Pass the token to each query and to the read of its rows: the query's own timeout ends when
-        /// the result is returned, so only this token stops a stall in the rows.
+        /// the result is returned, so only this token stops a stall in the rows, where the serializer reads
+        /// them asynchronously.
         /// <see cref="Timeout.InfiniteTimeSpan"/> means no deadline.
         /// </summary>
         private sealed class OperationDeadline : IDisposable
         {
+            // A longer timeout would overflow the timer and HttpClient.Timeout, so it means no deadline.
+            private static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
+            // The query timeout is sent in whole milliseconds, and "0ms" would turn off the server's timeout.
+            private static readonly TimeSpan MinQueryTimeout = TimeSpan.FromMilliseconds(1);
+
             private readonly TimeProvider _timeProvider;
             private readonly long _started;
             private readonly TimeSpan _timeout;
@@ -604,32 +630,82 @@ namespace Couchbase.Management.Query
             {
                 _timeProvider = timeProvider;
                 _started = timeProvider.GetTimestamp();
-                _timeout = timeout;
+                _timeout = timeout > MaxTimeout ? Timeout.InfiniteTimeSpan : timeout;
                 _callerToken = callerToken;
-                _deadlineSource = timeProvider.CreateCancellationTokenSource(timeout);
-                _linkedSource = CancellationTokenSource.CreateLinkedTokenSource(callerToken, _deadlineSource.Token);
+                _deadlineSource = timeProvider.CreateCancellationTokenSource(_timeout);
+                try
+                {
+                    _linkedSource = CancellationTokenSource.CreateLinkedTokenSource(callerToken, _deadlineSource.Token);
+                }
+                catch
+                {
+                    _deadlineSource.Dispose();
+                    throw;
+                }
             }
 
             /// <summary>Ends when the deadline passes or the caller cancels.</summary>
             public CancellationToken Token => _linkedSource.Token;
 
-            public bool IsInfinite => _timeout == Timeout.InfiniteTimeSpan;
+            private bool IsInfinite => _timeout == Timeout.InfiniteTimeSpan;
 
-            /// <summary>The time left, or <see cref="Timeout.InfiniteTimeSpan"/> without a deadline.</summary>
-            public TimeSpan Remaining => IsInfinite ? Timeout.InfiniteTimeSpan : _timeout - _timeProvider.GetElapsedTime(_started);
+            public bool Expired => !TryGetRemaining(out _);
 
-            public bool Expired => !IsInfinite && (_deadlineSource.IsCancellationRequested || Remaining <= TimeSpan.Zero);
-
-            /// <summary>The delay, cut so that it ends no later than the deadline.</summary>
-            public TimeSpan Cap(TimeSpan delay)
+            /// <summary>
+            /// The timeout for the next query: the time left, at least 1 ms, or <paramref name="noDeadlineTimeout"/>
+            /// without a deadline. False if the deadline has passed. Reads the clock once.
+            /// </summary>
+            public bool TryGetQueryTimeout(TimeSpan noDeadlineTimeout, out TimeSpan timeout)
             {
                 if (IsInfinite)
                 {
-                    return delay;
+                    timeout = noDeadlineTimeout;
+                    return true;
                 }
 
-                var remaining = Remaining;
-                return remaining < delay ? remaining : delay;
+                if (!TryGetRemaining(out var remaining))
+                {
+                    timeout = TimeSpan.Zero;
+                    return false;
+                }
+
+                timeout = remaining < MinQueryTimeout ? MinQueryTimeout : remaining;
+                return true;
+            }
+
+            /// <summary>
+            /// The delay, cut so that it ends no later than the deadline. False if the deadline has passed.
+            /// Reads the clock once.
+            /// </summary>
+            public bool TryCapDelay(TimeSpan delay, out TimeSpan capped)
+            {
+                if (IsInfinite)
+                {
+                    capped = delay;
+                    return true;
+                }
+
+                if (!TryGetRemaining(out var remaining))
+                {
+                    capped = TimeSpan.Zero;
+                    return false;
+                }
+
+                capped = remaining < delay ? remaining : delay;
+                return true;
+            }
+
+            /// <summary>The time left, from one read of the clock. False if the deadline has passed.</summary>
+            private bool TryGetRemaining(out TimeSpan remaining)
+            {
+                if (IsInfinite)
+                {
+                    remaining = Timeout.InfiniteTimeSpan;
+                    return true;
+                }
+
+                remaining = _timeout - _timeProvider.GetElapsedTime(_started);
+                return !_deadlineSource.IsCancellationRequested && remaining > TimeSpan.Zero;
             }
 
             public void ThrowIfCallerCancelled() => _callerToken.ThrowIfCancellationRequested();

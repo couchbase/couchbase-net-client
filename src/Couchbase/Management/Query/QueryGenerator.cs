@@ -65,14 +65,13 @@ namespace Couchbase.Management.Query
 
         public static string CreateGetAllIndexesStatement(GetAllQueryIndexOptions options)
         {
-            if (options.CollectionNameValue != null && options.CollectionNameValue == Default)
+            // Only the default collection of the default scope also holds the indexes created before
+            // collections existed (RFC 0054).
+            if (options.CollectionNameValue != null)
             {
-                return DefaultCollectionAllIndexesStatement;
-            }
-
-            if (options.CollectionNameValue != null && options.CollectionNameValue != Default)
-            {
-                return NonDefaultCollectionAllIndexesStatement;
+                return options.ScopeNameValue == Default && options.CollectionNameValue == Default
+                    ? DefaultCollectionAllIndexesStatement
+                    : NonDefaultCollectionAllIndexesStatement;
             }
 
             if (options.ScopeNameValue != null)

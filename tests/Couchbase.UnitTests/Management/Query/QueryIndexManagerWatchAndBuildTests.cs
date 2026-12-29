@@ -96,7 +96,7 @@ namespace Couchbase.UnitTests.Management.Query
             var client = new ScriptedQueryClient(_ =>
                 new[] { Index("idx", ++polls < 200 ? "building" : "online") });
             var time = new TimerSignallingTimeProvider(hasDeadline: false);
-            var manager = Manager(client, time);
+            var manager = Manager(client, time, new ClusterOptions { ManagementTimeout = TimeSpan.FromSeconds(12) });
 
             var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
                 new WatchQueryIndexOptions().Timeout(Timeout.InfiniteTimeSpan));
@@ -104,8 +104,91 @@ namespace Couchbase.UnitTests.Management.Query
 
             await watch;
             Assert.Equal(200, polls);
-            // Each poll gets the default management timeout: the server needs a finite one.
+            // Each poll gets the configured management timeout: the server needs a finite one.
+            Assert.All(client.Calls, c => Assert.Equal(TimeSpan.FromSeconds(12), c.Timeout));
+        }
+
+        // A timeout too long for the timer or HttpClient.Timeout means no deadline.
+        [Theory]
+        [InlineData(30)]
+        [InlineData(50)]
+        [InlineData(-1)]
+        public async Task Watch_Timeout_Longer_Than_The_Timer_Allows_Means_No_Deadline(int days)
+        {
+            var timeout = days < 0 ? TimeSpan.MaxValue : TimeSpan.FromDays(days);
+            var polls = 0;
+            var client = new ScriptedQueryClient(_ => new[] { Index("idx", ++polls < 3 ? "building" : "online") });
+            var time = new TimerSignallingTimeProvider(hasDeadline: false);
+            var manager = Manager(client, time);
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" }, new WatchQueryIndexOptions().Timeout(timeout));
+            await time.AdvanceTimersUntilAsync(watch, Backstop);
+
+            await watch;
+            Assert.Equal(3, polls);
             Assert.All(client.Calls, c => Assert.Equal(ClusterOptions.Default.ManagementTimeout, c.Timeout));
+        }
+
+        [Fact]
+        public async Task Watch_Zero_Timeout_Throws_Timeout_Without_A_Poll()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("idx", "online") });
+            var manager = Manager(client, new FakeTimeProvider());
+
+            await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.Zero)));
+            Assert.Empty(client.Calls);
+        }
+
+        [Fact]
+        public async Task Watch_Already_Cancelled_Throws_OperationCanceled_Without_A_Poll()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("idx", "online") });
+            var manager = Manager(client, new FakeTimeProvider());
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.WatchIndexesAsync("b",
+                new[] { "idx" }, new WatchQueryIndexOptions().CancellationToken(cts.Token)));
+            Assert.Equal(cts.Token, ex.CancellationToken);
+            Assert.Empty(client.Calls);
+        }
+
+        [Fact]
+        public async Task Watch_Null_Index_Name_Throws_InvalidArgument()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("idx", "online") });
+            var manager = Manager(client, new FakeTimeProvider());
+
+            await Assert.ThrowsAsync<InvalidArgumentException>(() =>
+                manager.WatchIndexesAsync("b", new[] { "idx", null! }));
+            Assert.Empty(client.Calls);
+        }
+
+        // The query timeout is sent in whole milliseconds, so a remainder under 1 ms must not become "0ms".
+        [Fact]
+        public async Task Watch_Poll_Gets_At_Least_One_Millisecond()
+        {
+            var time = new FakeTimeProvider();
+            var polls = 0;
+            var client = new ScriptedQueryClient(_ =>
+            {
+                if (++polls == 1)
+                {
+                    // The first poll and the wait after it leave 0.5 ms.
+                    time.Advance(TimeSpan.FromMilliseconds(949.5));
+                }
+
+                return new[] { Index("idx", polls < 2 ? "building" : "online") };
+            });
+            var manager = Manager(client, time);
+
+            var watch = manager.WatchIndexesAsync("b", new[] { "idx" },
+                new WatchQueryIndexOptions().Timeout(TimeSpan.FromSeconds(1)));
+            time.Advance(TimeSpan.FromMilliseconds(50));
+            await watch.WaitAsync(Backstop);
+
+            Assert.Equal(TimeSpan.FromMilliseconds(1), client.Calls[1].Timeout);
         }
 
         [Fact]
@@ -434,6 +517,78 @@ namespace Couchbase.UnitTests.Management.Query
             Assert.Empty(client.Calls);
         }
 
+        // Without a deadline, the list and the BUILD get the management timeout, as the server needs a finite one.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Build_Without_A_Deadline_Sends_The_Management_Timeout(bool maxValue)
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("i1", "deferred") });
+            var manager = Manager(client, new FakeTimeProvider(),
+                new ClusterOptions { ManagementTimeout = TimeSpan.FromSeconds(12) });
+
+            await manager.BuildDeferredIndexesAsync("b", new BuildDeferredQueryIndexOptions()
+                .Timeout(maxValue ? TimeSpan.MaxValue : Timeout.InfiniteTimeSpan));
+
+            Assert.Equal(2, client.Calls.Count);
+            Assert.All(client.Calls, c => Assert.Equal(TimeSpan.FromSeconds(12), c.Timeout));
+        }
+
+        [Fact]
+        public async Task Build_Zero_Timeout_Throws_Timeout_Without_A_Query()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("i1", "deferred") });
+            var manager = Manager(client, new FakeTimeProvider());
+
+            await Assert.ThrowsAsync<UnambiguousTimeoutException>(() => manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().Timeout(TimeSpan.Zero)));
+            Assert.Empty(client.Calls);
+        }
+
+        [Fact]
+        public async Task Build_Already_Cancelled_Throws_OperationCanceled_Without_A_Query()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("i1", "deferred") });
+            var manager = Manager(client, new FakeTimeProvider());
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().CancellationToken(cts.Token)));
+            Assert.Equal(cts.Token, ex.CancellationToken);
+            Assert.Empty(client.Calls);
+        }
+
+        // The query timeout is sent in whole milliseconds, so a remainder under 1 ms must not become "0ms".
+        [Fact]
+        public async Task Build_Gets_At_Least_One_Millisecond()
+        {
+            var time = new FakeTimeProvider();
+            var client = new ScriptedQueryClient(_ =>
+            {
+                time.Advance(TimeSpan.FromSeconds(5) - TimeSpan.FromTicks(5000));
+                return new[] { Index("i1", "deferred") };
+            });
+            var manager = Manager(client, time);
+
+            await manager.BuildDeferredIndexesAsync("b",
+                new BuildDeferredQueryIndexOptions().Timeout(TimeSpan.FromSeconds(5)));
+
+            Assert.Equal(2, client.Calls.Count);
+            Assert.Equal(TimeSpan.FromMilliseconds(1), client.Calls[1].Timeout);
+        }
+
+        [Fact]
+        public async Task Build_Ignores_An_Index_Without_A_Name()
+        {
+            var client = new ScriptedQueryClient(_ => new[] { Index("i1", "deferred"), Index(null!, "deferred") });
+            var manager = Manager(client, new FakeTimeProvider());
+
+            await manager.BuildDeferredIndexesAsync("b");
+
+            Assert.Equal("BUILD INDEX ON `b`(`i1`) USING GSI;", client.Calls[1].Statement);
+        }
+
         [Fact]
         public async Task Build_Without_Deferred_Indexes_Sends_No_Build()
         {
@@ -527,9 +682,10 @@ namespace Couchbase.UnitTests.Management.Query
         private static QueryIndex Index(string name, string state, bool isPrimary = false) =>
             new() { Name = name, State = state, IsPrimary = isPrimary };
 
-        private static QueryIndexManager Manager(IQueryClient client, TimeProvider time) =>
+        private static QueryIndexManager Manager(IQueryClient client, TimeProvider time,
+            ClusterOptions? clusterOptions = null) =>
             new(client, new Mock<ILogger<QueryIndexManager>>().Object, new Redactor(RedactionLevel.None),
-                timeProvider: time);
+                timeProvider: time, clusterOptions: clusterOptions);
 
         private static CollectionQueryIndexManager CollectionManager(IQueryIndexManager inner)
         {
@@ -546,7 +702,9 @@ namespace Couchbase.UnitTests.Management.Query
         /// <summary>
         /// A <see cref="FakeTimeProvider"/> that records each timer's due time and signals its creation,
         /// so a test can advance the clock only once the watch is waiting. A watch first starts its deadline
-        /// timer: that one is kept apart, in <see cref="DeadlineDueTimes"/>, and does not signal.
+        /// timer: that one is kept apart, in <see cref="DeadlineDueTimes"/>, and does not signal. A watch with
+        /// no deadline (pass <c>hasDeadline: false</c>) or a zero timeout starts no deadline timer: use a plain
+        /// <see cref="FakeTimeProvider"/> for a zero timeout.
         /// </summary>
         private sealed class TimerSignallingTimeProvider : FakeTimeProvider
         {
@@ -589,10 +747,13 @@ namespace Couchbase.UnitTests.Management.Query
             {
                 while (true)
                 {
-                    var timer = _timerCreated.WaitAsync(backstop);
+                    // Cancel the wait when the task wins, so that no backstop timer is left running.
+                    using var stop = new CancellationTokenSource();
+                    var timer = _timerCreated.WaitAsync(backstop, stop.Token);
                     var first = await Task.WhenAny(task, timer).ConfigureAwait(false);
                     if (first == task)
                     {
+                        stop.Cancel();
                         return;
                     }
 
