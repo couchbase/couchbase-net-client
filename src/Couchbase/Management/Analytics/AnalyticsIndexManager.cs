@@ -538,8 +538,10 @@ namespace Couchbase.Management.Analytics
 
                 rootSpan.WithRemoteAddress(uri);
 
+                using var cts = options.TokenValue.FallbackToTimeout(
+                    options.TimeoutValue is { } timeout && timeout != TimeSpan.Zero ? timeout : _managementTimeout);
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
-                var result = await httpClient.GetAsync(uri, options.TokenValue).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
                 result.EnsureSuccessStatusCode();
                 var content = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
                 var json = JToken.Parse(content);
@@ -577,8 +579,9 @@ namespace Couchbase.Management.Analytics
                 rootSpan.WithRemoteAddress(uri);
 
                 var formContent = new FormUrlEncodedContent(link.FormData);
+                using var cts = options.CancellationToken.FallbackToTimeout(_managementTimeout);
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
-                var result = await httpClient.PostAsync(uri, formContent, options.CancellationToken).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, formContent, cts.FallbackToToken(options.CancellationToken)).ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, link).ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -614,8 +617,9 @@ namespace Couchbase.Management.Analytics
                 rootSpan.WithRemoteAddress(uri);
 
                 var formContent = new FormUrlEncodedContent(link.FormData);
+                using var cts = options.CancellationToken.FallbackToTimeout(_managementTimeout);
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
-                var result = await httpClient.PutAsync(uri, formContent, options.CancellationToken).ConfigureAwait(false);
+                var result = await httpClient.PutAsync(uri, formContent, cts.FallbackToToken(options.CancellationToken)).ConfigureAwait(false);
                 var responseBody = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, link).ConfigureAwait(false);
 
@@ -653,8 +657,10 @@ namespace Couchbase.Management.Analytics
 
                 rootSpan.WithRemoteAddress(uri);
 
+                using var cts = options.CancellationToken.FallbackToTimeout(_managementTimeout);
+
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
-                var result = await httpClient.DeleteAsync(uri, options.CancellationToken).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(uri, cts.FallbackToToken(options.CancellationToken)).ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, linkName, dataverseName).ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -699,12 +705,14 @@ namespace Couchbase.Management.Analytics
                     builder.Query = $"type={Uri.EscapeDataString(options.LinkType!)}";
                 }
 
+                using var cts = options.CancellationToken.FallbackToTimeout(_managementTimeout);
+
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var uri = builder.Uri;
 
                 rootSpan.WithRemoteAddress(uri);
 
-                var result = await httpClient.GetAsync(uri, options.CancellationToken).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.FallbackToToken(options.CancellationToken)).ConfigureAwait(false);
                 var responseBody = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, string.Empty, string.Empty).ConfigureAwait(false);
                 var jarray = JArray.Parse(responseBody);

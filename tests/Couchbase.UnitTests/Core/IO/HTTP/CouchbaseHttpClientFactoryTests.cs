@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.IO.Authentication;
 using Couchbase.Core.IO.Authentication.Authenticators;
 using Couchbase.Core.IO.Authentication.X509;
@@ -328,6 +329,39 @@ public class CouchbaseHttpClientFactoryTests
         // Assert
         Assert.NotNull(client);
         Assert.IsType<HttpClient>(client);
+    }
+
+    // Each caller ends its request with its own token, so the 100 s default would cut off a longer timeout
+    // (NCBC-4408). The check covers a client with and without periodic stats, as they are built differently.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Create_GivesClientsWithNoTimeout(bool periodicStats)
+    {
+        var clusterOptions = new ClusterOptions()
+            .WithPasswordAuthentication("user", "password")
+            .WithConnectionString("couchbase://localhost");
+        clusterOptions.PeriodicStats.Mode = periodicStats ? PeriodicStatsMode.CollectOnly : PeriodicStatsMode.Disabled;
+
+        using var context = new ClusterContext(null, clusterOptions);
+        Assert.Equal(periodicStats, context.PeriodicStats is not null);
+
+        var factory = new CouchbaseHttpClientFactory(
+            context,
+            _mockLogger.Object,
+            _redactor,
+            _mockCallbackFactory.Object);
+
+        using (var client = factory.Create())
+        {
+            Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+        }
+
+        foreach (StatsService service in Enum.GetValues(typeof(StatsService)))
+        {
+            using var client = factory.Create(service);
+            Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+        }
     }
 
     [Fact]

@@ -44,6 +44,11 @@ namespace Couchbase.Core.Configuration.Server.Streaming
                 Path = Path + bucketName
             };
 
+            // The HTTP client has no timeout of its own, and a caller can pass a token that has none either.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(_context.ClusterOptions.ManagementTimeout);
+            cancellationToken = deadline.Token;
+
             using var httpClient = _httpClientFactory.Create();
 
             using (var response = await httpClient.GetAsync(uri.Uri, cancellationToken).ConfigureAwait(false))
