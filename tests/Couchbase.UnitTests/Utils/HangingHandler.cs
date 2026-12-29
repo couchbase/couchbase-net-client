@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using Couchbase.UnitTests.Helpers;
+using Couchbase.Test.Common.Utils;
 
 namespace Couchbase.UnitTests.Utils;
 

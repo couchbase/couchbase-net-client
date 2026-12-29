@@ -181,6 +181,7 @@ namespace Couchbase.Core.Logging
             w.SystemText(nameof(o.PreferredServerGroup), o.PreferredServerGroup);
 
             w.Time(nameof(o.KvConnectTimeout), o.KvConnectTimeout);
+            w.Time(nameof(o.HttpConnectTimeout), o.HttpConnectTimeout);
             w.Time(nameof(o.KvTimeout), o.KvTimeout);
             w.Time(nameof(o.KvDurabilityTimeout), o.KvDurabilityTimeout);
             w.Time(nameof(o.KvScanTimeout), o.KvScanTimeout);

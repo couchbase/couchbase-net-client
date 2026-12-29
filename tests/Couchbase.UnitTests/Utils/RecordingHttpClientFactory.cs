@@ -1,6 +1,9 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using Couchbase.Core;
+using Couchbase.Core.Diagnostics.PeriodicStats;
 using Couchbase.Core.IO.HTTP;
 
 namespace Couchbase.UnitTests.Utils;
@@ -33,6 +36,16 @@ internal sealed class RecordingHttpClientFactory(HttpMessageHandler handler) : I
 
         return client;
     }
+
+    public HttpClient Create(StatsService service) => Create();
+
+    public void RecordError(StatsService service, Type errorType)
+    {
+    }
+
+    public bool CountsErrors => false;
+
+    public SdkInstanceId InstanceId => SdkInstanceId.Standalone;
 
     public HttpCompletionOption DefaultCompletionOption => HttpCompletionOption.ResponseContentRead;
     public HttpMessageHandler Handler => handler;
