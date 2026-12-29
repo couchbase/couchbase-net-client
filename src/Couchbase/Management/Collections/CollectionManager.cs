@@ -103,7 +103,8 @@ namespace Couchbase.Management.Collections
             {
                 // get all scopes
                 var scopes =
-                    await GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(options.TokenValue))
+                    await GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(options.TokenValue)
+                        .Timeout(options.TimeoutValue))
                         .ConfigureAwait(false);
 
                 // try find scope / collection
@@ -131,7 +132,8 @@ namespace Couchbase.Management.Collections
             {
                 // get all scopes
                 var scopes =
-                    await GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(options.TokenValue))
+                    await GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(options.TokenValue)
+                        .Timeout(options.TimeoutValue))
                         .ConfigureAwait(false);
 
                 // try find scope
@@ -157,7 +159,8 @@ namespace Couchbase.Management.Collections
             {
                 // get all scopes
                 var scopes =
-                    await GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(options.TokenValue))
+                    await GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(options.TokenValue)
+                        .Timeout(options.TimeoutValue))
                         .ConfigureAwait(false);
 
                 // try find scope
@@ -199,7 +202,7 @@ namespace Couchbase.Management.Collections
                 // get manifest
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token)
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -235,7 +238,7 @@ namespace Couchbase.Management.Collections
                 using var jsonReader = new JsonTextReader(new StreamReader(stream, Encoding.UTF8));
 
                 // check scope & collection exists in manifest
-                var json = await JToken.ReadFromAsync(jsonReader, cts.Token)
+                var json = await JToken.ReadFromAsync(jsonReader, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 var scopes = json.SelectToken("scopes")!;
 
@@ -328,7 +331,7 @@ namespace Couchbase.Management.Collections
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient
-                    .PostAsync(uri, content, cts.Token).ConfigureAwait(false);
+                    .PostAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -444,7 +447,7 @@ namespace Couchbase.Management.Collections
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                using var createResult = await httpClient.DeleteAsync(uri, cts.Token)
+                using var createResult = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -524,7 +527,7 @@ namespace Couchbase.Management.Collections
             {
                 // drop collection
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
-                using var createResult = await httpClient.DeleteAsync(uri, cts.Token)
+                using var createResult = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 if (createResult.StatusCode != HttpStatusCode.OK)
                 {
@@ -595,7 +598,7 @@ namespace Couchbase.Management.Collections
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
                 using var createResult = await httpClient
-                    .PostAsync(uri, content, cts.Token).ConfigureAwait(false);
+                    .PostAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -698,7 +701,7 @@ namespace Couchbase.Management.Collections
                 // drop scope
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                using var createResult = await httpClient.DeleteAsync(uri, cts.Token)
+                using var createResult = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -811,7 +814,7 @@ namespace Couchbase.Management.Collections
                 var request = new HttpRequestMessage(new HttpMethod("PATCH"), uri);
                 request.Content = new FormUrlEncodedContent(dict);
                 requestStopwatch.Restart();
-                using var updateResult = await httpClient.SendAsync(request, cts.Token)
+                using var updateResult = await httpClient.SendAsync(request, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 

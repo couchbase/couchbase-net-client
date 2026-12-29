@@ -86,7 +86,7 @@ namespace Couchbase.Management.Buckets
                 var content = new FormUrlEncodedContent(settings!.ToFormValues());
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(uri, content, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -191,7 +191,7 @@ namespace Couchbase.Management.Buckets
                 var content = new FormUrlEncodedContent(settings!.ToFormValues(isUpdate: true));
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(uri, content, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -270,7 +270,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.DeleteAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -363,7 +363,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(uri, null!, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -485,7 +485,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(
@@ -574,7 +574,7 @@ namespace Couchbase.Management.Buckets
             {
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
                 MetricTracker.AppTelemetry.TrackOperation(

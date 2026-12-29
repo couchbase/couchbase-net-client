@@ -543,7 +543,7 @@ namespace Couchbase.Management.Analytics
                     options.TimeoutValue is { } timeout && timeout != TimeSpan.Zero ? timeout : _managementTimeout,
                     options.TokenValue);
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
-                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 result.EnsureSuccessStatusCode();
                 var content = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
                 var json = JToken.Parse(content);
@@ -583,7 +583,7 @@ namespace Couchbase.Management.Analytics
                 var formContent = new FormUrlEncodedContent(link.FormData);
                 using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.CancellationToken);
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
-                var result = await httpClient.PostAsync(uri, formContent, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(uri, formContent, cts.Token).WithCallerCancellation(options.CancellationToken).ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, link).ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -621,7 +621,7 @@ namespace Couchbase.Management.Analytics
                 var formContent = new FormUrlEncodedContent(link.FormData);
                 using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.CancellationToken);
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
-                var result = await httpClient.PutAsync(uri, formContent, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PutAsync(uri, formContent, cts.Token).WithCallerCancellation(options.CancellationToken).ConfigureAwait(false);
                 var responseBody = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, link).ConfigureAwait(false);
 
@@ -662,7 +662,7 @@ namespace Couchbase.Management.Analytics
                 using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.CancellationToken);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
-                var result = await httpClient.DeleteAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.CancellationToken).ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, linkName, dataverseName).ConfigureAwait(false);
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);
@@ -714,7 +714,7 @@ namespace Couchbase.Management.Analytics
 
                 rootSpan.WithRemoteAddress(uri);
 
-                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.CancellationToken).ConfigureAwait(false);
                 var responseBody = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, string.Empty, string.Empty).ConfigureAwait(false);
                 var jarray = JArray.Parse(responseBody);

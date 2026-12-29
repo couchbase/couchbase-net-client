@@ -141,7 +141,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -181,7 +181,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -221,7 +221,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.DeleteAsync(baseUri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -261,7 +261,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -300,7 +300,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.GetAsync(baseUri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 var operationElapsed = requestStopwatch.Elapsed;
 
                 //Handle any errors that may exist
@@ -368,7 +368,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.GetAsync(baseUri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -411,7 +411,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.GetAsync(baseUri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -455,7 +455,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -495,7 +495,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -535,7 +535,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -579,7 +579,7 @@ namespace Couchbase.Management.Search
                 var json = JsonConvert.SerializeObject(indexDefinition, Formatting.None);
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PutAsync(baseUri, content, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PutAsync(baseUri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri).ConfigureAwait(false);

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Couchbase.Utils;
 
@@ -59,4 +60,21 @@ internal static class CancellationTokenExtensions
     public static OperationCanceledException WithCallerToken(this OperationCanceledException e,
         CancellationToken first, CancellationToken second) =>
         new(e.Message, e, first.IsCancellationRequested ? first : second);
+
+    /// <summary>
+    /// Awaits a task that was given a token linked from the caller's token. If the caller cancelled,
+    /// the <see cref="OperationCanceledException"/> carries the caller's token, as for a task given the
+    /// caller's token itself.
+    /// </summary>
+    public static async Task<T> WithCallerCancellation<T>(this Task<T> task, CancellationToken callerToken)
+    {
+        try
+        {
+            return await task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException e) when (e.NeedsCallerToken(callerToken, default))
+        {
+            throw e.WithCallerToken(callerToken, default);
+        }
+    }
 }

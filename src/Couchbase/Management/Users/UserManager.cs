@@ -120,7 +120,7 @@ namespace Couchbase.Management.Users
                 // check user exists before trying to read content
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token)
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -190,7 +190,7 @@ namespace Couchbase.Management.Users
                 // get all users
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token)
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -260,7 +260,7 @@ namespace Couchbase.Management.Users
                 var content = new FormUrlEncodedContent(user.GetUserFormValues());
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PutAsync(uri, content, cts.Token)
+                var result = await httpClient.PutAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -316,7 +316,7 @@ namespace Couchbase.Management.Users
                 // drop user
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.DeleteAsync(uri, cts.Token)
+                var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -393,7 +393,7 @@ namespace Couchbase.Management.Users
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PostAsync(builder.Uri, content, cts.Token)
+                var result = await httpClient.PostAsync(builder.Uri, content, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -458,7 +458,7 @@ namespace Couchbase.Management.Users
                 // get roles
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token)
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -530,7 +530,7 @@ namespace Couchbase.Management.Users
                 // get group
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token)
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -604,7 +604,7 @@ namespace Couchbase.Management.Users
                 // get group
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.GetAsync(uri, cts.Token)
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -675,7 +675,7 @@ namespace Couchbase.Management.Users
                 var content = new FormUrlEncodedContent(GetGroupFormValues(group)!);
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.PutAsync(uri, content, cts.Token)
+                var result = await httpClient.PutAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 
@@ -738,7 +738,7 @@ namespace Couchbase.Management.Users
                 // drop group
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
                 requestStopwatch.Restart();
-                var result = await httpClient.DeleteAsync(uri, cts.Token)
+                var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue)
                     .ConfigureAwait(false);
                 operationElapsed = requestStopwatch.Elapsed;
 

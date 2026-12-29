@@ -93,7 +93,7 @@ namespace Couchbase.Management.Views
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
 
-                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 if (result.StatusCode == HttpStatusCode.NotFound)
                 {
                     throw new DesignDocumentNotFoundException(_bucketName, designDocName);
@@ -141,7 +141,7 @@ namespace Couchbase.Management.Views
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
 
-                var result = await httpClient.GetAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 result.EnsureSuccessStatusCode();
 
                 var content = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -211,7 +211,7 @@ namespace Couchbase.Management.Views
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
                 using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.TokenValue);
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
-                var result = await httpClient.PutAsync(uri, content, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.PutAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 result.EnsureSuccessStatusCode();
 
@@ -251,7 +251,7 @@ namespace Couchbase.Management.Views
                 using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.TokenValue);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
-                var result = await httpClient.DeleteAsync(uri, cts.Token).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 if (result.StatusCode == HttpStatusCode.NotFound)
                 {
                     _logger.LogError("Failed to drop design document {_bucketName}/{designDocName} because it does not exist - {uri}",
@@ -305,7 +305,7 @@ namespace Couchbase.Management.Views
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
                 using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.TokenValue);
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
-                var publishResult = await httpClient.PutAsync(uri, content, cts.Token).ConfigureAwait(false);
+                var publishResult = await httpClient.PutAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 publishResult.EnsureSuccessStatusCode();
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);

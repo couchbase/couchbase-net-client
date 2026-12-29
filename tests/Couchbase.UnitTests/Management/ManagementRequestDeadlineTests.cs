@@ -75,7 +75,8 @@ public class ManagementRequestDeadlineTests
         await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
         caller.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        Assert.Equal(caller.Token, ex.CancellationToken);
     }
 
     private ViewIndexManager CreateViewIndexManager(HttpMessageHandler handler, ClusterOptions clusterOptions)
@@ -139,7 +140,8 @@ public class ManagementRequestDeadlineTests
         await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
         caller.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        Assert.Equal(caller.Token, ex.CancellationToken);
     }
 
     [Fact]
@@ -207,6 +209,7 @@ public class ManagementRequestDeadlineTests
         Assert.Single(handler.Tokens);
     }
 
+    // The exception carries the caller's token, so a caller can tell its own cancellation from a timeout.
     [Theory]
     [MemberData(nameof(ManagerCalls))]
     public async Task Manager_WithATokenAndALongTimeout_EndsWhenTheTokenIsCancelled(string call)
@@ -217,6 +220,36 @@ public class ManagementRequestDeadlineTests
         var task = InvokeManager(handler, call, caller.Token, TimeSpan.FromHours(1));
         await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
         caller.Cancel();
+
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        Assert.Equal(caller.Token, ex.CancellationToken);
+    }
+
+    public static IEnumerable<object[]> ScopeLookupCalls() =>
+    [
+        ["CollectionExists"],
+        ["ScopeExists"],
+        ["GetScope"],
+    ];
+
+    // These calls read all scopes. That read must use the caller's timeout, not the 75 s default.
+    [Theory]
+    [MemberData(nameof(ScopeLookupCalls))]
+    public async Task CollectionManager_ScopeLookup_EndsAtItsOwnTimeout(string call)
+    {
+        var handler = new HangingHandler();
+        var manager = new CollectionManager(
+            new Couchbase.UnitTests.KeyValue.CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket(CollectionBucketConfig(), null),
+            ManagementUris(), new RecordingHttpClientFactory(handler), NullLogger<CollectionManager>.Instance, _redactor);
+
+        Task task = call switch
+        {
+            "CollectionExists" => manager.CollectionExistsAsync(new CollectionSpec("s", "c"),
+                new CollectionExistsOptions().Timeout(Short)),
+            "ScopeExists" => manager.ScopeExistsAsync("s", new ScopeExistsOptions().Timeout(Short)),
+            "GetScope" => manager.GetScopeAsync("s", new GetScopeOptions().Timeout(Short)),
+            _ => throw new ArgumentOutOfRangeException(nameof(call), call, null),
+        };
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
     }
