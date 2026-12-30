@@ -14,6 +14,7 @@ using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
+using Couchbase.UnitTests.Helpers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -95,7 +96,7 @@ public class MissingBlockingAtrTests
         // A real AtrRepository, so the ATR lookup runs the production FindEntryForTransaction
         // against the collection above.
         var atr = new AtrRepository("attempt-1", overallContext, collection.Object, "_txn:atr-ours",
-            atrDurability: null, NullLoggerFactory.Instance);
+            atrDurability: null, NullLoggerFactory.Instance, new Redactor(RedactionLevel.None));
 
         // AttemptContext resolves the cluster transcoder for user content.
         var services = new Mock<IServiceProvider>();
@@ -164,11 +165,25 @@ public class MissingBlockingAtrTests
         var logger = new Mock<ILogger>();
 
         var entry = await AtrRepository.FindEntryForTransaction(collection.Object, "_txn:atr-other",
-            "attempt-other", logger: logger.Object);
+            "attempt-other", new Redactor(RedactionLevel.None), logger: logger.Object);
 
         Assert.Null(entry);
         logger.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
             It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    // NCBC-4346. The keyspace holds the bucket, scope and collection names, which are metadata.
+    [Fact]
+    public async Task FindEntryForTransaction_AtrDocumentMissing_TagsTheKeyspaceAsMetadata()
+    {
+        var collection = BuildCollection();
+        var logger = new ListLogger<AtrRepository>();
+
+        await AtrRepository.FindEntryForTransaction(collection.Object, "_txn:atr-other", "attempt-other",
+            new Redactor(RedactionLevel.Full), logger: logger);
+
+        var message = Assert.Single(logger.Messages);
+        Assert.Contains(" in <md>default:`b`.`s`.`c`</md> not found", message);
     }
 
     [Fact]
@@ -180,7 +195,8 @@ public class MissingBlockingAtrTests
         var collection = BuildCollection(new UnambiguousTimeoutException());
 
         await Assert.ThrowsAsync<UnambiguousTimeoutException>(() =>
-            AtrRepository.FindEntryForTransaction(collection.Object, "_txn:atr-other", "attempt-other"));
+            AtrRepository.FindEntryForTransaction(collection.Object, "_txn:atr-other", "attempt-other",
+                new Redactor(RedactionLevel.None)));
     }
 
     [Fact]

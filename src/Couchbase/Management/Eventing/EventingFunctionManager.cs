@@ -219,7 +219,7 @@ namespace Couchbase.Management.Eventing
                     eventingNode.NodeUuid);
                 tracker.SetError(e);
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
-                _logger.LogError(e, "An error occurred while dropping eventing function '{function}'.", Uri.EscapeDataString(name));
+                _logger.LogError(e, "An error occurred while dropping eventing function {name}.", _redactor.MetaData(name));
                 throw;
             }
         }

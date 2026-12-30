@@ -40,6 +40,8 @@ namespace Couchbase.Core
         private readonly ClusterOptions _clusterOptions;
         private readonly ILogger<ClusterContext> _logger;
         private readonly Redactor _redactor;
+
+        internal Redactor Redactor => _redactor;
         private readonly IConfigHandler _configHandler;
         private readonly CancellationTokenSource _tokenSource;
         protected readonly ConcurrentDictionary<string, BucketBase> Buckets = new();
@@ -543,7 +545,7 @@ namespace Couchbase.Core
             _logger.LogDebug("Global nodes: {nodes}", this.Nodes.Count);
             foreach (var bucket in Buckets)
             {
-                _logger.LogDebug("Bucket {name} nodes: {nodes}", bucket.Key, bucket.Value.ClusterNodes.Count());
+                _logger.LogDebug("Bucket {name} nodes: {nodes}", _redactor.MetaData(bucket.Key), bucket.Value.ClusterNodes.Count());
             }
 #endif
 

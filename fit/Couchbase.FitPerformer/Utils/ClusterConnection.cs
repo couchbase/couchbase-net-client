@@ -105,6 +105,7 @@ namespace Couchbase.FitPerformer.Utils
                 }
 
                 ApplyAppTelemetryConfig(request.ClusterConfig, clusterOptions);
+                ApplyTimeouts(request.ClusterConfig, clusterOptions);
 
                 if (request.ClusterConfig.HasPreferredServerGroup)
                 {
@@ -147,26 +148,32 @@ namespace Couchbase.FitPerformer.Utils
                         transactionConfig.MetadataCollection = TxnOptionsUtil.ConvertCollectionToKeyspace(request.ClusterConfig.TransactionsConfig.MetadataCollection);
                     }
 
-                    if (request.ClusterConfig.TransactionsConfig.CleanupConfig is not null)
+                    var cleanupConfig = request.ClusterConfig.TransactionsConfig.CleanupConfig;
+                    if (cleanupConfig is not null)
                     {
+                        // A flag the driver leaves unset keeps the SDK default.
                         var cleanupBuilder = TransactionCleanupConfigBuilder.Create();
-                        cleanupBuilder.CleanupClientAttempts(request.ClusterConfig.TransactionsConfig.CleanupConfig.HasCleanupClientAttempts && request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupClientAttempts);
-                        cleanupBuilder.CleanupLostAttempts(
-                            request.ClusterConfig.TransactionsConfig.CleanupConfig.HasCleanupLostAttempts &&
-                            request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupLostAttempts);
-                        if (request.ClusterConfig.TransactionsConfig.CleanupConfig.HasCleanupWindowMillis)
+                        if (cleanupConfig.HasCleanupClientAttempts)
                         {
-                            cleanupBuilder.CleanupWindow(TimeSpan.FromMilliseconds(request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupWindowMillis));
+                            cleanupBuilder.CleanupClientAttempts(cleanupConfig.CleanupClientAttempts);
                         }
-                        // deal with the CleanupCollections
-                        foreach( var coll in request.ClusterConfig.TransactionsConfig.CleanupConfig.CleanupCollection)
+                        if (cleanupConfig.HasCleanupLostAttempts)
+                        {
+                            cleanupBuilder.CleanupLostAttempts(cleanupConfig.CleanupLostAttempts);
+                        }
+                        if (cleanupConfig.HasCleanupWindowMillis)
+                        {
+                            cleanupBuilder.CleanupWindow(TimeSpan.FromMilliseconds(cleanupConfig.CleanupWindowMillis));
+                        }
+                        foreach (var coll in cleanupConfig.CleanupCollection)
                         {
                             cleanupBuilder.AddCollection(TxnOptionsUtil.ConvertCollectionToKeyspace(coll));
                         }
 
                         transactionConfig.CleanupConfig = cleanupBuilder.Build();
-                        clusterOptions.TransactionsConfig = transactionConfig;
                     }
+
+                    clusterOptions.TransactionsConfig = transactionConfig;
                 }
             }
 
@@ -197,6 +204,24 @@ namespace Couchbase.FitPerformer.Utils
                 await Task.Delay(ConnectRetryInterval).ConfigureAwait(false);
                 return await CreateAsync(request, loggerFactory, ++retries).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>
+        /// Applies the timeouts the driver sets for the connection. Without them the SDK defaults apply,
+        /// e.g. a KV timeout of 2.5 s where the driver asks for 60 s.
+        /// </summary>
+        private static void ApplyTimeouts(Couchbase.Grpc.Protocol.Shared.ClusterConfig config,
+            ClusterOptions clusterOptions)
+        {
+            if (config.HasKvConnectTimeoutSecs) clusterOptions.KvConnectTimeout = TimeSpan.FromSeconds(config.KvConnectTimeoutSecs);
+            if (config.HasKvTimeoutMillis) clusterOptions.KvTimeout = TimeSpan.FromMilliseconds(config.KvTimeoutMillis);
+            if (config.HasKvDurableTimeoutMillis) clusterOptions.KvDurabilityTimeout = TimeSpan.FromMilliseconds(config.KvDurableTimeoutMillis);
+            if (config.HasKvScanTimeoutSecs) clusterOptions.KvScanTimeout = TimeSpan.FromSeconds(config.KvScanTimeoutSecs);
+            if (config.HasViewTimeoutSecs) clusterOptions.ViewTimeout = TimeSpan.FromSeconds(config.ViewTimeoutSecs);
+            if (config.HasQueryTimeoutSecs) clusterOptions.QueryTimeout = TimeSpan.FromSeconds(config.QueryTimeoutSecs);
+            if (config.HasAnalyticsTimeoutSecs) clusterOptions.AnalyticsTimeout = TimeSpan.FromSeconds(config.AnalyticsTimeoutSecs);
+            if (config.HasSearchTimeoutSecs) clusterOptions.SearchTimeout = TimeSpan.FromSeconds(config.SearchTimeoutSecs);
+            if (config.HasManagementTimeoutSecs) clusterOptions.ManagementTimeout = TimeSpan.FromSeconds(config.ManagementTimeoutSecs);
         }
 
         private static void ApplyAppTelemetryConfig( Couchbase.Grpc.Protocol.Shared.ClusterConfig config,
