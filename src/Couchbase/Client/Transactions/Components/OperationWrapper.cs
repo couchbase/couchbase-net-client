@@ -23,15 +23,50 @@ internal class OperationWrapper
     // this starts life as false, and isn't true until we begin performing a transactional query
     private volatile bool _isQueryMode; // false is default value when initialized
 
-    // number of operations that are "in flight"
-    private int _operationsInFlight;  // 0 is default value when initialized
-
+    // Guards _operationsInFlight, _tasksCompleted and _tasksCanStart. An operation passes the
+    // start gate and is counted in one step under this lock (the spec's LockAndAddKVOp), so a
+    // query-mode switch, commit or rollback that closes the gate always sees it in flight.
     private readonly object _lock = new object();
     private readonly SemaphoreSlim _queryLock = new(1, 1); // acts like mutex
 
-    private volatile TaskCompletionSource<object?> _tasksCompleted = new();
+    // Serializes closers (query-mode switch, commit, and rollback; spec: WaitForKVAndLock)
+    // so only one closes the start gate and drains in-flight operations at a time.
+    // WrapQueryOperationAsync acquires _queryLock then _closerLock only while !_isQueryMode;
+    // CommitWithQuery and RollbackWithQuery acquire _closerLock then _queryLock only while
+    // _isQueryMode is true (where WrapQueryOperationAsync skips _closerLock). This is safe
+    // because _isQueryMode never goes back to false.
+    private readonly SemaphoreSlim _closerLock = new(1, 1);
 
-    private volatile TaskCompletionSource<object?> _tasksCanStart = new();
+    // number of operations that are "in flight"
+    private int _operationsInFlight;  // 0 is default value when initialized
+
+    // Completed while no operation is in flight. Every TaskCompletionSource here runs its
+    // continuations asynchronously, so that a woken waiter never runs on the thread that
+    // completes it, which can hold _queryLock or _closerLock.
+    private TaskCompletionSource<object?> _tasksCompleted = NewSignal();
+
+    // Completed while operations may start (the start gate is open).
+    private TaskCompletionSource<object?> _tasksCanStart = NewSignal();
+
+    /// <summary>
+    /// Test only: called after an operation has passed the start gate, before it does its work.
+    /// </summary>
+    internal Func<Task>? TestHookAfterStartGate { get; set; }
+
+    /// <summary>
+    /// Test only: called just before this wrapper waits for something that is not yet complete.
+    /// The argument names it: <see cref="WaitPoints"/>.
+    /// </summary>
+    internal Action<string>? TestHookWaiting { get; set; }
+
+    internal static class WaitPoints
+    {
+        public const string StartGate = "start gate";
+        public const string Operations = "operations in flight";
+        public const string QueryLock = "query lock";
+        public const string CloserLock = "closer lock";
+    }
+
     private readonly ILogger _logger;
 
     public bool IsQueryMode => _isQueryMode;
@@ -50,14 +85,30 @@ internal class OperationWrapper
     }
     private async Task StartTaskAsync()
     {
-        // we may disallow tasks temporarily
-        _logger.LogDebug("Waiting for tasks to be able to start...");
-        await _tasksCanStart.Task.CAF();
-        _logger.LogDebug("Proceeding with tasks as we are able to start now.");
+        // Pass the start gate and count this operation in one step. If the gate is closed (a
+        // query-mode switch, commit or rollback is waiting), wait for it to open and try again.
+        while (true)
+        {
+            Task canStart;
+            lock (_lock)
+            {
+                canStart = _tasksCanStart.Task;
+                if (canStart.IsCompleted)
+                {
+                    var newCount = AddOperationLocked();
+                    _logger.LogDebug("{newCount} Operations in flight", newCount);
+                    break;
+                }
+            }
 
-        // now lets increment the in flight operation count
-        var newCount = Interlocked.Increment(ref _operationsInFlight);
-        _logger.LogDebug("{newCount} Operations in flight", newCount);
+            _logger.LogDebug("Waiting for tasks to be able to start...");
+            await WaitAsync(canStart, WaitPoints.StartGate).CAF();
+        }
+
+        if (TestHookAfterStartGate is { } hook)
+        {
+            await hook().CAF();
+        }
 
         var builder = ErrorBuilder.CreateError(_attemptContext, ErrorClass.FailOther)
             .RaiseException(TransactionOperationFailedException.FinalError.TransactionFailed);
@@ -82,78 +133,192 @@ internal class OperationWrapper
                 break;
             }
         }
-        // we are done now, unless we need to set the tcs for tasks completed
-        if (newCount > 1) return;
+    }
 
-        // We were at 0 and now are not, so create a new tcs
-        lock (_lock)
+    /// <summary>
+    /// Counts one more operation in flight. The caller holds <see cref="_lock"/>.
+    /// </summary>
+    private int AddOperationLocked()
+    {
+        if (++_operationsInFlight == 1)
         {
-            _tasksCompleted = new TaskCompletionSource<object?>();
+            // We were at 0 and now are not, so waiters must wait for this operation.
+            _tasksCompleted = NewSignal();
         }
+
+        return _operationsInFlight;
     }
 
     private void EndTask()
     {
-        var newCount = Interlocked.Decrement(ref _operationsInFlight);
-        _logger.LogDebug("After decrementing, {newCount} operations in flight", newCount);
-        if (newCount > 0) return;
+        TaskCompletionSource<object?>? completed = null;
+        int newCount;
         lock (_lock)
         {
-            _tasksCompleted.TrySetResult(null);
+            newCount = --_operationsInFlight;
+            if (newCount == 0)
+            {
+                completed = _tasksCompleted;
+            }
+        }
+
+        _logger.LogDebug("After decrementing, {newCount} operations in flight", newCount);
+
+        // Complete outside _lock so continuations do not start while this thread holds _lock.
+        completed?.TrySetResult(null);
+    }
+
+    /// <summary>
+    /// Runs a query, one at a time. The first query switches to query mode: it closes the start
+    /// gate, waits for the operations in flight, and runs BEGIN WORK. Pass
+    /// <paramref name="isApplicationQuery"/> for a query the application runs with
+    /// <c>QueryAsync</c>: in query mode it is then counted in flight like a KV operation, so that
+    /// a commit or rollback waits for it (spec: commit, rollback and each query hold the
+    /// AttemptContext lock for their duration). Do not pass it for a KV operation in query mode
+    /// (already counted by <see cref="WrapOperationAsync{T}"/>), or for COMMIT and ROLLBACK
+    /// (they run as the closer).
+    /// </summary>
+    public async Task<T> WrapQueryOperationAsync<T>(Func<Task<T>> operation, bool isApplicationQuery = false)
+    {
+        while (true)
+        {
+            // Pass the start gate before _queryLock: a closer keeps the gate closed until it has
+            // run COMMIT or ROLLBACK, which needs _queryLock.
+            var counted = false;
+            try
+            {
+                if (isApplicationQuery && _isQueryMode)
+                {
+                    // StartTaskAsync counts this operation before anything in it can throw.
+                    counted = true;
+                    await StartTaskAsync().CAF();
+                }
+
+                // We only do one query at a time so get the lock
+                await WaitAsync(_queryLock.WaitAsync(), WaitPoints.QueryLock).CAF();
+                try
+                {
+                    if (_isQueryMode)
+                    {
+                        if (isApplicationQuery && !counted)
+                        {
+                            // Another query switched to query mode while this one waited for
+                            // _queryLock. Start again, to pass the start gate and be counted.
+                            continue;
+                        }
+
+                        return await operation().CAF();
+                    }
+
+                    return await SwitchToQueryModeAsync(operation).CAF();
+                }
+                finally
+                {
+                    _queryLock.Release();
+                }
+            }
+            finally
+            {
+                if (counted)
+                {
+                    EndTask();
+                }
+            }
         }
     }
 
-    // This should make sure we do one query at a time.  We call the QueryWrapper function in AttemptContext
-    // wrapped by this, so all query calls are similarly safe.   We probably just wrap the QueryWrapper
-    // with this.  We should be able to safely call this within the WrapOperation call.
-    public async Task<T> WrapQueryOperationAsync<T>(Func<Task<T>> operation)
+    /// <summary>
+    /// Runs the first query, which switches to query mode. The caller holds <see cref="_queryLock"/>.
+    /// </summary>
+    private async Task<T> SwitchToQueryModeAsync<T>(Func<Task<T>> operation)
     {
-        // if there are binary docs in txn already, then nope!
-        if (_attemptContext.StagedMutations.ContainsBinaryContent())
-        {
-            throw ErrorBuilder.CreateError(_attemptContext,
-                ErrorClass.FailOther,
-                new FeatureNotAvailableException(
-                    "No queries are allowed in transactions with binary documents")).Build();
-        }
-        // if we had a KV operation that had set an Expiry, we cannot support that either.
-        if (_attemptContext.StagedMutations.ContainsExpiry())
-        {
-            throw ErrorBuilder.CreateError(_attemptContext,
-                ErrorClass.FailOther,
-                new FeatureNotAvailableException(
-                    "No queries are allowed in transactions with expiry")).Build();
-        }
+        // A commit or rollback must not run at the same time, so take the closer lock for the
+        // whole switch.
+        await WaitAsync(_closerLock.WaitAsync(), WaitPoints.CloserLock).CAF();
         try
         {
-            // We only do one query at a time so get the lock
-            await _queryLock.WaitAsync().CAF();
-
-            // if we are already in query mode, we can just proceed to call the operation and return
-            if (_isQueryMode) return await operation().CAF();
-
-            // Not in query mode so first lets temporarily block new operations...
+            // Close the start gate, drain in-flight KV operations, and count this query
+            // under one lock acquisition (this path bypasses WrapOperationAsync).
             SetShouldBlockTaskStarting();
-
-            // then wait for in-flight kv ops to complete...
             _logger.LogDebug("Waiting for in-flight operations to complete...");
-            await _tasksCompleted.Task.CAF();
+            await WaitForNoOperationsAsync(addThisOperation: true).CAF();
+
             try
             {
-                // we up the op count here as we didn't come through the WrapOperation call and so it hasn't been
-                // incremented yet.
-                var newCount = Interlocked.Increment(ref _operationsInFlight);
-                _logger.LogDebug("{newCount} tasks in flight (counting this one), continuing...", newCount);
+                // Check the staged mutations only now: a KV operation that was in flight can
+                // have staged one (spec: check before executing BEGIN WORK).
+                ThrowIfStagedMutationsPreventQueryMode();
 
-                // ok now we can call the operation
+                // ok now we can call the operation. BEGIN WORK opens the start gate once
+                // query mode is set.
                 return await operation().CAF();
-            } finally {
-                // we have to decrement here as we incremented above.
-                var newCount = Interlocked.Decrement(ref _operationsInFlight);
-                _logger.LogDebug("Decrementing, now {newCount} operations in-flight", newCount);
             }
-        } finally {
-            _queryLock.Release();
+            finally
+            {
+                EndTask();
+            }
+        }
+        finally
+        {
+            // Open the gate if the operation did not (for example, an implicit transaction
+            // sends no BEGIN WORK, or the checks above refused the query). Opening an open gate
+            // does nothing.
+            ResetShouldBlockTaskStarting();
+            _closerLock.Release();
+        }
+    }
+
+    private void ThrowIfStagedMutationsPreventQueryMode()
+    {
+        string? reason = null;
+        if (_attemptContext.StagedMutations.ContainsBinaryContent())
+        {
+            reason = "No queries are allowed in transactions with binary documents";
+        }
+        else if (_attemptContext.StagedMutations.ContainsExpiry())
+        {
+            reason = "No queries are allowed in transactions with expiry";
+        }
+
+        if (reason is null)
+        {
+            return;
+        }
+
+        // The spec adds this error to the errors list, so that a commit fails too.
+        var error = ErrorBuilder.CreateError(_attemptContext, ErrorClass.FailOther,
+            new FeatureNotAvailableException(reason)).Build();
+        _attemptContext.SaveErrorWrapper(error);
+        throw error;
+    }
+
+    /// <summary>
+    /// Waits until no operation is in flight. If <paramref name="addThisOperation"/> is set,
+    /// counts the caller as in flight in the same locked step, so that nothing can see zero
+    /// operations between the wait and the count.
+    /// </summary>
+    private async Task WaitForNoOperationsAsync(bool addThisOperation)
+    {
+        while (true)
+        {
+            Task completed;
+            lock (_lock)
+            {
+                if (_operationsInFlight == 0)
+                {
+                    if (addThisOperation)
+                    {
+                        var newCount = AddOperationLocked();
+                        _logger.LogDebug("{newCount} tasks in flight (counting this one), continuing...", newCount);
+                    }
+
+                    return;
+                }
+
+                completed = _tasksCompleted.Task;
+            }
+
+            await WaitAsync(completed, WaitPoints.Operations).CAF();
         }
     }
 
@@ -196,14 +361,19 @@ internal class OperationWrapper
 
     public async Task WaitOnTasksThenPerformUnderLockAsync(Func<Task> operation)
     {
+        // Wait for a query-mode switch, or another commit or rollback, to finish first.
+        await WaitAsync(_closerLock.WaitAsync(), WaitPoints.CloserLock).CAF();
         try
         {
             SetShouldBlockTaskStarting();
-            await WaitForTaskCompletion().CAF();
+            await WaitForNoOperationsAsync(addThisOperation: false).CAF();
             _logger.LogDebug("Waiting for tasks completed...");
             await operation().CAF();
-        } finally {
+        }
+        finally
+        {
             ResetShouldBlockTaskStarting();
+            _closerLock.Release();
         }
     }
 
@@ -214,40 +384,53 @@ internal class OperationWrapper
         _isQueryMode = true;
     }
 
-    public void SetShouldBlockTaskStarting()
+    private void SetShouldBlockTaskStarting()
     {
         lock (_lock)
         {
-            _tasksCanStart = new TaskCompletionSource<object?>();
+            // Replace only an open gate so waiters already awaiting a closed gate observe its opening.
+            if (_tasksCanStart.Task.IsCompleted)
+            {
+                _tasksCanStart = NewSignal();
+            }
         }
         _logger.LogDebug("New operations are blocked temporarily...");
     }
     public void ResetShouldBlockTaskStarting()
     {
-       lock(_lock)
-       {
-           _tasksCanStart.TrySetResult(null);
-           _logger.LogDebug("New Operations are unblocked");
-       }
-    }
-
-    public async Task TasksCanStart()
-    {
-        await _tasksCanStart.Task.CAF();
-    }
-
-    public void ResetQueryMode()
-    {
-        _isQueryMode = false;
-    }
-    public Task WaitForTaskCompletion()
-    {
-        lock(_lock)
+        TaskCompletionSource<object?> canStart;
+        lock (_lock)
         {
-            return _tasksCompleted.Task;
+            canStart = _tasksCanStart;
+            if (canStart.Task.IsCompleted)
+            {
+                return;
+            }
+
+            // Publish a pre-completed gate under _lock so any subsequent close allocates a
+            // fresh closed gate. Completing the unshared instance here invokes no continuations.
+            var open = NewSignal();
+            open.SetResult(null);
+            _tasksCanStart = open;
         }
+
+        // Complete the old gate outside _lock so continuations do not start while this thread holds _lock.
+        canStart.TrySetResult(null);
+        _logger.LogDebug("New Operations are unblocked");
     }
 
+    private static TaskCompletionSource<object?> NewSignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private Task WaitAsync(Task task, string waitPoint)
+    {
+        if (!task.IsCompleted)
+        {
+            TestHookWaiting?.Invoke(waitPoint);
+        }
+
+        return task;
+    }
 }
 
 /* ************************************************************
