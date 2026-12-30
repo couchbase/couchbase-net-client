@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -8,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.Authentication;
+using Couchbase.Core.IO.Authentication.Authenticators;
 using Couchbase.Core.Logging;
 using Couchbase.Utils;
 using Microsoft.Extensions.Logging;
@@ -125,7 +127,7 @@ namespace Couchbase.Core.IO.Connections
                     ? endPoint.Address.ToString()
                     : hostEndpoint.Host;
 
-                sslStream = new SslStream(new NetworkStream(socket, true), false);
+                sslStream = CreateKvSslStream(new NetworkStream(socket, true), _callbackFactory, authenticator);
 
                 // Closing the socket ends a pending handshake on every target. Some authenticators ignore the token.
                 var closeOnCancel = token.Register(static s => ((Socket)s!).Dispose(), socket);
@@ -288,6 +290,26 @@ namespace Couchbase.Core.IO.Connections
 
         [LoggerMessage(LogLevel.Debug, "The TLS handshake with {Host} was cancelled before it finished.")]
         private static partial void LogTlsCancelled(ILogger logger, Redacted<string> host);
+
+        /// <summary>
+        /// Creates the KV <see cref="SslStream"/>. On .NET Core 3.1 and later the authenticator gives the KV
+        /// certificate validation callback in SslClientAuthenticationOptions. The netstandard
+        /// AuthenticateAsClientAsync overloads take no callback, so there it must be given to the constructor,
+        /// or TlsSettings.KvCertificateValidationCallback and KvIgnoreRemoteCertificateNameMismatch are not used.
+        /// </summary>
+        internal static SslStream CreateKvSslStream(Stream innerStream, ICertificateValidationCallbackFactory callbackFactory,
+            IAuthenticator authenticator)
+        {
+#if NETCOREAPP3_1_OR_GREATER
+            return new SslStream(innerStream, false);
+#else
+            // Only the SDK's authenticators are known to use the overload without a callback. A custom authenticator
+            // may give its own callback in SslClientAuthenticationOptions, and SslStream refuses two callbacks.
+            return authenticator is BaseAuthenticator
+                ? new SslStream(innerStream, false, callbackFactory.CreateForKv())
+                : new SslStream(innerStream, false);
+#endif
+        }
     }
 }
 

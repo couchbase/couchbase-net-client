@@ -106,7 +106,6 @@ public class CollectionQueryIndexManagerTests
         private IEnumerable<T>? _rows = Enumerable.Empty<T>();
         public void Dispose()
         {
-            throw new NotImplementedException();
         }
 
         public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = new CancellationToken())

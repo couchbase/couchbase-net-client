@@ -83,6 +83,8 @@ internal class CollectionQueryIndexManager : ICollectionQueryIndexManager
         options.ScopeName(_collection.Scope.Name);
         options.CollectionName(_collection.Name);
         options.QueryContext = QueryContext.CreateOrDefault(_bucket.Name, _collection.Scope.Name);
+        // The duration is the time allowed for the whole watch (RFC 0054).
+        options.Timeout(duration);
         return _queryIndexManager.WatchIndexesAsync(_bucket.Name, indexNames, options);
     }
 

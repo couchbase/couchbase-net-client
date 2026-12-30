@@ -36,6 +36,7 @@ namespace Couchbase.Client.Transactions
             yield return new ExtensionName("ExtBinarySupport", "EXT_BINARY_SUPPORT", "BS");
             yield return new ExtensionName("ExtMemoryOptUnstaging", "EXT_MEMORY_OPT_UNSTAGING", "MO");
             yield return new ExtensionName("ExtReplicaFromPreferredGroup", "EXT_REPLICA_FROM_PREFERRED_GROUP", "RP");
+            yield return new ExtensionName("ExtReplicaFromPreferredGroupPatch1", "EXT_REPLICA_FROM_PREFERRED_GROUP_PATCH1", "RPP1");
             yield return new ExtensionName("ExtGetMulti", "EXT_GET_MULTI", "GM");
             yield return new ExtensionName("ExtTtl", "EXT_TTL", "TTL");
         }

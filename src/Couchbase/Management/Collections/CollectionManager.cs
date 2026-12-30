@@ -95,8 +95,8 @@ namespace Couchbase.Management.Collections
             options ??= CollectionExistsOptions.Default;
             var (_, uri) = GetUri(RestApi.GetScope(_bucketName, spec.ScopeName));
             _logger.LogInformation(
-                "Attempting to verify if scope/collection {ScopeName}/{Name} exists - {Uri}", spec.ScopeName,
-                spec.Name, _redactor.SystemData(uri));
+                "Attempting to verify if scope/collection {ScopeName}/{Name} exists - {Uri}", _redactor.MetaData(spec.ScopeName),
+                _redactor.MetaData(spec.Name), _redactor.SystemData(uri));
 
             try
             {
@@ -113,8 +113,8 @@ namespace Couchbase.Management.Collections
             catch (Exception exception)
             {
                 _logger.LogError(exception,
-                    "Failed to verify if collection {ScopeName}/{Name} exists - {Uri}", spec.ScopeName,
-                    spec.Name, _redactor.SystemData(uri));
+                    "Failed to verify if collection {ScopeName}/{Name} exists - {Uri}", _redactor.MetaData(spec.ScopeName),
+                    _redactor.MetaData(spec.Name), _redactor.SystemData(uri));
                 throw;
             }
         }
@@ -123,7 +123,7 @@ namespace Couchbase.Management.Collections
         {
             options ??= ScopeExistsOptions.Default;
             var (_, uri) = GetUri(RestApi.GetScope(_bucketName, scopeName));
-            _logger.LogInformation("Attempting to verify if scope {ScopeName} exists - {Uri}", scopeName,
+            _logger.LogInformation("Attempting to verify if scope {ScopeName} exists - {Uri}", _redactor.MetaData(scopeName),
                 _redactor.SystemData(uri));
 
             try
@@ -138,7 +138,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "Failed to verify if scope {ScopeName} exists - {Uri}", scopeName,
+                _logger.LogError(exception, "Failed to verify if scope {ScopeName} exists - {Uri}", _redactor.MetaData(scopeName),
                     _redactor.SystemData(uri));
                 throw;
             }
@@ -149,7 +149,7 @@ namespace Couchbase.Management.Collections
         {
             options ??= GetScopeOptions.Default;
             var (_, uri) = GetUri(RestApi.GetScope(_bucketName, scopeName));
-            _logger.LogInformation("Attempting to verify if scope {ScopeName} exists - {Uri}", scopeName,
+            _logger.LogInformation("Attempting to verify if scope {ScopeName} exists - {Uri}", _redactor.MetaData(scopeName),
                 _redactor.SystemData(uri));
 
             try
@@ -171,7 +171,7 @@ namespace Couchbase.Management.Collections
             }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "Failed to verify if scope {ScopeName} exists - {Uri}", scopeName,
+                _logger.LogError(exception, "Failed to verify if scope {ScopeName} exists - {Uri}", _redactor.MetaData(scopeName),
                     _redactor.SystemData(uri));
                 throw;
             }
@@ -290,8 +290,8 @@ namespace Couchbase.Management.Collections
                 .WithCommonTags()
                 .WithRemoteAddress(uri);
 
-            _logger.LogInformation("Attempting create collection {ScopeName}/{CollectionName} - {Uri}", scopeName,
-                collectionName, _redactor.SystemData(uri));
+            _logger.LogInformation("Attempting create collection {ScopeName}/{CollectionName} - {Uri}", _redactor.MetaData(scopeName),
+                _redactor.MetaData(collectionName), _redactor.SystemData(uri));
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
@@ -400,8 +400,8 @@ namespace Couchbase.Management.Collections
                     mgmtNode.NodeUuid);
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to create collection {ScopeName}/{Name} - {Uri}",
-                    scopeName,
-                    collectionName, _redactor.SystemData(uri));
+                    _redactor.MetaData(scopeName),
+                    _redactor.MetaData(collectionName), _redactor.SystemData(uri));
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 
@@ -425,8 +425,8 @@ namespace Couchbase.Management.Collections
                 .WithCommonTags()
                 .WithRemoteAddress(uri);
 
-            _logger.LogInformation("Attempting drop collection {Scope}/{Collection} - {Uri}", scopeName,
-                collectionName, _redactor.SystemData(uri));
+            _logger.LogInformation("Attempting drop collection {Scope}/{Collection} - {Uri}", _redactor.MetaData(scopeName),
+                _redactor.MetaData(collectionName), _redactor.SystemData(uri));
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
@@ -500,8 +500,8 @@ namespace Couchbase.Management.Collections
                     mgmtNode.NodesAdapter.AlternateHostname,
                     mgmtNode.NodeUuid);
                 tracker.SetError(exception);
-                _logger.LogError(exception, "Failed to drop collection {Scope}/{Collection} - {Uri}", scopeName,
-                    collectionName, _redactor.SystemData(uri));
+                _logger.LogError(exception, "Failed to drop collection {Scope}/{Collection} - {Uri}", _redactor.MetaData(scopeName),
+                    _redactor.MetaData(collectionName), _redactor.SystemData(uri));
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 
@@ -514,8 +514,8 @@ namespace Couchbase.Management.Collections
         {
             options ??= DropCollectionOptions.Default;
             var (_, uri) = GetUri(RestApi.DeleteCollections(_bucketName, spec.ScopeName, spec.Name));
-            _logger.LogInformation("Attempting drop collection {ScopeName}/{Name} - {Uri}", spec.ScopeName,
-                spec.Name, _redactor.SystemData(uri));
+            _logger.LogInformation("Attempting drop collection {ScopeName}/{Name} - {Uri}", _redactor.MetaData(spec.ScopeName),
+                _redactor.MetaData(spec.Name), _redactor.SystemData(uri));
 
             using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
 
@@ -552,8 +552,8 @@ namespace Couchbase.Management.Collections
             {
                 _httpClientFactory.RecordError(StatsService.Management, exception, options.TokenValue, readOnly: false);
                 _logger.LogError(exception, "Failed to drop collection {ScopeName}/{Name} - {Uri}",
-                    spec.ScopeName,
-                    spec.Name, _redactor.SystemData(uri));
+                    _redactor.MetaData(spec.ScopeName),
+                    _redactor.MetaData(spec.Name), _redactor.SystemData(uri));
                 throw;
             }
         }
@@ -573,7 +573,7 @@ namespace Couchbase.Management.Collections
                 .WithCommonTags()
                 .WithRemoteAddress(uri);
 
-            _logger.LogInformation("Attempting create scope {Name} - {Uri}", scopeName, _redactor.SystemData(uri));
+            _logger.LogInformation("Attempting create scope {Name} - {Uri}", _redactor.MetaData(scopeName), _redactor.SystemData(uri));
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
             // create scope
@@ -650,7 +650,7 @@ namespace Couchbase.Management.Collections
                     mgmtNode.NodesAdapter.AlternateHostname,
                     mgmtNode.NodeUuid);
                 tracker.SetError(exception);
-                _logger.LogError(exception, "Failed to create scope {Name} - {Uri}", scopeName,
+                _logger.LogError(exception, "Failed to create scope {Name} - {Uri}", _redactor.MetaData(scopeName),
                     _redactor.SystemData(uri));
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
@@ -681,7 +681,7 @@ namespace Couchbase.Management.Collections
                 .WithCommonTags()
                 .WithRemoteAddress(uri);
 
-            _logger.LogInformation("Attempting drop scope {ScopeName} - {Uri}", scopeName, _redactor.SystemData(uri));
+            _logger.LogInformation("Attempting drop scope {ScopeName} - {Uri}", _redactor.MetaData(scopeName), _redactor.SystemData(uri));
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
@@ -752,7 +752,7 @@ namespace Couchbase.Management.Collections
                     mgmtNode.NodesAdapter.AlternateHostname,
                     mgmtNode.NodeUuid);
                 tracker.SetError(exception);
-                _logger.LogError(exception, "Failed to drop scope {ScopeName} - {Uri}", scopeName,
+                _logger.LogError(exception, "Failed to drop scope {ScopeName} - {Uri}", _redactor.MetaData(scopeName),
                     _redactor.SystemData(uri));
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
@@ -790,7 +790,7 @@ namespace Couchbase.Management.Collections
                 dict.Add("history", settings.History.Value.ToLowerString());
             }
 
-            _logger.LogInformation("Attempting to update collection {Collection} - {Uri}", collectionName,
+            _logger.LogInformation("Attempting to update collection {Collection} - {Uri}", _redactor.MetaData(collectionName),
                 _redactor.SystemData(uri));
 
             var requestStopwatch = LightweightStopwatch.StartNew();
@@ -870,11 +870,11 @@ namespace Couchbase.Management.Collections
                     mgmtNode.NodesAdapter.CanonicalHostname,
                     mgmtNode.NodesAdapter.AlternateHostname,
                     mgmtNode.NodeUuid);
-                _logger.LogError(exception, "Failed to update collection {Collection} - {Uri}", collectionName,
+                _logger.LogError(exception, "Failed to update collection {Collection} - {Uri}", _redactor.MetaData(collectionName),
                     _redactor.SystemData(uri));
                 tracker.SetError(exception);
                 _logger.LogError(exception, "Failed to update collection {Collection} - {Uri}",
-                    collectionName, _redactor.SystemData(uri));
+                    _redactor.MetaData(collectionName), _redactor.SystemData(uri));
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Error);
 

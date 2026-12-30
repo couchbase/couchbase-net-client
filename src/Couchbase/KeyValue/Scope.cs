@@ -59,7 +59,7 @@ namespace Couchbase.KeyValue
         {
             get
             {
-                _logger.LogTrace("Fetching collection {collectionName}.", name);
+                _logger.LogTrace("Fetching collection {collectionName}.", _bucket.Redactor.MetaData(name));
                 return _collections.GetOrAdd(name,
                     key => _collectionFactory.Create(_bucket, this, key));
             }
@@ -78,7 +78,7 @@ namespace Couchbase.KeyValue
 
         public ValueTask<ICouchbaseCollection> CollectionAsync(string collectionName)
         {
-            _logger.LogTrace("Fetching collection {collectionName}.", collectionName);
+            _logger.LogTrace("Fetching collection {collectionName}.", _bucket.Redactor.MetaData(collectionName));
             return new ValueTask<ICouchbaseCollection>(Collection(collectionName));
         }
 

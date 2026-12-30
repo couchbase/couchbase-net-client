@@ -58,6 +58,8 @@ internal class StellarCollectionQueryIndexManager : ICollectionQueryIndexManager
     {
         options.ScopeName(_scopeName);
         options.CollectionName(_collectionName);
+        // The duration is the time allowed for the whole watch (RFC 0054).
+        options.Timeout(duration);
         await _queryIndexManager.WatchIndexesAsync(_bucketName, indexNames, options).ConfigureAwait(false);
     }
 
