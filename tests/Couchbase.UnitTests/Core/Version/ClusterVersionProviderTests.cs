@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Version;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -57,6 +58,9 @@ namespace Couchbase.UnitTests.Core.Version
         {
             private int _calls;
 
+            public TaskCompletionSource<bool> FirstNodeAsked { get; } =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
+
             public FirstNodeHangsClusterVersionProvider(ClusterContext clusterContext, ILogger<ClusterVersionProvider> logger)
                 : base(clusterContext, logger)
             {
@@ -67,6 +71,7 @@ namespace Couchbase.UnitTests.Core.Version
             {
                 if (Interlocked.Increment(ref _calls) == 1)
                 {
+                    FirstNodeAsked.SetResult(true);
                     await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -81,7 +86,7 @@ namespace Couchbase.UnitTests.Core.Version
         {
             using var clusterContextCts = new CancellationTokenSource();
             using var clusterContext = new ClusterContext(clusterContextCts,
-                new ClusterOptions { ManagementTimeout = TimeSpan.FromMilliseconds(1) }
+                new ClusterOptions { ManagementTimeout = TimeSpan.FromSeconds(1) }
                     .WithPasswordAuthentication("username", "password"));
 
             foreach (var uri in new[] { "http://a:8091", "http://b:8091" })
@@ -91,10 +96,17 @@ namespace Couchbase.UnitTests.Core.Version
                 clusterContext.Nodes.Add(mockNode.Object);
             }
 
+            var time = new FakeTimeProvider();
             var provider = new FirstNodeHangsClusterVersionProvider(clusterContext,
-                new Mock<ILogger<ClusterVersionProvider>>().Object);
+                new Mock<ILogger<ClusterVersionProvider>>().Object) { TimeProvider = time };
 
-            var version = await provider.GetVersionAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var task = provider.GetVersionAsync().AsTask();
+            await provider.FirstNodeAsked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            time.Advance(TimeSpan.FromSeconds(1) - TimeSpan.FromTicks(1));
+            Assert.False(task.IsCompleted);
+
+            time.Advance(TimeSpan.FromTicks(1));
+            var version = await task.WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.Equal(new ClusterVersion(new System.Version(7, 6, 2)), version);
         }

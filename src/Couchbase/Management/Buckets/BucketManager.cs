@@ -24,6 +24,11 @@ namespace Couchbase.Management.Buckets
 {
     internal class BucketManager : IBucketManager
     {
+        /// <summary>
+        /// Clock for the deadline of each request. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
         private readonly IServiceUriProvider _serviceUriProvider;
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly ILogger<BucketManager> _logger;
@@ -74,7 +79,7 @@ namespace Couchbase.Management.Buckets
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.CreateBucket,
@@ -178,7 +183,7 @@ namespace Couchbase.Management.Buckets
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.UpdateBucket,
@@ -260,7 +265,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.DropBucket,
@@ -353,7 +358,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.FlushBucket,
@@ -475,7 +480,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.GetAllBuckets,
@@ -564,7 +569,7 @@ namespace Couchbase.Management.Buckets
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Bucket.GetBucket,

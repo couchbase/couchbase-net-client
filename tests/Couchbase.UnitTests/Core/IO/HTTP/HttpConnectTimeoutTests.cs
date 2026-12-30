@@ -298,6 +298,7 @@ public class HttpConnectTimeoutTests
     }
 
     // Real timer, as the runtime has no clock seam for its connect limit. The connect never completes.
+    // Only the connect limit can end the test, so a slow runner delays the result but cannot change it.
     [Theory]
     [InlineData("1.1")]
     [InlineData("2.0")]

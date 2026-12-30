@@ -36,8 +36,11 @@ public class ManagementRequestDeadlineTests
     // Only bounds a test that hangs.
     private static readonly TimeSpan Backstop = TimeSpan.FromSeconds(10);
 
-    // Short enough that a hanging request ends at once.
-    private static readonly TimeSpan Short = TimeSpan.FromMilliseconds(1);
+    // The timeout of the tests that end at a timeout. The fake clock reaches it, so its length does not matter.
+    private static readonly TimeSpan Short = TimeSpan.FromSeconds(1);
+
+    // Every deadline in these tests runs on this clock, so no test waits on a real timer.
+    private readonly FakeTimeProvider _time = new();
 
     private readonly Redactor _redactor = new(RedactionLevel.None);
 
@@ -59,8 +62,7 @@ public class ManagementRequestDeadlineTests
         var handler = new HangingHandler();
         var manager = CreateViewIndexManager(handler, new ClusterOptions { ManagementTimeout = Short });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            InvokeView(manager, call, CancellationToken.None).WaitAsync(Backstop));
+        await AssertEndsAtTheTimeout(InvokeView(manager, call, CancellationToken.None), handler, Short);
         Assert.Single(handler.Tokens);
     }
 
@@ -85,23 +87,32 @@ public class ManagementRequestDeadlineTests
     [Fact]
     public async Task ViewIndexManager_Publish_ReadAndWriteShareOneDeadline()
     {
-        var time = new FakeTimeProvider();
         var readDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var handler = new HangingHandler((call, _) => call == 1
             ? ReplyAfter(readDone.Task, """{"views":{}}""")
             : null);
         var manager = CreateViewIndexManager(handler, new ClusterOptions { ManagementTimeout = TimeSpan.FromSeconds(10) });
-        manager.TimeProvider = time;
 
         var task = manager.PublishDesignDocumentAsync("doc");
         await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
-        time.Advance(TimeSpan.FromSeconds(6));
+        _time.Advance(TimeSpan.FromSeconds(6));
         readDone.SetResult(true);
         await handler.Calls.WaitForAsync(2).WaitAsync(Backstop);
 
         // 11 s in all: past the one deadline, but not past a new one for the write.
-        time.Advance(TimeSpan.FromSeconds(5));
+        _time.Advance(TimeSpan.FromSeconds(5));
 
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+    }
+
+    // The request stays open until the clock reaches the timeout, then it ends with a cancel.
+    private async Task AssertEndsAtTheTimeout(Task task, HangingHandler handler, TimeSpan timeout)
+    {
+        await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
+        _time.Advance(timeout - TimeSpan.FromTicks(1));
+        Assert.False(task.IsCompleted);
+
+        _time.Advance(TimeSpan.FromTicks(1));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
     }
 
@@ -117,7 +128,10 @@ public class ManagementRequestDeadlineTests
         uris.Setup(u => u.GetRandomViewsUri(It.IsAny<string>())).Returns(new Uri("http://localhost:8092"));
         uris.Setup(u => u.GetRandomManagementUri()).Returns(new Uri("http://localhost:8091"));
         return new ViewIndexManager("default", uris.Object, new RecordingHttpClientFactory(handler),
-            NullLogger<ViewIndexManager>.Instance, _redactor, clusterOptions: clusterOptions);
+            NullLogger<ViewIndexManager>.Instance, _redactor, clusterOptions: clusterOptions)
+        {
+            TimeProvider = _time
+        };
     }
 
     private static Task InvokeView(ViewIndexManager manager, string call, CancellationToken token) => call switch
@@ -155,8 +169,7 @@ public class ManagementRequestDeadlineTests
         var handler = new HangingHandler();
         var manager = CreateAnalyticsIndexManager(handler, new ClusterOptions { ManagementTimeout = Short });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            InvokeAnalytics(manager, call, CancellationToken.None).WaitAsync(Backstop));
+        await AssertEndsAtTheTimeout(InvokeAnalytics(manager, call, CancellationToken.None), handler, Short);
         Assert.Single(handler.Tokens);
     }
 
@@ -182,9 +195,8 @@ public class ManagementRequestDeadlineTests
         var handler = new HangingHandler();
         var manager = CreateAnalyticsIndexManager(handler, new ClusterOptions());
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            manager.GetPendingMutationsAsync(new GetPendingAnalyticsMutationsOptions().Timeout(Short))
-                .WaitAsync(Backstop));
+        await AssertEndsAtTheTimeout(
+            manager.GetPendingMutationsAsync(new GetPendingAnalyticsMutationsOptions().Timeout(Short)), handler, Short);
     }
 
     private AnalyticsIndexManager CreateAnalyticsIndexManager(HttpMessageHandler handler, ClusterOptions clusterOptions)
@@ -193,7 +205,10 @@ public class ManagementRequestDeadlineTests
         uris.Setup(u => u.GetRandomAnalyticsUri()).Returns(new Uri("http://localhost:8095"));
         uris.Setup(u => u.GetRandomManagementUri()).Returns(new Uri("http://localhost:8091"));
         return new AnalyticsIndexManager(NullLogger<AnalyticsIndexManager>.Instance, Mock.Of<IAnalyticsClient>(),
-            _redactor, uris.Object, new RecordingHttpClientFactory(handler), clusterOptions: clusterOptions);
+            _redactor, uris.Object, new RecordingHttpClientFactory(handler), clusterOptions: clusterOptions)
+        {
+            TimeProvider = _time
+        };
     }
 
     private static Task InvokeAnalytics(AnalyticsIndexManager manager, string call, CancellationToken token)
@@ -235,8 +250,7 @@ public class ManagementRequestDeadlineTests
         var handler = new HangingHandler();
         using var caller = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            InvokeManager(handler, call, caller.Token, Short).WaitAsync(Backstop));
+        await AssertEndsAtTheTimeout(InvokeManager(handler, call, caller.Token, Short), handler, Short);
         Assert.False(caller.IsCancellationRequested);
         Assert.Single(handler.Tokens);
     }
@@ -272,7 +286,10 @@ public class ManagementRequestDeadlineTests
         var handler = new HangingHandler();
         var manager = new CollectionManager(
             new Couchbase.UnitTests.KeyValue.CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket(CollectionBucketConfig(), null),
-            ManagementUris(), new RecordingHttpClientFactory(handler), NullLogger<CollectionManager>.Instance, _redactor);
+            ManagementUris(), new RecordingHttpClientFactory(handler), NullLogger<CollectionManager>.Instance, _redactor)
+        {
+            TimeProvider = _time
+        };
 
         Task task = call switch
         {
@@ -283,7 +300,7 @@ public class ManagementRequestDeadlineTests
             _ => throw new ArgumentOutOfRangeException(nameof(call), call, null),
         };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        await AssertEndsAtTheTimeout(task, handler, Short);
     }
 
     // The view and analytics link calls have no Timeout option, so they use the management timeout.
@@ -294,21 +311,25 @@ public class ManagementRequestDeadlineTests
         {
             case "BucketManager.GetAllBuckets":
                 return new BucketManager(ManagementUris(), factory, _redactor, NullLogger<BucketManager>.Instance)
+                    { TimeProvider = _time }
                     .GetAllBucketsAsync(new GetAllBucketsOptions().CancellationToken(token).Timeout(timeout));
             case "UserManager.GetAllUsers":
                 return new UserManager(ManagementUris(), factory, NullLogger<UserManager>.Instance, _redactor)
+                    { TimeProvider = _time }
                     .GetAllUsersAsync(new GetAllUsersOptions().CancellationToken(token).Timeout(timeout));
             case "SearchIndexManager.GetAllIndexes":
             {
                 var context = new ClusterContext(null, new ClusterOptions().WithPasswordAuthentication("u", "p"));
                 return new SearchIndexManager(ManagementUris(), factory, NullLogger<SearchIndexManager>.Instance,
                         _redactor, context)
+                    { TimeProvider = _time }
                     .GetAllIndexesAsync(new GetAllSearchIndexesOptions().CancellationToken(token).Timeout(timeout));
             }
             case "CollectionManager.GetAllScopes":
                 return new CollectionManager(
                         new Couchbase.UnitTests.KeyValue.CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket(CollectionBucketConfig(), null),
                         ManagementUris(), factory, NullLogger<CollectionManager>.Instance, _redactor)
+                    { TimeProvider = _time }
                     .GetAllScopesAsync(new GetAllScopesOptions().CancellationToken(token).Timeout(timeout));
             case "ViewIndexManager.GetDesignDocument":
                 return CreateViewIndexManager(handler, new ClusterOptions { ManagementTimeout = timeout })
@@ -360,11 +381,11 @@ public class ManagementRequestDeadlineTests
         using var context = new ClusterContext(null,
             new ClusterOptions { ManagementTimeout = Short, EnableConfigPolling = false }
                 .WithPasswordAuthentication("username", "password"));
-        var clusterMap = new HttpClusterMap(new RecordingHttpClientFactory(handler), context);
+        var clusterMap = new HttpClusterMap(new RecordingHttpClientFactory(handler), context) { TimeProvider = _time };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            clusterMap.GetClusterMapAsync("default", new HostEndpoint("localhost", 8091), CancellationToken.None)
-                .WaitAsync(Backstop));
+        await AssertEndsAtTheTimeout(
+            clusterMap.GetClusterMapAsync("default", new HostEndpoint("localhost", 8091), CancellationToken.None),
+            handler, Short);
     }
 
     // A caller token that can be cancelled, but that no one cancels, does not lift the deadline.
@@ -375,12 +396,12 @@ public class ManagementRequestDeadlineTests
         using var context = new ClusterContext(null,
             new ClusterOptions { ManagementTimeout = Short, EnableConfigPolling = false }
                 .WithPasswordAuthentication("username", "password"));
-        var clusterMap = new HttpClusterMap(new RecordingHttpClientFactory(handler), context);
+        var clusterMap = new HttpClusterMap(new RecordingHttpClientFactory(handler), context) { TimeProvider = _time };
         using var caller = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            clusterMap.GetClusterMapAsync("default", new HostEndpoint("localhost", 8091), caller.Token)
-                .WaitAsync(Backstop));
+        await AssertEndsAtTheTimeout(
+            clusterMap.GetClusterMapAsync("default", new HostEndpoint("localhost", 8091), caller.Token),
+            handler, Short);
         Assert.False(caller.IsCancellationRequested);
     }
 

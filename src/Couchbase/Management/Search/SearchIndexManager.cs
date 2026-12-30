@@ -26,6 +26,11 @@ namespace Couchbase.Management.Search
 {
     internal class SearchIndexManager : ISearchIndexManager
     {
+        /// <summary>
+        /// Clock for the deadline of each request. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
         private readonly IServiceUriProvider _serviceUriProvider;
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly ILogger<SearchIndexManager> _logger;
@@ -131,7 +136,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to allow querying for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.AllowQuerying,
@@ -171,7 +176,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to disallow querying for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.DisallowQuerying,
@@ -211,7 +216,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to drop index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.DropIndex,
@@ -251,7 +256,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to freeze index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.FreezePlan,
@@ -289,7 +294,7 @@ namespace Couchbase.Management.Search
                 .WithCommonTags();
             _logger.LogInformation("Trying to get all indexes - {baseUri}", _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
             var requestStopwatch = LightweightStopwatch.StartNew();
 
             using var tracker = MetricTracker.Management.StartOperation(
@@ -358,7 +363,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to get index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.GetIndex,
@@ -401,7 +406,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to get index document count with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.GetIndexedDocumentsCount,
@@ -445,7 +450,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to pause ingest for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.PauseIngest,
@@ -485,7 +490,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to resume ingest for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.ResumeIngest,
@@ -525,7 +530,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to unfreeze index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.UnfreezePlan,
@@ -567,7 +572,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to upsert index with name {indexDefinition.Name} - {baseUri}",
                 _redactor.MetaData(indexDefinition.Name), _redactor.SystemData(baseUri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(options.TimeoutValue, options.TokenValue);
+            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.UpsertIndex,

@@ -21,6 +21,11 @@ namespace Couchbase.Core.Configuration.Server.Streaming
 
     internal class HttpClusterMap : HttpClusterMapBase
     {
+        /// <summary>
+        /// Clock for the deadline of each request. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         public const string Path = "/pools/default/b/";
         private readonly ClusterContext _context;
@@ -45,8 +50,8 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             };
 
             // The HTTP client has no timeout of its own, and a caller can pass a token that has none either.
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(_context.ClusterOptions.ManagementTimeout);
+            using var deadline = TimeProvider.CreateCancellationTokenPairSource(
+                _context.ClusterOptions.ManagementTimeout, cancellationToken);
             cancellationToken = deadline.Token;
 
             using var httpClient = _httpClientFactory.Create();

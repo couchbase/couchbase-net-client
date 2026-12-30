@@ -25,6 +25,11 @@ namespace Couchbase.Management.Analytics
 {
     internal class AnalyticsIndexManager : IAnalyticsIndexManager
     {
+        /// <summary>
+        /// Clock for the deadline of each request. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
         private readonly ILogger<AnalyticsIndexManager> _logger;
         private readonly IAnalyticsClient _client;
         private readonly Redactor _redactor;
@@ -539,7 +544,7 @@ namespace Couchbase.Management.Analytics
 
                 rootSpan.WithRemoteAddress(uri);
 
-                using var cts = CancellationTokenPairSource.FromTimeout(
+                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider,
                     options.TimeoutValue is { } timeout && timeout != TimeSpan.Zero ? timeout : _managementTimeout,
                     options.TokenValue);
                 using var httpClient = _httpClientFactory.Create(StatsService.Management);
@@ -581,7 +586,7 @@ namespace Couchbase.Management.Analytics
                 rootSpan.WithRemoteAddress(uri);
 
                 var formContent = new FormUrlEncodedContent(link.FormData);
-                using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.CancellationToken);
+                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.CancellationToken);
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var result = await httpClient.PostAsync(uri, formContent, cts.Token).WithCallerCancellation(options.CancellationToken).ConfigureAwait(false);
                 await HandleLinkManagementResultErrors(result, link).ConfigureAwait(false);
@@ -619,7 +624,7 @@ namespace Couchbase.Management.Analytics
                 rootSpan.WithRemoteAddress(uri);
 
                 var formContent = new FormUrlEncodedContent(link.FormData);
-                using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.CancellationToken);
+                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.CancellationToken);
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var result = await httpClient.PutAsync(uri, formContent, cts.Token).WithCallerCancellation(options.CancellationToken).ConfigureAwait(false);
                 var responseBody = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -659,7 +664,7 @@ namespace Couchbase.Management.Analytics
 
                 rootSpan.WithRemoteAddress(uri);
 
-                using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.CancellationToken);
+                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.CancellationToken);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.CancellationToken).ConfigureAwait(false);
@@ -707,7 +712,7 @@ namespace Couchbase.Management.Analytics
                     builder.Query = $"type={Uri.EscapeDataString(options.LinkType!)}";
                 }
 
-                using var cts = CancellationTokenPairSource.FromTimeout(_managementTimeout, options.CancellationToken);
+                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.CancellationToken);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Analytics);
                 var uri = builder.Uri;
