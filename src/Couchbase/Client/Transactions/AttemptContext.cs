@@ -683,9 +683,12 @@ namespace Couchbase.Client.Transactions
         private void CheckForBinaryContent(object content, ITypeTranscoder? transcoder)
         {
             // Binary content isn't supported for transactional queries.
-            // Check if transcoder is binary-specific or if content is a byte array.
+            // The format that the transcoder reports decides, not the .NET type: RawJsonTranscoder
+            // reports a byte array as JSON. Check a byte array before it is encoded, because
+            // JsonTranscoder reports it as binary and then refuses to encode it.
             transcoder ??= _defaultUserTranscoder;
-            if (transcoder is RawBinaryTranscoder || content is byte[])
+            if (transcoder is RawBinaryTranscoder ||
+                (content is byte[] bytes && transcoder.GetFormat(bytes).DataFormat == DataFormat.Binary))
             {
                 throw BinaryContentNotSupported();
             }

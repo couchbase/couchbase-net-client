@@ -341,6 +341,65 @@ public class QueryModeTranscoderTests
         Assert.Equal(RawJsonContent, result.ContentAs<string>());
     }
 
+    [Fact]
+    public async Task QueryModeReplace_RawJsonTranscoderTakesAByteArray()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var doc = await ctx.GetAsync(collection, "doc-1");
+        var result = await ctx.ReplaceAsync(doc, Encoding.UTF8.GetBytes(RawJsonContent),
+            TransactionReplaceOptionsBuilder.Create().Transcoder(new RawJsonTranscoder()));
+
+        var update = Assert.Single(calls, c => c.Statement == "EXECUTE __update");
+        Assert.Equal(RawJsonContent, SentContent(update.RequestBody));
+        Assert.Equal(RawJsonContent, result.ContentAs<string>());
+    }
+
+    [Fact]
+    public async Task QueryModeInsert_RawJsonTranscoderTakesAByteArray()
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+
+        var result = await ctx.InsertAsync(collection, "doc-2", Encoding.UTF8.GetBytes(RawJsonContent),
+            TransactionInsertOptionsBuilder.Create().Transcoder(new RawJsonTranscoder()));
+
+        var insert = Assert.Single(calls, c => c.Statement == "EXECUTE __insert");
+        Assert.Equal(RawJsonContent, SentContent(insert.RequestBody));
+        Assert.Equal(RawJsonContent, result.ContentAs<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueryModeWrites_ByteArrayWithJsonTranscoder_IsRefusedAsBinary(bool perOperationTranscoder)
+    {
+        var calls = new List<QueryCall>();
+        var (ctx, collection) = await EnterQueryMode(StjCamelCase(), calls);
+        var doc = await ctx.GetAsync(collection, "doc-1");
+        var content = Encoding.UTF8.GetBytes(RawJsonContent);
+        var insertOptions = TransactionInsertOptionsBuilder.Create();
+        var replaceOptions = TransactionReplaceOptionsBuilder.Create();
+        if (perOperationTranscoder)
+        {
+            insertOptions.Transcoder(new JsonTranscoder());
+            replaceOptions.Transcoder(new JsonTranscoder());
+        }
+
+        var insertError = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            ctx.InsertAsync(collection, "doc-2", content, insertOptions));
+
+        // The insert error is recorded in its attempt, so the replace needs a new one.
+        var (replaceCtx, _) = await EnterQueryMode(StjCamelCase(), calls);
+        var replaceError = await Assert.ThrowsAsync<TransactionOperationFailedException>(() =>
+            replaceCtx.ReplaceAsync(doc, content, replaceOptions));
+
+        Assert.IsType<FeatureNotAvailableException>(insertError.Cause);
+        Assert.IsType<FeatureNotAvailableException>(replaceError.Cause);
+        Assert.DoesNotContain(calls, c => c.Statement is "EXECUTE __insert" or "EXECUTE __update");
+    }
+
     /// <summary>
     /// Writes valid JSON, but reports the content as binary.
     /// </summary>
