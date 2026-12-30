@@ -45,13 +45,14 @@ internal static class CancellationTokenExtensions
 
     /// <summary>
     /// Whether this exception must be replaced by <see cref="WithCallerToken"/>: one of the two caller
-    /// tokens is cancelled, but the exception carries a different token, such as a token linked from
-    /// them.
+    /// tokens is cancelled, but the exception does not carry a cancelled caller token. It can carry a
+    /// token linked from them, or no token, as a task cancelled through TaskCompletionSource.SetCanceled() does.
     /// </summary>
     public static bool NeedsCallerToken(this OperationCanceledException e, CancellationToken first,
         CancellationToken second) =>
         (first.IsCancellationRequested || second.IsCancellationRequested) &&
-        e.CancellationToken != first && e.CancellationToken != second;
+        !(e.CancellationToken.IsCancellationRequested &&
+          (e.CancellationToken == first || e.CancellationToken == second));
 
     /// <summary>
     /// A copy of this exception that carries the first of two caller tokens that is cancelled, so a

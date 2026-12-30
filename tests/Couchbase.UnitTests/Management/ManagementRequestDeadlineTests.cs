@@ -19,6 +19,7 @@ using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Couchbase.Views;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -77,6 +78,37 @@ public class ManagementRequestDeadlineTests
 
         var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
         Assert.Equal(caller.Token, ex.CancellationToken);
+    }
+
+    // A publish reads the design document, then writes it. One deadline covers both, so a slow read leaves
+    // the write only the rest of the management timeout.
+    [Fact]
+    public async Task ViewIndexManager_Publish_ReadAndWriteShareOneDeadline()
+    {
+        var time = new FakeTimeProvider();
+        var readDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new HangingHandler((call, _) => call == 1
+            ? ReplyAfter(readDone.Task, """{"views":{}}""")
+            : null);
+        var manager = CreateViewIndexManager(handler, new ClusterOptions { ManagementTimeout = TimeSpan.FromSeconds(10) });
+        manager.TimeProvider = time;
+
+        var task = manager.PublishDesignDocumentAsync("doc");
+        await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
+        time.Advance(TimeSpan.FromSeconds(6));
+        readDone.SetResult(true);
+        await handler.Calls.WaitForAsync(2).WaitAsync(Backstop);
+
+        // 11 s in all: past the one deadline, but not past a new one for the write.
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+    }
+
+    private static async Task<HttpResponseMessage> ReplyAfter(Task signal, string json)
+    {
+        await signal.ConfigureAwait(false);
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) };
     }
 
     private ViewIndexManager CreateViewIndexManager(HttpMessageHandler handler, ClusterOptions clusterOptions)
