@@ -78,7 +78,7 @@ public class ManagementRequestDeadlineTests
         await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
         caller.Cancel();
 
-        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        var ex = await AssertCanceled(task);
         Assert.Equal(caller.Token, ex.CancellationToken);
     }
 
@@ -103,6 +103,21 @@ public class ManagementRequestDeadlineTests
         _time.Advance(TimeSpan.FromSeconds(5));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+    }
+
+    // Backstop only bounds a hang. On .NET Framework, WaitAsync (Microsoft.Bcl.TimeProvider) ends a cancelled task
+    // with no token, so the exception is read from the task itself.
+    private static async Task<OperationCanceledException> AssertCanceled(Task task)
+    {
+        try
+        {
+            await task.WaitAsync(Backstop);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        return await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
     }
 
     // The request stays open until the clock reaches the timeout, then it ends with a cancel.
@@ -185,7 +200,7 @@ public class ManagementRequestDeadlineTests
         await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
         caller.Cancel();
 
-        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        var ex = await AssertCanceled(task);
         Assert.Equal(caller.Token, ex.CancellationToken);
     }
 
@@ -267,7 +282,7 @@ public class ManagementRequestDeadlineTests
         await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
         caller.Cancel();
 
-        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(Backstop));
+        var ex = await AssertCanceled(task);
         Assert.Equal(caller.Token, ex.CancellationToken);
     }
 
