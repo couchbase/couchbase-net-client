@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Couchbase.Client.Transactions.Config;
 using Couchbase.Client.Transactions.DataAccess;
+using Couchbase.Client.Transactions.DataModel;
+using Couchbase.Client.Transactions.Error.Attempts;
 using Couchbase.Client.Transactions.Error;
 using Couchbase.Client.Transactions.Error.External;
 using Couchbase.Client.Transactions.Forwards;
@@ -15,7 +17,6 @@ using Couchbase.Core.IO.Transcoders;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
 using Microsoft.Extensions.Logging;
-using TimeoutException = System.TimeoutException;
 
 namespace Couchbase.Client.Transactions.Components;
 
@@ -46,8 +47,14 @@ internal class GetMultiManager<TSpec, TResult>
     private readonly AttemptContext _attemptContext;
     private Phase _phase;
     private const int Concurrency = 100;
+    private const int MaxRetryDelayMs = 100;
+
+    // A KV timeout under 1 ms becomes 0 ms, which the SDK reports as a plain CouchbaseException, not a
+    // timeout. So a timeout this short is treated as a deadline that has passed.
+    internal static readonly TimeSpan MinOperationTimeout = TimeSpan.FromMilliseconds(1);
     private readonly ILogger<GetMultiManager<TSpec, TResult>> _logger;
     private readonly Redactor _redactor;
+    private readonly TimeProvider _timeProvider;
 
     private enum Phase
     {
@@ -59,8 +66,9 @@ internal class GetMultiManager<TSpec, TResult>
 
 
     public GetMultiManager(AttemptContext ctx, ILoggerFactory loggerFactory, TimeSpan? kvTimeout,
-        List<TSpec> specs, TransactionGetMultiOptionsBase options)
+        List<TSpec> specs, TransactionGetMultiOptionsBase options, TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _specs = specs;
         _mode = options.Mode;
         _allowReplica = typeof(TSpec) ==
@@ -69,7 +77,7 @@ internal class GetMultiManager<TSpec, TResult>
         _attemptContext = ctx;
         _logger = loggerFactory.CreateLogger<GetMultiManager<TSpec, TResult>>();
         _taskLimiter = new(Concurrency);
-        _deadline = DateTimeOffset.UtcNow + _kvTimeout;
+        _deadline = _timeProvider.GetUtcNow() + _kvTimeout;
         _phase = Phase.FirstDocFetch;
         _redactor = ctx.Redactor;
 
@@ -81,7 +89,7 @@ internal class GetMultiManager<TSpec, TResult>
         using (_logger.BeginScope(new Dictionary<string, object>
                {
                    ["Phase"] = _phase,
-                   ["deadline_remaining"] = _deadline - DateTimeOffset.UtcNow
+                   ["deadline_remaining"] = _deadline - _timeProvider.GetUtcNow()
                }))
         {
             // This method only forwards the template. An interpolated template does not build: see the overloads below.
@@ -136,7 +144,7 @@ internal class GetMultiManager<TSpec, TResult>
         var msDelay = 1;
         while (true)
         {
-            _attemptContext.CheckExpiryAndThrow(null, "getMulti");
+            CheckExpiry("getMulti");
 
 
             var signal = await FetchDocuments().CAF();
@@ -146,6 +154,9 @@ internal class GetMultiManager<TSpec, TResult>
                 case Signal.Continue:
                     return _result;
                 case Signal.ResetAndRetry:
+                    // Reset the results. The deadline is kept, as in the Java SDK: the mode's bound is set
+                    // once, after the first fetch, so it applies to the retries too. NCBC-4481 records
+                    // that the get-multi spec does not say this.
                     if (_phase != Phase.FirstDocFetch)
                         _phase = Phase.SubsequentToFirstDocFetch;
                     _result.ResetResults();
@@ -165,12 +176,33 @@ internal class GetMultiManager<TSpec, TResult>
             }
 
             await Task.Delay(msDelay).CAF();
-            msDelay = msDelay * 2;
+            msDelay = Math.Min(msDelay * 2, MaxRetryDelayMs);
+        }
+    }
+
+    // The get-multi spec: on expiry, raise TransactionOperationFailed(cause=AttemptExpired,
+    // rollback=false, raise=TRANSACTION_EXPIRED).
+    private void CheckExpiry(string stage)
+    {
+        if (_attemptContext.HasExpiredClientSide(null, stage))
+        {
+            throw ErrorBuilder.CreateError(_attemptContext, ErrorClass.FailExpiry)
+                .Cause(new AttemptExpiredException(_attemptContext, $"Expired in '{stage}'"))
+                .RaiseException(TransactionOperationFailedException.FinalError.TransactionExpired)
+                .DoNotRollbackAttempt()
+                .Build();
         }
     }
 
     private async Task<Signal> Disambiguate()
     {
+        // One document: perform the standard MAV logic on it, as a get() does, and return the result.
+        // This includes the transaction's own writes and tombstones.
+        if (_specs.Count == 1)
+        {
+            return await ResolveSingleDocument().CAF();
+        }
+
         // get the txn count ignoring _this_ transaction.
         var txns =
             _result.CountUniqueTransactionsInResults(_attemptContext._overallContext.TransactionId);
@@ -182,21 +214,59 @@ internal class GetMultiManager<TSpec, TResult>
         };
     }
 
+    private async Task<Signal> ResolveSingleDocument()
+    {
+        var specResult = _result.GetMultiSpecResult(0);
+        var spec = _specs[0];
+
+        // As in a get(): a document this transaction has staged for removal is absent. A replica can
+        // still have the old version.
+        if (_attemptContext.StagedMutations.Find(spec.Collection, spec.Id)?.Type == StagedMutationType.Remove)
+        {
+            specResult.Resolve(TransactionGetResult.Empty);
+            return Signal.Completed;
+        }
+
+        var fetched = specResult.Result;
+        if (fetched != null)
+        {
+            LogDebug("One document, so performing MAV logic on {id}", _redactor.UserData(spec.Id));
+            specResult.Resolve(await _attemptContext.GetMultiSingleDocumentWithMav(spec.Collection, spec.Id,
+                spec.Transcoder, fetched, _allowReplica).CAF());
+        }
+
+        return Signal.Completed;
+    }
+
     private async Task<Signal> ReadSkewResolution()
     {
         try
         {
-            // get the first AtrRef that isn't associated with our transaction.
-            var (atrRef, id)= _result.GetFirstAtrRef(_attemptContext._overallContext.TransactionId);
-            if (id.AttemptId == null)
+            // Find the ATR reference of the one other transaction that Disambiguate counted. If there is
+            // none, or it has no attempt id, the state is unexpected: warn, then reset and retry.
+            var t1 = _result.FindFirstAtrRef(_attemptContext._overallContext.TransactionId);
+            if (t1 is not var (atrRef, id) || id.AttemptId == null)
             {
-                throw new InvalidArgumentException("Attempt identifier is invalid");
+                LogWarning("Read skew resolution found no other transaction with an attempt id");
+                return Signal.ResetAndRetry;
             }
             LogDebug("Read skew resolution reading atr for {atrRef}", atrRef.Id);
+
             var atrCollection =
-                await AtrRepository.GetAtrCollection(atrRef, _specs[0].Collection).CAF(); // TODO: adjust timeout!!
-            // Need to add error handling and timeout passed into the FindEntryForTransacton call
-            var atr = await AtrRepository.FindEntryForTransaction(atrCollection!, atrRef.Id!, id.AttemptId, logger: _logger).CAF();
+                await AtrRepository.GetAtrCollection(atrRef, _specs[0].Collection).CAF();
+
+            // The ATR entry fetch has an operation timeout of the smaller of what is left of the
+            // deadline and the KV read timeout. Work it out after resolving the collection, which can
+            // wait for another bucket.
+            var remaining = _deadline - _timeProvider.GetUtcNow();
+            if (remaining < MinOperationTimeout)
+            {
+                return OnAtrFetchTimeout();
+            }
+            var atrTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
+
+            var atr = await AtrRepository.FindEntryForTransaction(atrCollection!, atrRef.Id!, id.AttemptId,
+                _redactor, atrTimeout, _logger).CAF();
             if (atr == null)
             {
                 // the txn could have expired pre-commit and been cleaned up, or it could have been
@@ -238,47 +308,51 @@ internal class GetMultiManager<TSpec, TResult>
                         LogDebug(
                             "Attempt committed, phase = {phase}, marking to use postCommit results",
                             _phase);
-                        _result.UsePostCommit();
+                        _result.UsePostTransactionForAttempt(id.AttemptId);
                         return Signal.Completed;
                     }
                     LogDebug("Atr says {atrRef} has committed, so checking fetched documents", atrRef.Id!);
 
-                    var allDocs = atr.AllDocRecords.Select(r => r.Id);
+                    var allDocs = atr.AllDocRecords.ToList();
                     List<int> docsToFetch = [];
 
-                    //  let's see if any fetched documents with no transaction xattrs actually
-                    //  are part of this transaction.   Presumably we fetched, then this txn
-                    // happened, so we are skewed.
-                    _result.IterateResults(
-                        result => result is { TransactionXattrs: null } &&
-                                  allDocs.Contains(result.Id), (_, idx) => docsToFetch.Add(idx));
+                    // Find the fetched documents that had no transactional metadata, absent ones too,
+                    // but are in T1: we fetched them before T1 staged them, so we are skewed.
+                    // A document is identified by its bucket, scope, collection and key.
+                    for (var idx = 0; idx < _specs.Count; idx++)
+                    {
+                        var result = _result.GetMultiSpecResult(idx).Result;
+                        var spec = _specs[idx];
+                        if (result?.TransactionXattrs == null &&
+                            allDocs.Any(r => IsSameDocument(r, spec.Collection, spec.Id)))
+                        {
+                            docsToFetch.Add(idx);
+                        }
+                    }
                     if (docsToFetch.Count == 0)
                     {
-                        _result.UsePostCommit();
+                        _result.UsePostTransactionForAttempt(id.AttemptId);
                         return Signal.Completed;
                     }
 
-                    // refetch docs in T1 which had no T1 metadata...
-                    await RefetchDocuments(docsToFetch).CAF();
-
-                    // Now we need to mark the docs, update the phase and retry...
+                    // Docs in T1 that had no T1 metadata: fetch them again on the next pass, and
+                    // remember that we did (phase DiscoveredDocsInT1), so we do not loop.
                     LogDebug(
                         "Found docs without xattrs but in transaction, marking and retrying...");
                     _phase = Phase.DiscoveredDocsInT1;
                     foreach (var idx in docsToFetch)
                         _result.GetMultiSpecResult(idx).State =
-                            GetMultiSpecResult.DocState.WereInT1;
+                            GetMultiSpecResult.DocState.ToFetch;
                     return Signal.Retry;
                 default:
-                    LogWarning("Unexpected state from FetchDocuments: {}", atr.State);
+                    LogWarning("Unexpected ATR state {state} in ReadSkewResolution", atr.State);
                     return Signal.ResetAndRetry;
             }
         }
-        catch (TimeoutException)
+        catch (Couchbase.Core.Exceptions.TimeoutException ex)
         {
-            return _mode == TransactionGetMultiMode.PrioritizeReadSkewDetection
-                ? Signal.Retry
-                : Signal.BoundsExceeded;
+            LogDebug("Timeout '{ex}' reading the ATR entry during ReadSkewResolution", ex.Message);
+            return OnAtrFetchTimeout();
         }
         catch (TransactionOperationFailedException ex)
         {
@@ -294,33 +368,18 @@ internal class GetMultiManager<TSpec, TResult>
         }
     }
 
-    private async Task RefetchDocuments(List<int>? docsIdxToFetch = null)
-    {
-        // we only fetch those that are in a txn other than this one, unless passed an explicit
-        // list of doc indexes
-        if (docsIdxToFetch == null)
-        {
-            docsIdxToFetch = new List<int>();
-            _result.IterateResults(result => (result != null && result.TransactionXattrs != null &&
-                                              result.TransactionXattrs?.Id?.Transactionid !=
-                                              _attemptContext._overallContext.TransactionId),
-                (_, originalIndex) => docsIdxToFetch.Add(originalIndex));
-        }
-        LogDebug("refetching docs {docs}", docsIdxToFetch);
-        // now use taskLimiter again to refetch...
-        foreach (var idx in docsIdxToFetch)
-        {
-            var tuple = (spec: _specs[idx], idx);
-            var kvTimeoutInFuture = DateTimeOffset.UtcNow + _kvTimeout;
-            var deadline = _deadline < kvTimeoutInFuture ? _deadline : kvTimeoutInFuture;
-            _taskLimiter.Run(tuple,
-                async t => await FetchDocument(t.spec.Collection, t.spec.Id, deadline,
-                    t.spec.Transcoder, t.idx).CAF());
-        }
+    private static bool IsSameDocument(DocRecord record, ICouchbaseCollection collection, string id) =>
+        record.Id == id &&
+        record.CollectionName == collection.Name &&
+        record.ScopeName == collection.Scope.Name &&
+        record.BucketName == collection.Scope.Bucket.Name;
 
-        await _taskLimiter.WaitAllAsync().CAF();
-
-    }
+    // On a timeout of the ATR entry fetch, PrioritizeReadSkewDetection retries; any other mode
+    // returns the documents it has.
+    private Signal OnAtrFetchTimeout() =>
+        _mode == TransactionGetMultiMode.PrioritizeReadSkewDetection
+            ? Signal.Retry
+            : Signal.BoundsExceeded;
 
     private async Task<Signal> FetchDocuments()
     {
@@ -330,7 +389,7 @@ internal class GetMultiManager<TSpec, TResult>
 
             var tuple = (spec: _specs[idx], idx);
             _taskLimiter.Run(tuple,
-                async t => await FetchDocument(t.spec.Collection, t.spec.Id, _deadline,
+                async t => await FetchDocument(t.spec.Collection, t.spec.Id,
                     t.spec.Transcoder, t.idx).CAF());
         }
 
@@ -342,15 +401,18 @@ internal class GetMultiManager<TSpec, TResult>
             return _result.GetFirstSignal()!.Value;
         }
 
+        // The bound for the rest of the operation is set once, after the first fetch.
         switch (_mode)
         {
             case TransactionGetMultiMode.DisableReadSkewDetection:
-                break;
+                return Signal.Completed;
             case TransactionGetMultiMode.PrioritizeLatency:
-                _deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(100);
+                if (_phase == Phase.FirstDocFetch)
+                    _deadline = _timeProvider.GetUtcNow() + TimeSpan.FromMilliseconds(100);
                 break;
             case TransactionGetMultiMode.PrioritizeReadSkewDetection:
-                _deadline = _attemptContext._overallContext.AbsoluteExpiration;
+                if (_phase == Phase.FirstDocFetch)
+                    _deadline = _attemptContext._overallContext.AbsoluteExpiration;
                 break;
             default:
                LogWarning("Unexpected TransactionGetMultiMode: {mode}", _mode);
@@ -365,14 +427,28 @@ internal class GetMultiManager<TSpec, TResult>
     }
 
     private async Task FetchDocument(ICouchbaseCollection collection, string id,
-        DateTimeOffset deadline,
         ITypeTranscoder? transcoder, int specIndex)
     {
         await TaskRepeater.RepeatUntilSuccessOrThrow(async () =>
         {
             try
             {
-                _attemptContext.CheckExpiryAndThrow(null, "getMultiIndividualDocument");
+                CheckExpiry("getMultiIndividualDocument");
+
+                // Cap each read at the KV timeout and the time left: the transaction expiry in
+                // PrioritizeReadSkewDetection mode, which retries timeouts until expiry (also for fetches
+                // queued beyond Concurrency), and the deadline in the other modes.
+                var now = _timeProvider.GetUtcNow();
+                var limit = _mode == TransactionGetMultiMode.PrioritizeReadSkewDetection
+                    ? _attemptContext._overallContext.AbsoluteExpiration
+                    : _deadline;
+                var remaining = limit - now;
+                var operationTimeout = remaining < _kvTimeout ? remaining : _kvTimeout;
+                if (operationTimeout < MinOperationTimeout)
+                {
+                    throw new UnambiguousTimeoutException("The GetMulti deadline has passed.");
+                }
+                var deadline = now + operationTimeout;
                 LogDebug(
                     "Fetching document {id}, allowReplica={allowReplica}",
                     _redactor.UserData(id), _allowReplica);

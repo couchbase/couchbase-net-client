@@ -41,6 +41,9 @@ namespace Couchbase.KeyValue
         internal const uint DefaultCollectionId = 0;
         private const string NoPreferredServerGroupMessage = "No preferred Server group was set in the ClusterOptions.";
         private readonly string? _preferredServerGroup;
+
+        /// <summary>The preferred server group from the cluster options, or null if none is set.</summary>
+        internal string? PreferredServerGroup => _preferredServerGroup;
         private readonly BucketBase _bucket;
         private readonly ILogger<GetResult> _getLogger;
         private readonly IOperationConfigurator _operationConfigurator;
@@ -1585,7 +1588,7 @@ namespace Couchbase.KeyValue
                 }
             }
 
-            Logger.LogDebug("Completed fetching CID for {scope}.{collection}", ScopeName, Name);
+            Logger.LogDebug("Completed fetching CID for {scope}.{collection}", Redactor.MetaData(ScopeName), Redactor.MetaData(Name));
         }
 
         /// <summary>

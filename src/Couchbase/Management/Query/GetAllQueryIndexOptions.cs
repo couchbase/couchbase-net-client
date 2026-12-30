@@ -32,7 +32,7 @@ namespace Couchbase.Management.Query
         /// <summary>
         /// Sets the scope name for this query management operation.
         /// </summary>
-        /// <remarks>If the scope name is set then the collection name must be set as well.</remarks>
+        /// <remarks>With a scope name only, the indexes of every collection in the scope are returned.</remarks>
         /// <param name="scopeName">The scope name to use.</param>
         /// <returns>A GetAllQueryIndexOptions for chaining options.</returns>
         [Obsolete("Use collection.QueryIndexes instead.")]

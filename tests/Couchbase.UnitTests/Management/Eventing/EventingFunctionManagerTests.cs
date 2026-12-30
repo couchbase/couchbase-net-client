@@ -13,6 +13,7 @@ using Couchbase.Core.Exceptions;
 using Couchbase.Management.Eventing;
 using Couchbase.UnitTests.Core.Diagnostics.Tracing;
 using Couchbase.UnitTests.Core.Utils;
+using Couchbase.UnitTests.Helpers;
 using Couchbase.UnitTests.Utils;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -429,6 +430,32 @@ using var response =
         {
             Assert.True(e.GetType() == exception, $"Expected {e.GetType().Name} but was {exception.Name}");
         }
+    }
+
+    // NCBC-4346. A function name is metadata, so the drop error log tags it for redaction as metadata.
+    [Fact]
+    public async Task DropFunctionAsync_Error_TagsTheFunctionNameAsMetadata()
+    {
+        var nodeMock = new Mock<IClusterNode>();
+        var nodeAdapterMock = new Mock<NodeAdapter>();
+        nodeAdapterMock.Object.CanonicalHostname = "localhost";
+        nodeMock.Setup(n => n.NodesAdapter).Returns(nodeAdapterMock.Object);
+        nodeMock.Setup(n => n.EventingUri).Returns(new Uri("http://localhost:8096"));
+
+        var mockServiceUriProvider = new Mock<IServiceUriProvider>();
+        mockServiceUriProvider.Setup(m => m.GetRandomEventingNode()).Returns(nodeMock.Object);
+
+        var serviceMock = new Mock<IEventingFunctionService>();
+        serviceMock.Setup(x => x.DeleteAsync(It.IsAny<Uri>(), It.IsAny<IRequestSpan>(), It.IsAny<IRequestSpan>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("connection refused"));
+
+        var logger = new ListLogger<EventingFunctionManager>();
+        var manager = new EventingFunctionManager(serviceMock.Object, logger, new Redactor(RedactionLevel.Full),
+            NoopRequestTracer.Instance, mockServiceUriProvider.Object);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => manager.DropFunctionAsync("payroll_func"));
+
+        Assert.Contains("An error occurred while dropping eventing function <md>payroll_func</md>.", logger.Messages);
     }
 
     [Theory]
