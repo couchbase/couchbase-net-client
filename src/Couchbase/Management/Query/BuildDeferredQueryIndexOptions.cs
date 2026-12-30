@@ -57,7 +57,7 @@ namespace Couchbase.Management.Query
 
         /// <summary>
         /// Allows to pass in a custom CancellationToken from a CancellationTokenSource.
-        /// Note that CancellationToken() takes precedence over Timeout(). If both CancellationToken and Timeout are set, the former will be used in the operation.
+        /// The token and the timeout both apply: the operation ends at whichever comes first.
         /// </summary>
         /// <param name="cancellationToken">The Token to cancel the operation.</param>
         /// <returns>This class for method chaining.</returns>
@@ -68,8 +68,8 @@ namespace Couchbase.Management.Query
         }
 
         /// <summary>
-        /// Allows to set a Timeout for the operation.
-        /// Note that CancellationToken() takes precedence over Timeout(). If both CancellationToken and Timeout are set, the former will be used in the operation.
+        /// Allows to set a Timeout for the whole operation, including each query it sends.
+        /// The token and the timeout both apply: the operation ends at whichever comes first.
         /// </summary>
         /// <param name="timeout">The duration of the Timeout. Set to 75s by default.</param>
         /// <returns>This class for method chaining.</returns>

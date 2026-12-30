@@ -20,6 +20,7 @@ using Couchbase.Client.Transactions;
 using Serilog.Extensions.Logging;
 using System.Threading;
 using System.Runtime.CompilerServices;
+using Couchbase.Core.Logging;
 using Couchbase.Core.Diagnostics.Tracing;
 using Couchbase.FitPerformer.Utils;
 using Couchbase.FitPerformer.Utils.Options;
@@ -291,6 +292,8 @@ namespace Couchbase.FitPerformer
                         var connection = GetClusterConnection(d2p.Create.ClusterConnectionId);
                         var req = d2p.Create;
                         bp = req.Name + ": ";
+                        // The driver may forward another transaction's latch as soon as it sees Created.
+                        twoWayTransaction.RegisterLatches(req);
                         await responseStream.WriteAsync(new TransactionStreamPerformerToDriver()
                         {
                             Created = new TransactionCreated()
@@ -420,7 +423,9 @@ namespace Couchbase.FitPerformer
                 var atrCollection =
                     await connection.GetCollectionAsync(request.Atr.BucketName, request.Atr.ScopeName, request.Atr.CollectionName);
 
-                var atrEntry = await AtrRepository.FindEntryForTransaction(atrCollection, request.Atr.DocId_, request.AttemptId);
+                var redactor = connection.Cluster.ClusterServices.GetService(typeof(Redactor)) as Redactor
+                               ?? new Redactor(RedactionLevel.None);
+                var atrEntry = await AtrRepository.FindEntryForTransaction(atrCollection, request.Atr.DocId_, request.AttemptId, redactor);
 
                 if (atrEntry == null)
                 {
@@ -447,7 +452,7 @@ namespace Couchbase.FitPerformer
 
                 var cleanupResult = await cleaner.ProcessCleanupRequest(cleanupRequest);
 
-                atrEntry = await AtrRepository.FindEntryForTransaction(atrCollection, request.Atr.DocId_, request.AttemptId);
+                atrEntry = await AtrRepository.FindEntryForTransaction(atrCollection, request.Atr.DocId_, request.AttemptId, redactor);
 
                 return new Grpc.Protocol.Transactions.TransactionCleanupAttempt()
                 {

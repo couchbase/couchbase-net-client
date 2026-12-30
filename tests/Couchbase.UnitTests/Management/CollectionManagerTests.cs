@@ -107,6 +107,29 @@ namespace Couchbase.UnitTests.Management
             return config;
         }
 
+        // NCBC-4346. Scope names are metadata, so the drop scope logs tag them for redaction as metadata.
+        [Fact]
+        public async Task DropScopeAsync_Error_TagsTheScopeNameAsMetadata()
+        {
+            var handler = FakeHttpMessageHandler.Create(_ => throw new HttpRequestException("connection refused"));
+            var nodeAdapter = new Mock<NodeAdapter>().Object;
+            nodeAdapter.CanonicalHostname = "localhost";
+            var node = new Mock<IClusterNode>();
+            node.Setup(n => n.ManagementUri).Returns(BaseUri);
+            node.Setup(n => n.NodesAdapter).Returns(nodeAdapter);
+            var serviceUriProvider = new Mock<IServiceUriProvider>();
+            serviceUriProvider.Setup(x => x.GetRandomManagementNode()).Returns(node.Object);
+            var logger = new ListLogger<CollectionManager>();
+            var manager = new CollectionManager(CreateBucket(), serviceUriProvider.Object,
+                new MockHttpClientFactory(() => new HttpClient(handler, disposeHandler: false)),
+                logger, new Redactor(RedactionLevel.Full));
+
+            await Assert.ThrowsAnyAsync<Exception>(() => manager.DropScopeAsync("payroll"));
+
+            Assert.Contains(logger.Messages, m => m.StartsWith("Attempting drop scope <md>payroll</md> - "));
+            Assert.Contains(logger.Messages, m => m.StartsWith("Failed to drop scope <md>payroll</md> - "));
+        }
+
         private static void ReplaceConfig(CouchbaseCollectionZoneAwareTests.ZoneAwareFakeBucket bucket,
             params string[] capabilities)
         {
