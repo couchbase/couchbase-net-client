@@ -1981,7 +1981,8 @@ namespace Couchbase.Client.Transactions
                 options: options.Build(txImplicit),
                 hookPoint: DefaultTestHooks.HOOK_QUERY,
                 parentSpan: traceSpan.Item,
-                txImplicit: txImplicit
+                txImplicit: txImplicit,
+                isApplicationQuery: true
             ).CAF();
 
             return results;
@@ -2502,7 +2503,8 @@ namespace Couchbase.Client.Transactions
             bool isBeginWork = false,
             bool existingErrorCheck = true,
             object? txdata = null,
-            bool txImplicit = false
+            bool txImplicit = false,
+            bool isApplicationQuery = false
         )
         {
             Logger.LogDebug("Executing QueryWrapper with txdata={txdata}", txdata);
@@ -2510,7 +2512,8 @@ namespace Couchbase.Client.Transactions
             {
                 return await _opWrapper.WrapQueryOperationAsync(() => QueryWrapperLocked<T>(statementId, scope,
                     statement, options,
-                    hookPoint, parentSpan, isBeginWork, existingErrorCheck, txdata, txImplicit)).CAF();
+                    hookPoint, parentSpan, isBeginWork, existingErrorCheck, txdata, txImplicit),
+                    isApplicationQuery).CAF();
             }
             return await QueryWrapperLocked<T>(statementId, scope, statement, options,
             hookPoint, parentSpan, isBeginWork, existingErrorCheck, txdata, txImplicit).CAF();
@@ -2872,6 +2875,11 @@ namespace Couchbase.Client.Transactions
 
             return queryOptions;
         }
+
+        /// <summary>
+        /// Test only: the errors that a commit checks before it starts.
+        /// </summary>
+        internal ICollection<TransactionOperationFailedException> PreviousErrors => _previousErrors.Values;
 
         internal void SaveErrorWrapper(TransactionOperationFailedException ex)
         {
