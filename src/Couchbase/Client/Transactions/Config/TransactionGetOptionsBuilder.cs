@@ -21,10 +21,12 @@ public class TransactionGetOptionsBuilder
     public static readonly TransactionGetOptionsBuilder Default = new();
 
     /// <summary>
-    /// Specify a specific Transcoder to use when performing the transactional GET.
-    /// If none is specified, we default to JsonTranscoder
+    /// Specify the transcoder that decodes the document content returned by the transactional GET.
+    /// It is used for the committed body and for content staged by a transaction.
+    /// If none is specified, a <see cref="JsonTranscoder"/> over the cluster serializer is used.
+    /// Transactions do not use the transcoder configured on <c>ClusterOptions</c>.
     /// </summary>
-    /// <param name="transcoder"></param> the transcoder to use.
+    /// <param name="transcoder">The transcoder to use.</param>
     /// <returns></returns>
     public TransactionGetOptionsBuilder Transcoder(ITypeTranscoder transcoder)
     {
