@@ -79,6 +79,7 @@ public class ManagementRequestDeadlineTests
         caller.Cancel();
 
         var ex = await AssertCanceled(task);
+        Assert.IsAssignableFrom<TaskCanceledException>(ex);
         Assert.Equal(caller.Token, ex.CancellationToken);
     }
 
@@ -201,6 +202,7 @@ public class ManagementRequestDeadlineTests
         caller.Cancel();
 
         var ex = await AssertCanceled(task);
+        Assert.IsAssignableFrom<TaskCanceledException>(ex);
         Assert.Equal(caller.Token, ex.CancellationToken);
     }
 
@@ -283,6 +285,27 @@ public class ManagementRequestDeadlineTests
         caller.Cancel();
 
         var ex = await AssertCanceled(task);
+        Assert.IsAssignableFrom<TaskCanceledException>(ex);
+        Assert.Equal(caller.Token, ex.CancellationToken);
+    }
+
+    // A timer refuses a delay over about 49.7 days. A longer timeout, such as TimeSpan.MaxValue, means no timeout,
+    // so the request is sent and only the caller's token ends it.
+    [Theory]
+    [MemberData(nameof(ManagerCalls))]
+    public async Task Manager_WithATokenAndATimeoutPastTheTimerLimit_EndsOnlyWhenTheTokenIsCancelled(string call)
+    {
+        var handler = new HangingHandler();
+        using var caller = new CancellationTokenSource();
+
+        var task = InvokeManager(handler, call, caller.Token, TimeSpan.MaxValue);
+        await handler.Calls.WaitForAsync(1).WaitAsync(Backstop);
+        _time.Advance(TimeSpan.FromDays(60));
+        Assert.False(task.IsCompleted);
+        caller.Cancel();
+
+        var ex = await AssertCanceled(task);
+        Assert.IsAssignableFrom<TaskCanceledException>(ex);
         Assert.Equal(caller.Token, ex.CancellationToken);
     }
 

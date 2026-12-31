@@ -56,11 +56,27 @@ internal static class CancellationTokenExtensions
 
     /// <summary>
     /// A copy of this exception that carries the first of two caller tokens that is cancelled, so a
-    /// caller can match the exception to its own token. The original is the inner exception.
+    /// caller can match the exception to its own token. A <see cref="TaskCanceledException"/> stays a
+    /// <see cref="TaskCanceledException"/>, so a caller that catches that type still catches it.
+    /// The original is the inner exception, except for a <see cref="TaskCanceledException"/> on
+    /// netstandard2.0, which has no constructor that takes both.
     /// </summary>
     public static OperationCanceledException WithCallerToken(this OperationCanceledException e,
-        CancellationToken first, CancellationToken second) =>
-        new(e.Message, e, first.IsCancellationRequested ? first : second);
+        CancellationToken first, CancellationToken second)
+    {
+        var token = first.IsCancellationRequested ? first : second;
+        if (e is TaskCanceledException)
+        {
+#if NETSTANDARD2_0
+            // A task cancelled with the token gives the exception that token.
+            return new TaskCanceledException(Task.FromCanceled(token));
+#else
+            return new TaskCanceledException(e.Message, e, token);
+#endif
+        }
+
+        return new OperationCanceledException(e.Message, e, token);
+    }
 
     /// <summary>
     /// Awaits a task that was given a token linked from the caller's token. If the caller cancelled,

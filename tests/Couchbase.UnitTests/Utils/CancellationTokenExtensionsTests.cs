@@ -50,6 +50,33 @@ public class CancellationTokenExtensionsTests
         Assert.Equal(deadline.Token, ex.CancellationToken);
     }
 
+    // HttpClient cancels with a TaskCanceledException. A caller that catches that type must still catch it
+    // when the exception is replaced to carry the caller's token.
+    [Fact]
+    public async Task WithCallerCancellation_TaskCanceledException_KeepsItsType()
+    {
+        using var caller = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
+        caller.Cancel();
+
+        var ex = await Assert.ThrowsAsync<TaskCanceledException>(() =>
+            Task.FromCanceled<int>(linked.Token).WithCallerCancellation(caller.Token));
+
+        Assert.Equal(caller.Token, ex.CancellationToken);
+    }
+
+    [Fact]
+    public void WithCallerToken_OperationCanceledException_StaysThatType()
+    {
+        using var caller = new CancellationTokenSource();
+        caller.Cancel();
+
+        var ex = new OperationCanceledException(CancellationToken.None).WithCallerToken(caller.Token, default);
+
+        Assert.IsType<OperationCanceledException>(ex);
+        Assert.Equal(caller.Token, ex.CancellationToken);
+    }
+
     [Fact]
     public void NeedsCallerToken_ExceptionCarriesTheCancelledCallerToken_IsFalse()
     {

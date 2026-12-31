@@ -50,7 +50,7 @@ namespace Couchbase.Core.Configuration.Server.Streaming
             };
 
             // The HTTP client has no timeout of its own, and a caller can pass a token that has none either.
-            using var deadline = TimeProvider.CreateCancellationTokenPairSource(
+            using var deadline = TimeProvider.CreateDeadlineSource(
                 _context.ClusterOptions.ManagementTimeout, cancellationToken);
             cancellationToken = deadline.Token;
 

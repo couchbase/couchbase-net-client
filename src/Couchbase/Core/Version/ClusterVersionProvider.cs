@@ -84,7 +84,7 @@ namespace Couchbase.Core.Version
 
                     // The HTTP client has no timeout of its own, so a node that stalls ends at this deadline and
                     // the next node is tried.
-                    using var attempt = TimeProvider.CreateCancellationTokenPairSource(
+                    using var attempt = TimeProvider.CreateDeadlineSource(
                         _clusterContext.ClusterOptions.ManagementTimeout, cancellationToken);
                     var config = await DownloadConfigAsync(httpClient, server, attempt.Token).ConfigureAwait(false);
                     if (config != null && config.Nodes != null)

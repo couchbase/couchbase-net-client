@@ -99,7 +99,7 @@ namespace Couchbase.Management.Views
                 rootSpan.WithRemoteAddress(uri);
 
                 using var cts = deadline is null
-                    ? CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.TokenValue)
+                    ? TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue)
                     : null;
                 var token = cts?.Token ?? deadline!.Token;
 
@@ -149,7 +149,7 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
-                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.TokenValue);
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
 
@@ -221,7 +221,7 @@ namespace Couchbase.Management.Views
                 rootSpan.WithRemoteAddress(uri);
 
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
-                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.TokenValue);
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
                 var result = await httpClient.PutAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
@@ -260,7 +260,7 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
-                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.TokenValue);
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
                 var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
@@ -308,7 +308,7 @@ namespace Couchbase.Management.Views
                 rootSpan.WithRemoteAddress(uri);
 
                 // One deadline for the read and the write, so the publish ends at its own timeout.
-                using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, _managementTimeout, options.TokenValue);
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
 
                 // get dev design document
                 var designDocument = await GetDesignDocumentAsync(designDocName, DesignDocumentNamespace.Development,

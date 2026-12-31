@@ -197,7 +197,7 @@ namespace Couchbase.Management.Collections
 
             _logger.LogInformation("Attempting to get all scopes - {Uri}", _redactor.SystemData(uri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
@@ -305,7 +305,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.CreateCollection,
@@ -440,7 +440,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.DropCollection,
@@ -526,7 +526,7 @@ namespace Couchbase.Management.Collections
             _logger.LogInformation("Attempting drop collection {ScopeName}/{Name} - {Uri}", _redactor.MetaData(spec.ScopeName),
                 _redactor.MetaData(spec.Name), _redactor.SystemData(uri));
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             try
             {
@@ -591,7 +591,7 @@ namespace Couchbase.Management.Collections
                 { "name", scopeName }
             }!);
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.CreateScope,
@@ -694,7 +694,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.DropScope,
@@ -805,7 +805,7 @@ namespace Couchbase.Management.Collections
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Collections.UpdateCollection,

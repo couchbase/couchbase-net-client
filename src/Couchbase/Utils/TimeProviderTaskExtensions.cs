@@ -20,6 +20,19 @@ namespace System.Threading.Tasks
 
 #endif
 
+        // The longest delay that a CancellationTokenSource timer accepts, about 49.7 days.
+        private static readonly TimeSpan MaxTimerDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+        /// <summary>
+        /// Makes the deadline of an operation: a source that ends at <paramref name="timeout"/> or when
+        /// <paramref name="externalToken"/> is cancelled. A timeout longer than a timer accepts, such as
+        /// <see cref="TimeSpan.MaxValue"/>, means no timeout, so only the token can end the operation.
+        /// </summary>
+        public static CancellationTokenPairSource CreateDeadlineSource(this TimeProvider timeProvider, TimeSpan timeout,
+            CancellationToken externalToken) =>
+            timeProvider.CreateCancellationTokenPairSource(timeout > MaxTimerDelay ? Timeout.InfiniteTimeSpan : timeout,
+                externalToken);
+
         public static CancellationTokenPairSource CreateCancellationTokenPairSource(this TimeProvider timeProvider, TimeSpan delay, CancellationToken externalToken)
         {
 #if NET8_0_OR_GREATER

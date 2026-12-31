@@ -61,7 +61,7 @@ namespace Couchbase.Core.IO.HTTP
         /// </summary>
         protected CancellationTokenSource? CreateDeadline(CancellationToken attemptToken, TimeSpan timeout,
             CancellationToken callerToken) =>
-            HasRetryLogic(attemptToken) ? null : TimeProvider.CreateCancellationTokenPairSource(timeout, callerToken);
+            HasRetryLogic(attemptToken) ? null : TimeProvider.CreateDeadlineSource(timeout, callerToken);
 
         /// <summary>
         /// Tells if the caller retries the request when the client returns a result flagged for retry.

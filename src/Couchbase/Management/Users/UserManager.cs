@@ -116,7 +116,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             try
             {
@@ -186,7 +186,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             try
             {
@@ -252,7 +252,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.UpsertUser,
@@ -308,7 +308,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.DropUser,
@@ -387,7 +387,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.ChangePassword,
@@ -451,7 +451,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.GetRoles,
@@ -522,7 +522,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.GetGroup,
@@ -597,7 +597,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.GetAllGroups,
@@ -666,7 +666,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.UpsertGroup,
@@ -731,7 +731,7 @@ namespace Couchbase.Management.Users
             var requestStopwatch = LightweightStopwatch.StartNew();
             TimeSpan? operationElapsed;
 
-            using var cts = CancellationTokenPairSource.FromTimeout(TimeProvider, options.TimeoutValue, options.TokenValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Users.DropGroup,
