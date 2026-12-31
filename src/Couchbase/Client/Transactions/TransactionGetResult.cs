@@ -172,7 +172,7 @@ namespace Couchbase.Client.Transactions
         {
             return new TransactionGetResult(
                 id,
-                new TranscodedContentWrapper(queryResult.doc, transcoder),
+                TranscodedContentWrapper.FromEncodedJson(queryResult.doc, transcoder),
                 ulong.Parse(queryResult.scas),
                 collection,
                 null,

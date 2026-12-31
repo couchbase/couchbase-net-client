@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Couchbase.Client.Transactions.DataAccess;
 using Couchbase.Core.IO.Operations;
@@ -148,5 +149,72 @@ public class LookupDocumentTranscoderTests
         Assert.Null(result.StagedContent);
         Assert.NotNull(result.UnstagedContent);
         Assert.Same(defaultTranscoder, result.UnstagedContent!.Transcoder);
+    }
+
+    // NCBC-4344 (CBSE-23823): a transcoder from TransactionGetOptions must decode the document
+    // body whether or not the document is staged (transactions spec, ExtBinarySupport).
+
+    [Fact]
+    public async Task NoTransaction_UnstagedContentUsesUserTranscoder()
+    {
+        // The caller asks for STJ on this GET; the cluster default is Newtonsoft.
+        var mock = BuildLookupResult(hasTransaction: false, hasJsonStaged: false, hasBinStaged: false);
+        var userTranscoder = new JsonTranscoder(SystemTextJsonSerializer.Create());
+        var defaultTranscoder = new JsonTranscoder(new DefaultSerializer());
+
+        var result = await DocumentRepository.LookupDocumentAsync(
+            BuildCollection(mock), "doc-id", keyValueTimeout: null,
+            userTranscoder: userTranscoder, defaultJsonTranscoder: defaultTranscoder);
+
+        Assert.Same(userTranscoder, result.UnstagedContent!.Transcoder);
+        var element = result.GetPreTransactionResult().ContentAs<JsonElement>();
+        Assert.Equal(JsonValueKind.Object, element.ValueKind);
+    }
+
+    [Fact]
+    public async Task JsonStaged_UnstagedContentUsesUserTranscoder()
+    {
+        // Another transaction has staged JSON but not committed: GetWithMav returns the
+        // pre-transaction (unstaged) content.
+        var mock = BuildLookupResult(hasTransaction: true, hasJsonStaged: true, hasBinStaged: false);
+        var userTranscoder = new JsonTranscoder(SystemTextJsonSerializer.Create());
+        var defaultTranscoder = new JsonTranscoder(new DefaultSerializer());
+
+        var result = await DocumentRepository.LookupDocumentAsync(
+            BuildCollection(mock), "doc-id", keyValueTimeout: null,
+            userTranscoder: userTranscoder, defaultJsonTranscoder: defaultTranscoder);
+
+        Assert.Same(userTranscoder, result.StagedContent!.Transcoder);
+        Assert.Same(userTranscoder, result.UnstagedContent!.Transcoder);
+    }
+
+    [Fact]
+    public async Task NoTransaction_RawJsonUserTranscoder_ReturnsRawBody()
+    {
+        var mock = BuildLookupResult(hasTransaction: false, hasJsonStaged: false, hasBinStaged: false);
+
+        var result = await DocumentRepository.LookupDocumentAsync(
+            BuildCollection(mock), "doc-id", keyValueTimeout: null,
+            userTranscoder: new RawJsonTranscoder(),
+            defaultJsonTranscoder: new JsonTranscoder(new DefaultSerializer()));
+
+        Assert.Equal("""{"key":"value"}""", result.GetPreTransactionResult().ContentAs<string>());
+    }
+
+    [Fact]
+    public async Task BinaryStaged_WithUserTranscoder_UnstagedContentUsesUserTranscoder()
+    {
+        // The user's transcoder wins for the body. Staged binary content still uses
+        // RawBinaryTranscoder.
+        var mock = BuildLookupResult(hasTransaction: true, hasJsonStaged: false, hasBinStaged: true);
+        var userTranscoder = new RawBinaryTranscoder();
+
+        var result = await DocumentRepository.LookupDocumentAsync(
+            BuildCollection(mock), "doc-id", keyValueTimeout: null,
+            userTranscoder: userTranscoder,
+            defaultJsonTranscoder: new JsonTranscoder(new DefaultSerializer()));
+
+        Assert.IsType<RawBinaryTranscoder>(result.StagedContent!.Transcoder);
+        Assert.Same(userTranscoder, result.UnstagedContent!.Transcoder);
     }
 }
