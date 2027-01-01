@@ -73,6 +73,16 @@ namespace Couchbase.Core.DI
             _serviceProvider = serviceProvider;
         }
 
+        /// <summary>
+        /// True if this factory returns an instance that was registered, rather than one it creates.
+        /// </summary>
+        internal bool IsRegisteredInstance => _lambda is null;
+
+        /// <inheritdoc />
+        public IServiceFactory CreateForNewProvider() =>
+            // A registered instance keeps its identity.
+            IsRegisteredInstance ? this : new SingletonServiceFactory(_lambda!);
+
         /// <inheritdoc />
         public object CreateService(Type requestedType)
         {

@@ -47,7 +47,7 @@ namespace Couchbase
             this ClusterOptions clusterOptions,
             T singleton)
             where T : notnull =>
-            clusterOptions.AddService<T, T>(_ => singleton, ClusterServiceLifetime.Cluster);
+            clusterOptions.AddServiceInstance<T>(singleton);
 
         /// <summary>
         /// Register a singleton service with the cluster's <see cref="ICluster.ClusterServices"/>.
@@ -61,7 +61,7 @@ namespace Couchbase
             this ClusterOptions clusterOptions,
             TImplementation singleton)
             where TImplementation : notnull, TService =>
-            clusterOptions.AddService<TService, TImplementation>(_ => singleton, ClusterServiceLifetime.Cluster);
+            clusterOptions.AddServiceInstance<TService>(singleton);
 
         /// <summary>
         /// Register a service with the cluster's <see cref="ICluster.ClusterServices"/> using the cluster's lifetime.

@@ -55,6 +55,9 @@ namespace Couchbase.Core.DI
         }
 
         /// <inheritdoc />
+        public IServiceFactory CreateForNewProvider() => new TransientServiceFactory(_factory);
+
+        /// <inheritdoc />
         public object? CreateService(Type requestedType)
         {
             if (_serviceProvider == null)

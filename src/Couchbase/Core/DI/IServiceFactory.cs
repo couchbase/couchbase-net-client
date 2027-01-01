@@ -23,6 +23,13 @@ namespace Couchbase.Core.DI
         /// <returns>The service.</returns>
         /// <exception cref="ArgumentNullException"></exception>
         object? CreateService(Type requestedType);
+
+        /// <summary>
+        /// Returns a factory for a new service provider. A factory that the SDK uses to create service instances
+        /// returns a new, uninitialized factory, so each provider (each cluster) gets its own instances. A factory
+        /// for an instance the caller registered returns itself, so that instance is shared.
+        /// </summary>
+        IServiceFactory CreateForNewProvider();
     }
 }
 
