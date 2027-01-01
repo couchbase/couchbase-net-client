@@ -42,6 +42,11 @@ namespace Couchbase.Core.DI
         }
 
         /// <inheritdoc />
+        public bool IsRegisteredInstance(Type serviceType) =>
+            _services.TryGetValue(serviceType, out var factory)
+            && factory is SingletonServiceFactory { IsRegisteredInstance: true };
+
+        /// <inheritdoc />
         public object? GetService(Type serviceType)
         {
             if (_services.TryGetValue(serviceType, out var factory))

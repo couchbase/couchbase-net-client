@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Couchbase.Core;
 using Couchbase.Core.Configuration.Server;
@@ -134,12 +135,54 @@ namespace Couchbase.UnitTests
             Assert.Same(provider2, provider2.GetRequiredService<TransientService>().ServiceProvider);
         }
 
+        [Fact]
+        public void ClusterContext_RegisteredMeterInstance_IsNotDisposedWithTheCluster()
+        {
+            // Cluster.ConnectAsync disposes the cluster when the connect fails; a retry with the same options
+            // must still get a working meter.
+            var meter = new DisposableMeter();
+            var options = CreateOptions().AddClusterService<IMeter, DisposableMeter>(meter);
+
+            new ClusterContext(new CancellationTokenSource(), options).Dispose();
+
+            Assert.False(meter.IsDisposed);
+
+            var context2 = new ClusterContext(new CancellationTokenSource(), options);
+            Assert.Same(meter, context2.ServiceProvider.GetRequiredService<IMeter>());
+            context2.Dispose();
+
+            Assert.False(meter.IsDisposed);
+        }
+
+        [Fact]
+        public void ClusterContext_MeterRegisteredByType_IsDisposedWithTheCluster()
+        {
+            // The provider creates this meter, so the cluster owns it.
+            var options = CreateOptions().AddClusterService<IMeter, DisposableMeter>();
+
+            var context = new ClusterContext(new CancellationTokenSource(), options);
+            var meter = Assert.IsType<DisposableMeter>(context.ServiceProvider.GetRequiredService<IMeter>());
+            context.Dispose();
+
+            Assert.True(meter.IsDisposed);
+        }
+
         public interface IRegisteredService
         {
         }
 
         public sealed class RegisteredService : IRegisteredService
         {
+        }
+
+        public sealed class DisposableMeter : IMeter
+        {
+            public bool IsDisposed { get; private set; }
+
+            public IValueRecorder ValueRecorder(string name, IDictionary<string, string>? tags = null) =>
+                NoopMeter.Instance.ValueRecorder(name, tags);
+
+            public void Dispose() => IsDisposed = true;
         }
 
         public sealed class TransientService

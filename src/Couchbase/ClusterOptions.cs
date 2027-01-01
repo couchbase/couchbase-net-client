@@ -1483,6 +1483,16 @@ namespace Couchbase
         }
 
         /// <summary>
+        /// Registers an instance that every cluster built from these options shares. The SDK does not own it, so it
+        /// does not dispose it.
+        /// </summary>
+        internal ClusterOptions AddServiceInstance<TService>(object instance)
+        {
+            _services[typeof(TService)] = new SingletonServiceFactory(instance);
+            return this;
+        }
+
+        /// <summary>
         /// Register a service with the cluster's <see cref="ICluster.ClusterServices"/>.
         /// </summary>
         /// <typeparam name="TService">The type of the service which will be requested.</typeparam>

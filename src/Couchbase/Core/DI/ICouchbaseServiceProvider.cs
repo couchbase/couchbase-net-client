@@ -13,5 +13,13 @@ namespace Couchbase.Core.DI
         /// <param name="serviceType">An object that specifies the type of service object to test.</param>
         /// <returns>true if the specified service is a available, false if it is not.</returns>
         bool IsService(Type serviceType);
+
+        /// <summary>
+        /// Determines if the specified service type resolves to an instance that was registered, rather than one
+        /// the provider creates. The provider does not own a registered instance, so the SDK must not dispose it.
+        /// </summary>
+        /// <param name="serviceType">An object that specifies the type of service object to test.</param>
+        /// <returns>true if the service is a registered instance, false if it is not.</returns>
+        bool IsRegisteredInstance(Type serviceType);
     }
 }

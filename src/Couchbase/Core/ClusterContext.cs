@@ -168,9 +168,12 @@ namespace Couchbase.Core
                 _clusterBootstrap, clusterNodeFactory, timeProvider,
                 ServiceProvider.GetRequiredService<ILogger<Rebootstrapper>>(), _redactor);
 
-            // Dispose per-cluster meters (like LoggingMeter) when the cluster is disposed.
+            // Dispose per-cluster meters (like LoggingMeter) when the cluster is disposed. A meter instance the
+            // caller registered is not ours: it is shared with every cluster built from these options, including
+            // a retry after a failed connect, so the caller disposes it.
             var meter = ServiceProvider.GetRequiredService<IMeter>();
-            if (meter is IDisposable disposableMeter && meter is not NoopMeter)
+            if (meter is IDisposable disposableMeter && meter is not NoopMeter
+                && !ServiceProvider.IsRegisteredInstance(typeof(IMeter)))
             {
                 _ownedObjects.Add(disposableMeter);
             }
