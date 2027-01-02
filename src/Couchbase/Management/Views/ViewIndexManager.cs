@@ -5,9 +5,11 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.IO.HTTP;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.Views;
 using Microsoft.Extensions.Logging;
@@ -28,10 +30,19 @@ namespace Couchbase.Management.Views
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly ILogger<ViewIndexManager> _logger;
         private readonly Redactor _redactor;
+
+        // The deadline of a request when the caller gives no token. The options of this manager have no timeout.
+        private readonly TimeSpan _managementTimeout;
+
+        /// <summary>
+        /// Clock for the deadline of each request. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
         private readonly IRequestTracer _tracer;
 
         public ViewIndexManager(string bucketName, IServiceUriProvider serviceUriProvider, ICouchbaseHttpClientFactory httpClientFactory,
-            ILogger<ViewIndexManager> logger, Redactor redactor, IRequestTracer? tracer = null)
+            ILogger<ViewIndexManager> logger, Redactor redactor, IRequestTracer? tracer = null,
+            ClusterOptions? clusterOptions = null)
         {
             _bucketName = bucketName ?? throw new ArgumentNullException(nameof(bucketName));
             _serviceUriProvider = serviceUriProvider ?? throw new ArgumentNullException(nameof(serviceUriProvider));
@@ -39,6 +50,7 @@ namespace Couchbase.Management.Views
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _redactor = redactor ?? throw new ArgumentNullException(nameof(redactor));
             _tracer = tracer ?? NoopRequestTracer.Instance;
+            _managementTimeout = (clusterOptions ?? ClusterOptions.Default).ManagementTimeout;
         }
 
         private Uri GetUri(string? designDocName, DesignDocumentNamespace @namespace)
@@ -68,9 +80,13 @@ namespace Couchbase.Management.Views
             return builder.Uri;
         }
 
-        public async Task<DesignDocument> GetDesignDocumentAsync(string designDocName, DesignDocumentNamespace @namespace, GetDesignDocumentOptions? options = null)
+        public Task<DesignDocument> GetDesignDocumentAsync(string designDocName, DesignDocumentNamespace @namespace, GetDesignDocumentOptions? options = null) =>
+            GetDesignDocumentAsync(designDocName, @namespace, options ?? GetDesignDocumentOptions.Default, deadline: null);
+
+        // A deadline from the caller, such as the one of a publish, replaces the deadline of this read.
+        private async Task<DesignDocument> GetDesignDocumentAsync(string designDocName, DesignDocumentNamespace @namespace,
+            GetDesignDocumentOptions options, CancellationTokenSource? deadline)
         {
-            options ??= GetDesignDocumentOptions.Default;
 
             using var rootSpan = _tracer.RequestSpan(OuterRequestSpans.ManagerSpan.Views.GetDesignDocument, options.RequestSpanValue)
                 .WithCommonTags();
@@ -82,9 +98,14 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
+                using var cts = deadline is null
+                    ? TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue)
+                    : null;
+                var token = cts?.Token ?? deadline!.Token;
+
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
 
-                var result = await httpClient.GetAsync(uri, options.TokenValue).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 if (result.StatusCode == HttpStatusCode.NotFound)
                 {
                     throw new DesignDocumentNotFoundException(_bucketName, designDocName);
@@ -128,9 +149,11 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
+
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
 
-                var result = await httpClient.GetAsync(uri, options.TokenValue).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 result.EnsureSuccessStatusCode();
 
                 var content = await result.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -198,8 +221,9 @@ namespace Couchbase.Management.Views
                 rootSpan.WithRemoteAddress(uri);
 
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
-                var result = await httpClient.PutAsync(uri, content, options.TokenValue).ConfigureAwait(false);
+                var result = await httpClient.PutAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 result.EnsureSuccessStatusCode();
 
@@ -236,8 +260,10 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
+
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
-                var result = await httpClient.DeleteAsync(uri, options.TokenValue).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(uri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 if (result.StatusCode == HttpStatusCode.NotFound)
                 {
                     _logger.LogError("Failed to drop design document {_bucketName}/{designDocName} because it does not exist - {uri}",
@@ -281,15 +307,19 @@ namespace Couchbase.Management.Views
             {
                 rootSpan.WithRemoteAddress(uri);
 
+                // One deadline for the read and the write, so the publish ends at its own timeout.
+                using var cts = TimeProvider.CreateDeadlineSource(_managementTimeout, options.TokenValue);
+
                 // get dev design document
-                var designDocument = await GetDesignDocumentAsync(designDocName, DesignDocumentNamespace.Development, GetDesignDocumentOptions.Default).ConfigureAwait(false);
+                var designDocument = await GetDesignDocumentAsync(designDocName, DesignDocumentNamespace.Development,
+                    new GetDesignDocumentOptions().CancellationToken(options.TokenValue), cts).ConfigureAwait(false);
                 var json = JsonConvert.SerializeObject(designDocument);
 
                 // publish design doc to production
                 publishing = true;
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
                 using var httpClient = _httpClientFactory.Create(StatsService.Views);
-                var publishResult = await httpClient.PutAsync(uri, content, options.TokenValue).ConfigureAwait(false);
+                var publishResult = await httpClient.PutAsync(uri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 publishResult.EnsureSuccessStatusCode();
 
                 rootSpan.SetStatus(RequestSpanStatusCode.Ok);

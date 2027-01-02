@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -41,14 +42,14 @@ public class AnalyticsIndexManagerTimeoutTests
     {
         AnalyticsOptions? sent = null;
         var client = new Mock<IAnalyticsClient>();
-        client.Setup(c => c.QueryAsync<dynamic>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>()))
-            .Callback<string, AnalyticsOptions, IRequest>((_, o, _) => sent = o)
+        client.Setup(c => c.QueryAsync<dynamic>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<string, AnalyticsOptions, IRequest, CancellationToken>((_, o, _, _) => sent = o)
             .Returns(EmptyResult<dynamic>);
-        client.Setup(c => c.QueryAsync<AnalyticsDataset>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>()))
-            .Callback<string, AnalyticsOptions, IRequest>((_, o, _) => sent = o)
+        client.Setup(c => c.QueryAsync<AnalyticsDataset>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<string, AnalyticsOptions, IRequest, CancellationToken>((_, o, _, _) => sent = o)
             .Returns(EmptyResult<AnalyticsDataset>);
-        client.Setup(c => c.QueryAsync<AnalyticsIndex>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>()))
-            .Callback<string, AnalyticsOptions, IRequest>((_, o, _) => sent = o)
+        client.Setup(c => c.QueryAsync<AnalyticsIndex>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<string, AnalyticsOptions, IRequest, CancellationToken>((_, o, _, _) => sent = o)
             .Returns(EmptyResult<AnalyticsIndex>);
 
         var manager = new AnalyticsIndexManager(NullLogger<AnalyticsIndexManager>.Instance, client.Object,

@@ -11,6 +11,7 @@ using Couchbase.Core.Diagnostics.Metrics;
 using Couchbase.Core.Diagnostics.Metrics.AppTelemetry;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.IO.HTTP;
+using Couchbase.Core.IO.Operations;
 using Couchbase.Core.Logging;
 using Couchbase.KeyValue;
 using Couchbase.Utils;
@@ -25,6 +26,11 @@ namespace Couchbase.Management.Search
 {
     internal class SearchIndexManager : ISearchIndexManager
     {
+        /// <summary>
+        /// Clock for the deadline of each request. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
         private readonly IServiceUriProvider _serviceUriProvider;
         private readonly ICouchbaseHttpClientFactory _httpClientFactory;
         private readonly ILogger<SearchIndexManager> _logger;
@@ -130,7 +136,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to allow querying for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.AllowQuerying,
@@ -140,7 +146,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -170,7 +176,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to disallow querying for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.DisallowQuerying,
@@ -180,7 +186,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -210,7 +216,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to drop index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.DropIndex,
@@ -220,7 +226,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.DeleteAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.DeleteAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -250,7 +256,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to freeze index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.FreezePlan,
@@ -260,7 +266,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -288,7 +294,7 @@ namespace Couchbase.Management.Search
                 .WithCommonTags();
             _logger.LogInformation("Trying to get all indexes - {baseUri}", _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
             var requestStopwatch = LightweightStopwatch.StartNew();
 
             using var tracker = MetricTracker.Management.StartOperation(
@@ -299,7 +305,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.GetAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
                 var operationElapsed = requestStopwatch.Elapsed;
 
                 //Handle any errors that may exist
@@ -357,7 +363,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to get index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.GetIndex,
@@ -367,7 +373,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.GetAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -400,7 +406,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to get index document count with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.GetIndexedDocumentsCount,
@@ -410,7 +416,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.GetAsync(baseUri, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.GetAsync(baseUri, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -444,7 +450,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to pause ingest for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.PauseIngest,
@@ -454,7 +460,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -484,7 +490,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to resume ingest for index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.ResumeIngest,
@@ -494,7 +500,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -524,7 +530,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to unfreeze index with name {indexName} - {baseUri}",
                 _redactor.MetaData(indexName), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.UnfreezePlan,
@@ -534,7 +540,7 @@ namespace Couchbase.Management.Search
                 rootSpan.WithRemoteAddress(baseUri);
 
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PostAsync(baseUri, null!, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PostAsync(baseUri, null!, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri, indexName).ConfigureAwait(false);
@@ -566,7 +572,7 @@ namespace Couchbase.Management.Search
             _logger.LogInformation("Trying to upsert index with name {indexDefinition.Name} - {baseUri}",
                 _redactor.MetaData(indexDefinition.Name), _redactor.SystemData(baseUri));
 
-            using var cts = options.TokenValue.FallbackToTimeout(options.TimeoutValue);
+            using var cts = TimeProvider.CreateDeadlineSource(options.TimeoutValue, options.TokenValue);
 
             using var tracker = MetricTracker.Management.StartOperation(
                 OuterRequestSpans.ManagerSpan.Search.UpsertIndex,
@@ -578,7 +584,7 @@ namespace Couchbase.Management.Search
                 var json = JsonConvert.SerializeObject(indexDefinition, Formatting.None);
                 var content = new StringContent(json, Encoding.UTF8, MediaType.Json);
                 using var httpClient = _httpClientFactory.Create(StatsService.Search);
-                var result = await httpClient.PutAsync(baseUri, content, cts.FallbackToToken(options.TokenValue)).ConfigureAwait(false);
+                var result = await httpClient.PutAsync(baseUri, content, cts.Token).WithCallerCancellation(options.TokenValue).ConfigureAwait(false);
 
                 //Handle any errors that may exist
                 await CheckStatusAndThrowIfErrorsAsync(result, baseUri).ConfigureAwait(false);

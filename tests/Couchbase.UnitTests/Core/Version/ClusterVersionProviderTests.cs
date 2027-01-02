@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Version;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -50,6 +51,64 @@ namespace Couchbase.UnitTests.Core.Version
             callerCts.Cancel();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => versionTask);
+        }
+
+        // The first node asked never answers. The other answers with its version.
+        private class FirstNodeHangsClusterVersionProvider : ClusterVersionProvider
+        {
+            private int _calls;
+
+            public TaskCompletionSource<bool> FirstNodeAsked { get; } =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public FirstNodeHangsClusterVersionProvider(ClusterContext clusterContext, ILogger<ClusterVersionProvider> logger)
+                : base(clusterContext, logger)
+            {
+            }
+
+            protected override async Task<Pools> DownloadConfigAsync(HttpClient httpClient, Uri server,
+                CancellationToken cancellationToken)
+            {
+                if (Interlocked.Increment(ref _calls) == 1)
+                {
+                    FirstNodeAsked.SetResult(true);
+                    await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+                }
+
+                return new Pools { Nodes = [new Couchbase.Core.Configuration.Server.Node { Version = "7.6.2" }] };
+            }
+        }
+
+        // The HTTP client has no timeout of its own, so a node that stalls must end at the management timeout and the
+        // next node must be tried, even when the caller gives no token.
+        [Fact]
+        public async Task GetVersionAsync_NodeStalls_TriesTheNextNodeAtTheManagementTimeout()
+        {
+            using var clusterContextCts = new CancellationTokenSource();
+            using var clusterContext = new ClusterContext(clusterContextCts,
+                new ClusterOptions { ManagementTimeout = TimeSpan.FromSeconds(1) }
+                    .WithPasswordAuthentication("username", "password"));
+
+            foreach (var uri in new[] { "http://a:8091", "http://b:8091" })
+            {
+                var mockNode = new Mock<IClusterNode>();
+                mockNode.Setup(n => n.ManagementUri).Returns(new Uri(uri));
+                clusterContext.Nodes.Add(mockNode.Object);
+            }
+
+            var time = new FakeTimeProvider();
+            var provider = new FirstNodeHangsClusterVersionProvider(clusterContext,
+                new Mock<ILogger<ClusterVersionProvider>>().Object) { TimeProvider = time };
+
+            var task = provider.GetVersionAsync().AsTask();
+            await provider.FirstNodeAsked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            time.Advance(TimeSpan.FromSeconds(1) - TimeSpan.FromTicks(1));
+            Assert.False(task.IsCompleted);
+
+            time.Advance(TimeSpan.FromTicks(1));
+            var version = await task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal(new ClusterVersion(new System.Version(7, 6, 2)), version);
         }
 
         // Extension-method dispatch: covers ClusterVersionProviderExtensions.GetVersionAsync directly,

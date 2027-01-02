@@ -109,6 +109,9 @@ namespace Couchbase.Core.IO.HTTP
             var httpClient = service is { } counted && _context.PeriodicStats is { } stats
                 ? new HttpClient(new PeriodicStatsHttpHandler(shared, stats, counted), true)
                 : new HttpClient(shared, false);
+            // Each caller ends its request with its own token. The default HttpClient.Timeout of 100 s would
+            // otherwise fail any request whose timeout is longer (NCBC-4408).
+            httpClient.Timeout = Timeout.InfiniteTimeSpan;
             httpClient.DefaultRequestHeaders.ExpectContinue = _context.ClusterOptions.EnableExpect100Continue;
 
 #if NET5_0_OR_GREATER
@@ -155,6 +158,11 @@ namespace Couchbase.Core.IO.HTTP
             if (_context.ClusterOptions.HttpConnectionLifetime > TimeSpan.Zero)
             {
                 handler.PooledConnectionLifetime = _context.ClusterOptions.HttpConnectionLifetime;
+            }
+
+            if (_context.ClusterOptions.HttpConnectTimeout > TimeSpan.Zero)
+            {
+                handler.ConnectTimeout = _context.ClusterOptions.HttpConnectTimeout;
             }
 
 #endif

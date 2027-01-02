@@ -21,6 +21,11 @@ namespace Couchbase.Core.Version
     /// </summary>
     internal class ClusterVersionProvider : IClusterVersionProviderCancellable
     {
+        /// <summary>
+        /// Clock for the deadline of each request. Tests replace it.
+        /// </summary>
+        internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
         private readonly ClusterContext _clusterContext;
         private readonly ILogger<ClusterVersionProvider> _logger;
 
@@ -77,7 +82,11 @@ namespace Couchbase.Core.Version
                 {
                     _logger.LogTrace("Getting cluster version from {server}", server);
 
-                    var config = await DownloadConfigAsync(httpClient, server, cancellationToken).ConfigureAwait(false);
+                    // The HTTP client has no timeout of its own, so a node that stalls ends at this deadline and
+                    // the next node is tried.
+                    using var attempt = TimeProvider.CreateDeadlineSource(
+                        _clusterContext.ClusterOptions.ManagementTimeout, cancellationToken);
+                    var config = await DownloadConfigAsync(httpClient, server, attempt.Token).ConfigureAwait(false);
                     if (config != null && config.Nodes != null)
                     {
                         ClusterVersion? compatibilityVersion = null;

@@ -7,6 +7,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Couchbase.Core;
 using Couchbase.Core.Diagnostics.Metrics;
@@ -68,12 +69,13 @@ namespace Couchbase.Analytics
             Justification = "This type may not be constructed without encountering a warning.")]
         [UnconditionalSuppressMessage("AOT", "IL3051",
             Justification = "This type may not be constructed without encountering a warning.")]
-        public async Task<IAnalyticsResult<T>> QueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request = null)
+        public async Task<IAnalyticsResult<T>> QueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request = null,
+            CancellationToken attemptToken = default)
         {
             AnalyticsResultBase<T> result;
             try
             {
-                result = await SendQueryAsync<T>(statement, options, request).ConfigureAwait(false);
+                result = await SendQueryAsync<T>(statement, options, request, attemptToken).ConfigureAwait(false);
             }
             catch (Exception e) when (request is null)
             {
@@ -96,8 +98,14 @@ namespace Couchbase.Analytics
             return result;
         }
 
-        private async Task<AnalyticsResultBase<T>> SendQueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request)
+        private async Task<AnalyticsResultBase<T>> SendQueryAsync<T>(string statement, AnalyticsOptions options, IRequest? request,
+            CancellationToken attemptToken)
         {
+            var hasRetryLogic = HasRetryLogic(attemptToken);
+            using var deadline = CreateDeadline(attemptToken,
+                options.TimeoutValue ?? ClusterOptions.Default.AnalyticsTimeout, options.Token);
+            attemptToken = deadline.FallbackToToken(attemptToken);
+
             using var rootSpan = RootSpan(OuterRequestSpans.ServiceSpan.AnalyticsQuery, options)
                 .WithOperationId(options)
                 .WithLocalAddress();
@@ -138,13 +146,13 @@ namespace Couchbase.Analytics
 
                     encodingSpan.Dispose();
                     using var dispatchSpan = rootSpan.DispatchSpan(options);
-                    var httpClient = CreateHttpClient(options.TimeoutValue);
+                    var httpClient = CreateHttpClient(Timeout.InfiniteTimeSpan);
                     // Set once the result owns the response and the HttpClient, so that a throw disposes them all.
                     AnalyticsResultBase<T>? owner = null;
                     try
                     {
                         requestStopwatch.Restart();
-                        var response = await httpClient.SendAsync(httpRequestMessage, HttpClientFactory.DefaultCompletionOption, options.Token)
+                        var response = await SendAsync(httpClient, httpRequestMessage, HttpClientFactory.DefaultCompletionOption, attemptToken)
                             .ConfigureAwait(false);
                         operationElapsed = requestStopwatch.Elapsed;
 
@@ -158,7 +166,7 @@ namespace Couchbase.Analytics
 
                         dispatchSpan.Dispose();
 
-                        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                        var stream = await response.Content.ReadAsStreamAsync(attemptToken).ConfigureAwait(false);
 
                         if (_typeSerializer is IStreamingTypeDeserializer streamingTypeDeserializer)
                         {
@@ -176,7 +184,7 @@ namespace Couchbase.Analytics
                         }
 
                         owner = result;
-                        await result.InitializeAsync(options.Token).ConfigureAwait(false);
+                        await result.InitializeAsync(attemptToken).ConfigureAwait(false);
 
                         var statusCode = response.StatusCode;
                         AnalyticsErrorContext CreateErrorContext() => new()
@@ -283,10 +291,20 @@ namespace Couchbase.Analytics
                         Parameters = _redactor.UserDataString(options.GetParametersAsJson())
                     };
 
+                    var canceled = new RequestCanceledException("The query was canceled.", e)
+                    {
+                        Context = context
+                    };
+
                     // Retriable transport error → exclude this node and let the orchestrator re-dispatch
                     if (e.TryExcludeFailedNode(options.ReadonlyValue, requestBase, analyticsUri))
                     {
-                        _logger.LogDebug(LoggingEvents.AnalyticsEvent,
+                        if (!hasRetryLogic)
+                        {
+                            throw canceled;
+                        }
+
+                        _logger.LogDebug(LoggingEvents.AnalyticsEvent, e,
                             "Analytics request hit a retriable transport error on node {endpoint}, will retry.",
                             analyticsUri);
 
@@ -294,19 +312,13 @@ namespace Couchbase.Analytics
                         // NoRetryException is surfaced only if the retry strategy decides not to retry.
                         result = new BlockAnalyticsResult<T>(Stream.Null, _typeSerializer);
                         result.RetryReason = RetryReason.ServiceNotAvailable;
-                        result.NoRetryException = new RequestCanceledException("The query was canceled.", e)
-                        {
-                            Context = context
-                        };
+                        result.NoRetryException = canceled;
                         UpdateLastActivity();
                         return result;
                     }
 
                     _logger.LogDebug(LoggingEvents.AnalyticsEvent, e, "Analytics request cancelled.");
-                    throw new RequestCanceledException("The query was canceled.", e)
-                    {
-                        Context = context
-                    };
+                    throw canceled;
                 }
             }
 

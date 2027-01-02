@@ -638,7 +638,7 @@ namespace Couchbase.UnitTests.Query
             };
 
             using var result = await CreateRetryOrchestrator().RetryAsync(
-                () => client.QueryAsync<dynamic>(request.Statement, options, request), request);
+                token => client.QueryAsync<dynamic>(request.Statement, options, request, token), request);
 
             var targetUri = new Uri("http://a:8093/query/service");
             Assert.Equal(new[] { targetUri, targetUri }, sent.Select(x => x.Uri));
@@ -673,7 +673,7 @@ namespace Couchbase.UnitTests.Query
 
             var ex = await Assert.ThrowsAsync<ConversationalChatCurrentlyUnavailableException>(() =>
                 CreateRetryOrchestrator().RetryAsync(
-                    () => client.QueryAsync<dynamic>(request.Statement, options, request), request));
+                    token => client.QueryAsync<dynamic>(request.Statement, options, request, token), request));
 
             Assert.Equal("chat-1", ex.ChatId);
             Assert.Equal("uuid-a", ex.OwnerNodeUuid);
@@ -695,8 +695,9 @@ namespace Couchbase.UnitTests.Query
 
             var options = new QueryOptions { LastDispatchedNode = new Uri("http://c:8093/query/service") };
             var request = new QueryRequest { Options = options };
+            using var attempt = new CancellationTokenSource();
 
-            using var result = await client.QueryAsync<dynamic>("SELECT 1", options, request);
+            using var result = await client.QueryAsync<dynamic>("SELECT 1", options, request, attempt.Token);
 
             Assert.Equal(RetryReason.ServiceNotAvailable, result.RetryReason);
             Assert.Equal(new[] { new Uri("http://c:8093/query/service") }, request.ExcludedNodes);
@@ -889,7 +890,7 @@ namespace Couchbase.UnitTests.Query
             };
 
             using var result = await CreateRetryOrchestrator().RetryAsync(
-                () => client.QueryAsync<dynamic>(request.Statement, options, request), request);
+                token => client.QueryAsync<dynamic>(request.Statement, options, request, token), request);
 
             Assert.Equal(new[] { a.Object.QueryUri, b.Object.QueryUri }, sent.Select(x => x.Uri));
             Assert.Equal(1u, request.Attempts);

@@ -103,7 +103,8 @@ namespace Couchbase.UnitTests
 
             var queryClient = new Mock<IQueryClient>();
             queryClient
-                .Setup(m => m.QueryAsync<TestClass>(It.IsAny<string>(), It.IsAny<QueryOptions>(), It.IsAny<IRequest>()))
+                .Setup(m => m.QueryAsync<TestClass>(It.IsAny<string>(), It.IsAny<QueryOptions>(), It.IsAny<IRequest>(),
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync(queryResult.Object);
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -152,7 +153,8 @@ namespace Couchbase.UnitTests
 
             var analyticsClient = new Mock<IAnalyticsClient>();
             analyticsClient
-                .Setup(m => m.QueryAsync<TestClass>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>()))
+                .Setup(m => m.QueryAsync<TestClass>(It.IsAny<string>(), It.IsAny<AnalyticsOptions>(), It.IsAny<IRequest>(),
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync(analyticsResult.Object);
 
 #pragma warning disable CS0618 // Type or member is obsolete
